@@ -7,6 +7,7 @@ import { api, download, fetcher } from '@/lib/api';
 import { daysAgoIso, egp, formatDate, formatDateTime, num, todayIso } from '@/lib/format';
 import { Button, Empty, ErrorNote, Field, Input, Loading, PageHeader, Panel, cx, useAction } from '@/components/ui';
 import { useUser } from '@/components/shell';
+import { ChartLegend, SalesChart } from '@/components/charts';
 
 type Tab = 'profit' | 'stock' | 'expenses' | 'audit';
 
@@ -39,8 +40,8 @@ export default function ReportsPage() {
             aria-selected={tab === value}
             onClick={() => setTab(value)}
             className={cx(
-              'shrink-0 rounded-tag px-3.5 py-2 font-medium whitespace-nowrap transition-colors',
-              tab === value ? 'bg-denim-deep text-white' : 'text-muted hover:bg-surface hover:text-ink',
+              'flex h-8 shrink-0 items-center rounded-tag px-3 text-[13px] font-medium whitespace-nowrap transition-colors',
+              tab === value ? 'bg-surface text-ink shadow-xs ring-1 ring-line' : 'text-muted hover:bg-black/[0.04] hover:text-ink',
             )}
           >
             {label}
@@ -126,7 +127,6 @@ function Profit() {
   const { busy, run } = useAction();
   const { data: report } = useSWR<PeriodReport>(`/reports/period?from=${from}&to=${to}`, fetcher, { keepPreviousData: true });
   if (!report) return <>{picker}<Loading /></>;
-  const peak = Math.max(...report.days.map((day) => day.store + day.online), 1);
 
   return (
     <>
@@ -163,26 +163,12 @@ function Profit() {
         </Panel>
 
         <Panel className="p-6">
-          <h2 className="text-sm font-medium text-muted">المبيعات يوم بيوم</h2>
-          <div className="mt-2 flex gap-4 text-sm text-muted">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-sm bg-denim" aria-hidden /> المحل
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-sm bg-[#8f9cc9]" aria-hidden /> الأونلاين
-            </span>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-[15px] font-semibold text-ink">المبيعات يوم بيوم</h2>
+            <ChartLegend />
           </div>
-          <ol className="mt-4 flex h-52 items-end gap-px" aria-label="المبيعات اليومية">
-            {report.days.map((day) => (
-              <li key={day.date} className="flex h-full min-w-0 flex-1 flex-col justify-end" title={`${formatDate(day.date)} — ${egp(day.store + day.online)}`}>
-                <span className="w-full rounded-t-sm bg-[#8f9cc9]" style={{ height: `${(day.online / peak) * 100}%` }} />
-                <span className={cx('w-full bg-denim', day.online === 0 && 'rounded-t-sm')} style={{ height: `${(day.store / peak) * 100}%`, minHeight: day.store + day.online > 0 ? 2 : 0 }} />
-              </li>
-            ))}
-          </ol>
-          <div className="num mt-1.5 flex justify-between text-xs text-muted">
-            <span>{formatDate(report.days[0].date)}</span>
-            <span>{formatDate(report.days[report.days.length - 1].date)}</span>
+          <div className="mt-4">
+            <SalesChart series={report.days} />
           </div>
           {report.expenses.byCategory.length > 0 && (
             <>
@@ -214,7 +200,7 @@ function SoldVsStock({ title, rows }: { title: string; rows: StockReport['bySize
   const peak = Math.max(...rows.map((row) => Math.max(row.sold, row.stock)), 1);
   return (
     <Panel>
-      <h2 className="border-b border-line px-5 py-3.5 font-semibold">{title}</h2>
+      <h2 className="border-b border-line px-5 py-3.5 text-[15px] font-semibold text-ink">{title}</h2>
       <ul className="space-y-3 p-5">
         {rows.map((row) => (
           <li key={row.name} className="grid grid-cols-[4.5rem_1fr] items-center gap-3">
@@ -266,7 +252,7 @@ function Stock() {
             <SoldVsStock title="الألوان" rows={report.byColor} />
           </div>
           <Panel className="mt-4">
-            <h2 className="border-b border-line px-5 py-3.5 font-semibold">الموديلات الراكدة</h2>
+            <h2 className="border-b border-line px-5 py-3.5 text-[15px] font-semibold text-ink">الموديلات الراكدة</h2>
             <p className="px-5 pt-3 text-sm text-muted">أقل الموديلات مبيعًا بالنسبة للي في المخزن — مرشّحة لعرض أو تخفيض.</p>
             <ul className="divide-y divide-line">
               {report.slow.map((model) => (

@@ -38,13 +38,13 @@ export default function ShippingPage() {
       {!carriers ? (
         <Loading />
       ) : carriers.length === 0 ? (
-        <div className="rounded-tag border border-dashed border-line">
+        <div className="rounded-xl border border-dashed border-line-strong bg-surface">
           <Empty title="لسه مفيش شركات شحن" hint="ضيف أول شركة عشان تقدر تسلّم طلبات الأونلاين." />
         </div>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2">
           {carriers.map((carrier) => (
-            <li key={carrier.id} className="flex flex-col rounded-tag border border-line bg-surface p-5">
+            <li key={carrier.id} className="flex flex-col rounded-xl border border-line bg-surface p-5 shadow-xs">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 className="text-xl font-semibold">{carrier.name}</h2>

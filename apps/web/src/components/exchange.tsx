@@ -117,7 +117,7 @@ export function ExchangeModal({ credit, defaultMethod = 'CASH', online, submit, 
               <p className="flex items-center gap-1.5 text-sm text-muted">
                 <Swatch hex={line.variant.colorHex} size={11} />
                 {line.variant.color}
-                <span className="num rounded-tag bg-canvas px-1.5 text-xs text-ink">{line.variant.size}</span>
+                <span className="num rounded-md bg-subtle px-1.5 py-px text-xs font-medium text-body ring-1 ring-line ring-inset">{line.variant.size}</span>
               </p>
             </div>
             <div className="flex items-center rounded-tag border border-line">

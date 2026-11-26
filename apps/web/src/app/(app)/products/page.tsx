@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import Link from 'next/link';
 import { Download, Globe, Plus, ScanBarcode, Search, Upload } from 'lucide-react';
@@ -21,6 +21,11 @@ export default function ProductsPage() {
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  // Arriving from search with ?q=CODE starts filtered on that model.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('q');
+    if (wanted) setQuery(wanted);
+  }, []);
   const [importing, setImporting] = useState(false);
   const { run: runExport, busy: exporting } = useAction();
   const { data: products, mutate } = useSWR<Product[]>(`/products?q=${encodeURIComponent(query.trim())}`, fetcher, {
@@ -79,7 +84,7 @@ export default function ProductsPage() {
               const soldOut = product.variants.filter((variant) => variant.quantity <= 0).length;
               return (
                 <li key={product.id}>
-                  <button type="button" onClick={() => setOpenId(product.id)} className="flex w-full items-center gap-4 px-4 py-3 text-start hover:bg-canvas/60 sm:px-5">
+                  <button type="button" onClick={() => setOpenId(product.id)} className="flex w-full items-center gap-4 px-4 py-3 text-start hover:bg-subtle sm:px-5">
                     <ProductVisual product={product} className="size-14 shrink-0 overflow-hidden rounded-tag" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-medium">{product.name}</p>
@@ -289,7 +294,7 @@ function ModelModal({ product, canEdit, onClose, onSaved }: { product: Product; 
               role="tab"
               aria-selected={tab === value}
               onClick={() => setTab(value)}
-              className={cx('rounded-tag px-3 py-1.5 text-sm font-medium', tab === value ? 'bg-denim-deep text-white' : 'text-muted hover:bg-canvas')}
+              className={cx('rounded-tag px-3 py-1.5 text-sm font-medium', tab === value ? 'bg-surface text-ink shadow-xs ring-1 ring-line' : 'text-muted hover:bg-black/[0.04] hover:text-ink')}
             >
               {label}
             </button>

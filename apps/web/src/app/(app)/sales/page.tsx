@@ -33,7 +33,7 @@ export default function SalesPage() {
               const returned = sum(sale.items, (item) => item.returnedQty);
               return (
                 <li key={sale.id}>
-                  <button type="button" onClick={() => setOpenId(sale.id)} className="flex w-full items-center gap-4 px-5 py-3 text-start hover:bg-canvas/60">
+                  <button type="button" onClick={() => setOpenId(sale.id)} className="flex w-full items-center gap-4 px-5 py-3 text-start hover:bg-subtle">
                     <span className="num w-24 font-medium">{saleNumber(sale.seq)}</span>
                     <span className="min-w-0 flex-1 truncate text-muted">
                       {sale.items.map((item) => item.name).join('، ')}

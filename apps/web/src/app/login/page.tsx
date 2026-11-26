@@ -5,7 +5,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, session } from '@/lib/api';
 import type { User } from '@/lib/types';
-import { Button, ErrorNote, Field, Input } from '@/components/ui';
+import { BrandMark, Button, ErrorNote, Field, Input, Wordmark } from '@/components/ui';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -31,40 +31,28 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="grid min-h-dvh lg:grid-cols-[1.1fr_1fr]">
-      <div className="relative hidden overflow-hidden bg-denim-deep text-white lg:block">
-        <div className="selvedge thread-in absolute inset-y-0 end-0 w-2.5" aria-hidden />
-        <p
-          aria-hidden
-          className="absolute -bottom-[0.14em] start-6 font-display text-[min(15rem,16.5vw)] leading-none font-bold tracking-tight text-white/[0.07] select-none"
-        >
-          VERO
-        </p>
-        <div className="relative flex h-full flex-col justify-between p-14">
-          <p className="font-display text-4xl font-bold tracking-[0.18em]">VERO</p>
-          <p className="max-w-[16ch] font-display text-4xl leading-snug font-medium text-balance">
-            المحل والموقع على مخزون واحد.
-          </p>
+    <div className="flex min-h-dvh flex-col items-center justify-center bg-canvas px-4 py-10">
+      <div className="w-full max-w-[25rem]">
+        <div className="mb-7 flex flex-col items-center text-center">
+          <BrandMark className="size-11 rounded-xl shadow-xs" />
+          <h1 className="mt-5 text-2xl font-semibold tracking-tight text-ink">تسجيل الدخول</h1>
+          <p className="mt-1 text-sm text-muted">ادخل بحسابك عشان تفتح نظام VERO.</p>
         </div>
-      </div>
-      <div className="flex items-center justify-center px-6 py-12">
-        <form onSubmit={signIn} className="w-full max-w-sm space-y-5">
-          <div>
-            <p className="font-display text-3xl font-bold tracking-[0.18em] text-denim-deep lg:hidden">VERO</p>
-            <h1 className="mt-6 text-2xl font-semibold lg:mt-0">تسجيل الدخول</h1>
-            <p className="mt-1 text-muted">ادخل بحسابك عشان تفتح الكاشير.</p>
-          </div>
+        <form onSubmit={signIn} className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-card sm:p-7">
           <Field label="البريد الإلكتروني">
-            <Input type="email" dir="ltr" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} />
+            <Input type="email" dir="ltr" autoComplete="username" required autoFocus value={email} onChange={(event) => setEmail(event.target.value)} className="h-10" />
           </Field>
           <Field label="كلمة المرور">
-            <Input type="password" dir="ltr" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
+            <Input type="password" dir="ltr" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} className="h-10" />
           </Field>
           {error && <ErrorNote message={error} />}
-          <Button type="submit" variant="primary" size="lg" busy={busy} className="w-full">
+          <Button type="submit" variant="primary" busy={busy} className="h-10 w-full">
             دخول
           </Button>
         </form>
+        <p className="mt-6 text-center text-xs text-faint">
+          <Wordmark className="text-muted" /> — نقطة البيع والمخزون وطلبات الأونلاين
+        </p>
       </div>
     </div>
   );

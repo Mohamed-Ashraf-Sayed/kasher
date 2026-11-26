@@ -28,7 +28,7 @@ export function ProductPicker({ title, onPick, onClose }: { title: string; onPic
         <ul className="divide-y divide-line">
           {products.slice(0, 30).map((product) => (
             <li key={product.id}>
-              <button type="button" onClick={() => onPick(product)} className="flex w-full items-center gap-3 py-2.5 text-start hover:bg-canvas/60">
+              <button type="button" onClick={() => onPick(product)} className="flex w-full items-center gap-3 py-2.5 text-start hover:bg-subtle">
                 <ProductVisual product={product} className="size-11 shrink-0 overflow-hidden rounded-tag" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{product.name}</span>

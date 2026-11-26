@@ -44,7 +44,7 @@ export default function CustomersPage() {
           <ul className="divide-y divide-line">
             {customers.map((customer) => (
               <li key={customer.id}>
-                <button type="button" onClick={() => setOpenId(customer.id)} className="flex w-full items-center gap-4 px-5 py-3 text-start hover:bg-canvas/60">
+                <button type="button" onClick={() => setOpenId(customer.id)} className="flex w-full items-center gap-4 px-5 py-3 text-start hover:bg-subtle">
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{customer.name}</p>
                     <p dir="ltr" className="num text-end text-sm text-muted">{customer.phone}</p>

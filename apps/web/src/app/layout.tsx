@@ -1,12 +1,11 @@
 import type { Metadata } from 'next';
-import { Alexandria, IBM_Plex_Sans_Arabic } from 'next/font/google';
+import { IBM_Plex_Sans_Arabic } from 'next/font/google';
 import './globals.css';
 
-const alexandria = Alexandria({ variable: '--font-alexandria', subsets: ['arabic', 'latin'] });
 const plex = IBM_Plex_Sans_Arabic({
   variable: '--font-plex',
   subsets: ['arabic', 'latin'],
-  weight: ['400', '500', '600'],
+  weight: ['400', '500', '600', '700'],
 });
 
 export const metadata: Metadata = {
@@ -16,7 +15,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
-    <html lang="ar" dir="rtl" className={`${alexandria.variable} ${plex.variable} h-full antialiased`}>
+    <html lang="ar" dir="rtl" className={`${plex.variable} h-full antialiased`}>
       <body className="min-h-full">{children}</body>
     </html>
   );

@@ -33,8 +33,8 @@ export default function ShiftPage() {
             aria-selected={tab === value}
             onClick={() => setTab(value)}
             className={cx(
-              'shrink-0 rounded-tag px-3.5 py-2 font-medium whitespace-nowrap transition-colors',
-              tab === value ? 'bg-denim-deep text-white' : 'text-muted hover:bg-surface hover:text-ink',
+              'flex h-8 shrink-0 items-center rounded-tag px-3 text-[13px] font-medium whitespace-nowrap transition-colors',
+              tab === value ? 'bg-surface text-ink shadow-xs ring-1 ring-line' : 'text-muted hover:bg-black/[0.04] hover:text-ink',
             )}
           >
             {label}
@@ -114,7 +114,7 @@ function CurrentShift() {
           </Panel>
 
           <Panel>
-            <h2 className="border-b border-line px-5 py-3.5 font-semibold">حركات الدرج</h2>
+            <h2 className="border-b border-line px-5 py-3.5 text-[15px] font-semibold text-ink">حركات الدرج</h2>
             {shift.movements.length === 0 ? (
               <Empty title="مفيش حركات" hint="سجّل أي مصروف خرج من الدرج أو فلوس اتحطت فيه غير المبيعات." />
             ) : (
@@ -270,7 +270,7 @@ function History({ showCashier }: { showCashier: boolean }) {
         <ul className="divide-y divide-line">
           {shifts.map((shift) => (
             <li key={shift.id}>
-              <button type="button" onClick={() => setOpenId(shift.id)} className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 text-start hover:bg-canvas/60">
+              <button type="button" onClick={() => setOpenId(shift.id)} className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 text-start hover:bg-subtle">
                 <span dir="ltr" className="num w-16 font-medium">{shiftNumber(shift.seq)}</span>
                 {showCashier && <span className="w-20 truncate">{shift.cashier}</span>}
                 <span className="num min-w-0 flex-1 text-sm text-muted">
@@ -311,7 +311,7 @@ function TallyList({ title, rows, label, unit }: { title: string; rows: Tally[];
   const peak = Math.max(...rows.map((row) => row.total), 1);
   return (
     <Panel>
-      <h2 className="border-b border-line px-5 py-3.5 font-semibold">{title}</h2>
+      <h2 className="border-b border-line px-5 py-3.5 text-[15px] font-semibold text-ink">{title}</h2>
       {rows.length === 0 ? (
         <p className="px-5 py-6 text-muted">مفيش مبيعات في اليوم ده.</p>
       ) : (
@@ -374,7 +374,7 @@ function DailyReport() {
           </div>
           <TallyList title="أكتر الموديلات مبيعًا" rows={report.topModels} unit="قطعة" />
           <Panel>
-            <h2 className="border-b border-line px-5 py-3.5 font-semibold">ورديات اليوم</h2>
+            <h2 className="border-b border-line px-5 py-3.5 text-[15px] font-semibold text-ink">ورديات اليوم</h2>
             {report.shifts.length === 0 ? (
               <p className="px-5 py-6 text-muted">مفيش ورديات اتفتحت في اليوم ده.</p>
             ) : (

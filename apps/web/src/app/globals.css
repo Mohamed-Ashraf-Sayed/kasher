@@ -1,27 +1,50 @@
 @import "tailwindcss";
 
-/* VERO — indigo denim, with the red selvedge thread used only where something needs attention. */
+/*
+ * VERO design system.
+ * Neutral, dense, quiet: one brand colour for actions and selection, a full grey
+ * scale for structure, and semantic colours only where something has a state.
+ */
 @theme {
-  --color-canvas: #eef0f4;
+  /* Surfaces and structure */
+  --color-canvas: #f5f6f8;
   --color-surface: #ffffff;
-  --color-ink: #141b2d;
-  --color-muted: #5c6478;
-  --color-line: #d9dde6;
-  --color-denim: #27367a;
-  --color-denim-deep: #161d45;
-  --color-denim-soft: #e4e8f6;
-  --color-selvedge: #d8362f;
-  --color-selvedge-soft: #fbe9e7;
-  --color-ok: #1f7a4d;
-  --color-ok-soft: #e3f3ea;
-  --color-warn: #9a5f0b;
-  --color-warn-soft: #fbf0d9;
+  --color-subtle: #f9fafb;
+  --color-line: #e4e7ec;
+  --color-line-strong: #d0d5dd;
 
-  --font-display: var(--font-alexandria), system-ui, sans-serif;
+  /* Text */
+  --color-ink: #101828;
+  --color-body: #344054;
+  --color-muted: #667085;
+  --color-faint: #98a2b3;
+
+  /* Brand: used for primary actions, selection and focus. Nothing decorative. */
+  --color-denim: #3b45c9;
+  --color-denim-strong: #2f38a8;
+  --color-denim-soft: #eef0fd;
+  /* Dark neutral for inverted surfaces (toasts, overlays). */
+  --color-denim-deep: #1d2433;
+
+  /* States */
+  --color-selvedge: #d92d20;
+  --color-selvedge-soft: #fef3f2;
+  --color-ok: #067647;
+  --color-ok-soft: #ecfdf3;
+  --color-warn: #b54708;
+  --color-warn-soft: #fffaeb;
+
+  /* Chart series (validated for colour-blind separation on the white surface). */
+  --color-series-1: #3b45c9;
+  --color-series-2: #0e9384;
+
   --font-sans: var(--font-plex), system-ui, sans-serif;
+  --font-display: var(--font-plex), system-ui, sans-serif;
 
-  --radius-tag: 4px;
-  --shadow-lift: 0 1px 0 rgb(20 27 45 / 0.04), 0 8px 24px -12px rgb(22 29 69 / 0.25);
+  --radius-tag: 8px;
+  --shadow-xs: 0 1px 2px rgb(16 24 40 / 0.05);
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.06);
+  --shadow-lift: 0 12px 16px -4px rgb(16 24 40 / 0.08), 0 4px 6px -2px rgb(16 24 40 / 0.03), 0 24px 48px -12px rgb(16 24 40 / 0.18);
 }
 
 html {
@@ -31,19 +54,22 @@ html {
 
 body {
   font-family: var(--font-sans);
-  font-size: 15px;
-  line-height: 1.6;
+  font-size: 14px;
+  line-height: 1.55;
+  font-feature-settings: 'tnum' 0;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 h1, h2, h3 {
-  font-family: var(--font-display);
-  line-height: 1.25;
+  line-height: 1.3;
+  letter-spacing: -0.005em;
 }
 
-/* Prices, quantities and codes always line up. */
+/* Money, quantities and codes: figures of equal width so columns line up. */
 .num {
-  font-family: var(--font-display);
   font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
   unicode-bidi: isolate;
 }
 
@@ -52,19 +78,27 @@ h1, h2, h3 {
   outline-offset: 2px;
 }
 
-/* The selvedge: a white tape with a red thread, as on the inside seam of denim. */
+::selection {
+  background: var(--color-denim-soft);
+}
+
+/* Thin, unobtrusive scrollbars inside panels. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
+}
+
+/* Kept as a hook for the login artwork only. */
 .selvedge {
-  background:
-    linear-gradient(var(--color-selvedge), var(--color-selvedge)) center / 2px 100% no-repeat,
-    #f3f1ea;
+  background: var(--color-denim);
 }
 
 /* Receipt paper edge. */
 .receipt-edge {
   height: 10px;
   background:
-    linear-gradient(-45deg, var(--color-canvas) 5px, transparent 0) 0 0 / 10px 10px repeat-x,
-    linear-gradient(45deg, var(--color-canvas) 5px, transparent 0) 0 0 / 10px 10px repeat-x;
+    linear-gradient(-45deg, var(--color-surface) 5px, transparent 0) 0 0 / 10px 10px repeat-x,
+    linear-gradient(45deg, var(--color-surface) 5px, transparent 0) 0 0 / 10px 10px repeat-x;
 }
 
 input[type='number']::-webkit-inner-spin-button {

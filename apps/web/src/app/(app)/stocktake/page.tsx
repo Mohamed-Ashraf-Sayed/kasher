@@ -81,7 +81,7 @@ export default function StocktakePage() {
           </Panel>
           {list.length > 0 && (
             <Panel className="mt-4">
-              <h2 className="border-b border-line px-5 py-3.5 font-semibold">جرد سابق</h2>
+              <h2 className="border-b border-line px-5 py-3.5 text-[15px] font-semibold text-ink">جرد سابق</h2>
               <ul className="divide-y divide-line">
                 {list.map((row) => (
                   <li key={row.id} className="flex items-center gap-4 px-5 py-3">
@@ -215,7 +215,7 @@ function Counting({ id, onClosed }: { id: string; onClosed: () => void }) {
             type="button"
             aria-pressed={view === value}
             onClick={() => setView(value)}
-            className={cx('rounded-tag px-3 py-1.5 text-sm font-medium', view === value ? 'bg-denim-deep text-white' : 'text-muted hover:bg-surface')}
+            className={cx('rounded-tag px-3 py-1.5 text-sm font-medium', view === value ? 'bg-surface text-ink shadow-xs ring-1 ring-line' : 'text-muted hover:bg-black/[0.04] hover:text-ink')}
           >
             {label}
           </button>
@@ -236,7 +236,7 @@ function Counting({ id, onClosed }: { id: string; onClosed: () => void }) {
                     <p className="flex items-center gap-1.5 text-sm text-muted">
                       <Swatch hex={line.colorHex} size={11} />
                       {line.color}
-                      <span className="num rounded-tag bg-canvas px-1.5 text-xs text-ink">{line.size}</span>
+                      <span className="num rounded-md bg-subtle px-1.5 py-px text-xs font-medium text-body ring-1 ring-line ring-inset">{line.size}</span>
                       <span dir="ltr" className="num hidden sm:inline">{line.barcode}</span>
                     </p>
                   </div>

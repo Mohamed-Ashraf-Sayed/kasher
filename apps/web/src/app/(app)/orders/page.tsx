@@ -69,12 +69,12 @@ function Orders() {
               aria-selected={tab === item.key}
               onClick={() => setTab(item.key)}
               className={cx(
-                'flex shrink-0 items-center gap-2 rounded-tag px-3.5 py-2 font-medium whitespace-nowrap transition-colors',
-                tab === item.key ? 'bg-denim-deep text-white' : 'text-muted hover:bg-surface hover:text-ink',
+                'flex h-8 shrink-0 items-center gap-2 rounded-tag px-3 text-[13px] font-medium whitespace-nowrap transition-colors',
+                tab === item.key ? 'bg-surface text-ink shadow-xs ring-1 ring-line' : 'text-muted hover:bg-black/[0.04] hover:text-ink',
               )}
             >
               {item.label}
-              <span className={cx('num rounded-full px-1.5 text-xs leading-5', tab === item.key ? 'bg-white/20' : 'bg-line/70')}>{counts?.[item.key] ?? 0}</span>
+              <span className={cx('num rounded-full px-1.5 text-xs leading-5', tab === item.key ? 'bg-denim-soft text-denim-strong' : 'bg-black/[0.06]')}>{counts?.[item.key] ?? 0}</span>
             </button>
           ))}
         </div>
@@ -87,7 +87,7 @@ function Orders() {
       {!orders ? (
         <Loading />
       ) : orders.length === 0 ? (
-        <div className="rounded-tag border border-dashed border-line">
+        <div className="rounded-xl border border-dashed border-line-strong bg-surface">
           <Empty title={query ? 'مفيش طلب بالبيانات دي' : emptyText[tab][0]} hint={query ? undefined : emptyText[tab][1]} />
         </div>
       ) : (
@@ -144,11 +144,11 @@ function OrderCard({ order, onShip, onReturn, onChanged }: { order: OnlineOrder;
     .replaceAll('{carrier}', order.shipment?.carrier.name ?? '');
 
   return (
-    <li className="rounded-tag border border-line bg-surface">
+    <li className="overflow-hidden rounded-xl border border-line bg-surface shadow-xs">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-5 pt-4">
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-2">
-            <span className="font-display text-lg font-semibold">{order.customerName}</span>
+            <span className="text-[15px] font-semibold text-ink">{order.customerName}</span>
             <span className="num text-sm text-muted">{orderNumber(order.seq)}</span>
             {order.externalNumber && order.source === 'WOOCOMMERCE' && <span className="num text-sm text-muted">موقع #{order.externalNumber}</span>}
             {order.status === 'PREPARING' && <Badge tone="denim">{statusLabels.PREPARING}</Badge>}
@@ -192,10 +192,10 @@ function OrderCard({ order, onShip, onReturn, onChanged }: { order: OnlineOrder;
         {order.items.map((item) => {
           const back = item.returnedQty >= item.quantity;
           return (
-            <li key={item.id} className={cx('flex items-center gap-2 rounded-tag border border-line px-2.5 py-1.5 text-sm', back && 'bg-canvas text-muted line-through')}>
+            <li key={item.id} className={cx('flex items-center gap-2 rounded-tag border border-line px-2.5 py-1 text-[13px] text-body', back && 'bg-subtle text-muted line-through')}>
               <span>{item.name}</span>
               <span className="text-muted">{item.color}</span>
-              <span className="num rounded-tag bg-canvas px-1.5 text-xs text-ink">{item.size}</span>
+              <span className="num rounded-md bg-subtle px-1.5 py-px text-xs font-medium text-body ring-1 ring-line ring-inset">{item.size}</span>
               {item.quantity > 1 && <span className="num text-muted">× {item.quantity}</span>}
               {item.returnedQty > 0 && !back && <span className="text-warn no-underline">رجع {item.returnedQty}</span>}
             </li>
@@ -203,7 +203,7 @@ function OrderCard({ order, onShip, onReturn, onChanged }: { order: OnlineOrder;
         })}
       </ul>
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-subtle px-5 py-2.5">
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
           {order.shipment ? (
             <>

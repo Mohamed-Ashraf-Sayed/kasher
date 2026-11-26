@@ -335,7 +335,7 @@ export default function PosPage() {
       : customer.customerName.trim().length > 1 && customer.phone.trim().length >= 8 && customer.address.trim().length > 2);
 
   return (
-    <div className="flex flex-col xl:h-dvh xl:flex-row">
+    <div className="flex flex-col xl:h-[calc(100dvh-3.5rem)] xl:flex-row">
       <section className="flex min-w-0 flex-1 flex-col p-4 sm:p-6 xl:overflow-hidden">
         <div className="relative">
           <ScanBarcode className="pointer-events-none absolute start-4 top-1/2 size-5 -translate-y-1/2 text-muted" aria-hidden />
@@ -346,7 +346,7 @@ export default function PosPage() {
             onKeyDown={(event) => event.key === 'Enter' && scan()}
             aria-label="امسح الباركود أو ابحث عن موديل"
             placeholder="امسح الباركود، أو اكتب اسم الموديل أو كوده"
-            className="h-14 w-full rounded-tag border border-line bg-surface ps-12 pe-4 text-lg placeholder:text-muted/70 focus:border-denim focus:outline-none focus:ring-2 focus:ring-denim/20"
+            className="h-12 w-full rounded-xl border border-line-strong bg-surface ps-12 pe-4 text-base shadow-xs placeholder:text-faint focus:border-denim focus:outline-none focus:ring-4 focus:ring-denim/10"
           />
         </div>
 
@@ -384,8 +384,8 @@ export default function PosPage() {
                 aria-pressed={category === name}
                 onClick={() => setCategory(name)}
                 className={cx(
-                  'shrink-0 rounded-full border px-3.5 py-1 text-sm transition-colors',
-                  category === name ? 'border-denim bg-denim text-white' : 'border-line bg-surface text-muted hover:border-denim hover:text-ink',
+                  'h-8 shrink-0 rounded-full border px-3.5 text-[13px] font-medium transition-colors',
+                  category === name ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-body hover:border-line-strong hover:text-ink',
                 )}
               >
                 {name || 'كل الأقسام'}
@@ -409,18 +409,18 @@ export default function PosPage() {
                       type="button"
                       disabled={stock === 0}
                       onClick={() => setPicking(product)}
-                      className="group block w-full overflow-hidden rounded-tag border border-line bg-surface text-start transition-shadow hover:border-denim hover:shadow-lift disabled:opacity-55"
+                      className="group block w-full overflow-hidden rounded-xl border border-line bg-surface text-start shadow-xs transition-[border-color,box-shadow] hover:border-denim hover:shadow-card disabled:opacity-55"
                     >
-                      <ProductVisual product={product} className="h-24 w-full" />
+                      <ProductVisual product={product} className="h-20 w-full" />
                       <div className="p-3">
                         <p className="num text-xs text-muted">{product.modelCode}</p>
-                        <p className="mt-0.5 truncate font-medium">{product.name}</p>
+                        <p className="mt-0.5 truncate text-sm font-semibold text-ink">{product.name}</p>
                         <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2">
-                          <span className="num text-lg font-semibold whitespace-nowrap">
+                          <span className="num text-[15px] font-semibold whitespace-nowrap text-ink">
                             {egp(priceNow(product))}
                             {product.salePrice && <s className="ms-1.5 text-sm font-normal text-muted">{num(product.price)}</s>}
                           </span>
-                          <span className={cx('text-sm whitespace-nowrap', stock === 0 ? 'text-selvedge' : 'text-muted')}>
+                          <span className={cx('text-xs whitespace-nowrap', stock === 0 ? 'font-medium text-selvedge' : 'text-muted')}>
                             {stock === 0 ? 'خلص' : `${num(stock)} قطعة`}
                           </span>
                         </div>
@@ -459,7 +459,7 @@ export default function PosPage() {
             كمّل اختيار
           </Button>
         </div>
-        <div className="grid grid-cols-2 gap-1 border-b border-line p-2" role="group" aria-label="نوع العملية">
+        <div className="m-3 grid grid-cols-2 gap-1 rounded-[10px] bg-canvas p-1" role="group" aria-label="نوع العملية">
           {([
             ['store', 'بيع في المحل', Store],
             ['online', 'طلب شحن', Truck],
@@ -470,8 +470,8 @@ export default function PosPage() {
               aria-pressed={mode === value}
               onClick={() => setMode(value)}
               className={cx(
-                'flex h-10 items-center justify-center gap-2 rounded-tag font-medium transition-colors',
-                mode === value ? 'bg-denim-deep text-white' : 'text-muted hover:bg-canvas',
+                'flex h-8 items-center justify-center gap-2 rounded-tag text-[13px] font-medium transition-colors',
+                mode === value ? 'bg-surface text-ink shadow-xs ring-1 ring-line' : 'text-muted hover:bg-black/[0.04] hover:text-ink',
               )}
             >
               <Icon className="size-4" aria-hidden />
@@ -492,7 +492,7 @@ export default function PosPage() {
                     <p className="flex items-center gap-1.5 text-sm text-muted">
                       <Swatch hex={line.colorHex} size={11} />
                       {line.color}
-                      <span className="num rounded-tag bg-canvas px-1.5 text-xs text-ink">{line.size}</span>
+                      <span className="num rounded-md bg-subtle px-1.5 py-px text-xs font-medium text-body ring-1 ring-line ring-inset">{line.size}</span>
                     </p>
                   </div>
                   <div className="flex items-center rounded-tag border border-line">
@@ -584,7 +584,7 @@ export default function PosPage() {
             <OpenShiftForm compact onOpened={() => reloadShift()} />
           </div>
         ) : (
-        <div className="border-t border-line bg-canvas/50 p-4">
+        <div className="border-t border-line bg-subtle p-4">
           {mode === 'store' && (
             <>
               <div className="mb-3 grid grid-cols-4 gap-1" role="group" aria-label="طريقة الدفع">

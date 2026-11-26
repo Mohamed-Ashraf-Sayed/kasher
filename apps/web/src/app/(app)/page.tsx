@@ -1,135 +1,349 @@
 'use client';
 
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 import useSWR from 'swr';
+import { ArrowDownRight, ArrowUpRight, ChevronLeft } from 'lucide-react';
 import { fetcher } from '@/lib/api';
-import { daysLeft, daysText, egp, num, orderNumber, weekday } from '@/lib/format';
-import type { OnlineOrder, Variant } from '@/lib/types';
-import { Empty, Loading, PageHeader, Panel, Swatch, cx } from '@/components/ui';
+import { daysLeft, daysText, egp, num, orderNumber, paymentLabels, saleNumber } from '@/lib/format';
+import type { PaymentMethod, Variant } from '@/lib/types';
+import { Badge, Empty, Loading, Panel, PanelHeader, Swatch, cx } from '@/components/ui';
+import { ChartLegend, SalesChart, Sparkline, type DayPoint } from '@/components/charts';
 import { useUser } from '@/components/shell';
 
 interface Dashboard {
-  today: { total: number; count: number };
-  week: { date: string; total: number }[];
+  today: { store: number; online: number; invoices: number; average: number };
+  yesterday: { store: number; online: number; invoices: number };
+  week: { total: number; previous: number };
+  series: (DayPoint & { invoices: number })[];
+  payments: { method: PaymentMethod; total: number }[];
+  topModels: { name: string; quantity: number; total: number }[];
   orders: { new: number; shipping: number; inWindow: number };
-  endingSoon: OnlineOrder[];
+  endingSoon: { id: string; seq: number; customerName: string; total: string; deliveredAt: string | null; returnDeadline: string | null; pieces: number }[];
   lowStock: (Variant & { product: { name: string; modelCode: string } })[];
+  lowStockCount: number;
+  lowStockThreshold: number;
   piecesInStock: number;
+  recentSales: { id: string; seq: number; total: string; paymentMethod: PaymentMethod; createdAt: string; cashier: { name: string }; pieces: number; summary: string }[];
+  showMoney: boolean;
 }
+
+const th = 'border-b border-line bg-subtle px-5 py-2.5 text-start text-xs font-medium text-muted whitespace-nowrap';
+const td = 'px-5 py-3 align-middle';
+const time = (iso: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
 
 export default function DashboardPage() {
   const user = useUser();
   const { data } = useSWR<Dashboard>('/dashboard', fetcher, { refreshInterval: 60_000 });
-  if (!data) return <Loading />;
-
   const today = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
-  const peak = Math.max(...data.week.map((day) => day.total), 1);
-  const pipeline = [
-    { label: 'مستنية تتجهّز', value: data.orders.new, href: '/orders?tab=new' },
-    { label: 'مع شركة الشحن', value: data.orders.shipping, href: '/orders?tab=shipping' },
-    { label: 'في فترة المرتجع', value: data.orders.inWindow, href: '/orders?tab=window' },
-  ];
 
   return (
-    <div className="mx-auto max-w-6xl p-4 sm:p-8">
-      <PageHeader title={`أهلاً ${user.name}`} description={today} />
+    <div className="mx-auto max-w-[84rem] p-4 lg:p-6">
+      <header className="mb-5">
+        <h1 className="text-xl font-semibold text-ink">أهلاً {user.name}</h1>
+        <p className="mt-0.5 text-sm text-muted">{today}</p>
+      </header>
+      {!data ? <Loading /> : data.showMoney ? <Overview data={data} /> : <StockOnly data={data} />}
+    </div>
+  );
+}
 
-      <div className="grid gap-4 lg:grid-cols-[1.25fr_1fr]">
-        <Panel className="p-6">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <h2 className="text-sm font-medium text-muted">مبيعات المحل النهارده</h2>
-              <p className="num mt-1 text-5xl font-semibold tracking-tight">{egp(data.today.total)}</p>
-              <p className="mt-1 text-muted">{data.today.count === 0 ? 'لسه مفيش فواتير' : `${num(data.today.count)} فاتورة`}</p>
-            </div>
-            <p className="text-sm text-muted">
-              في المخزن <span className="num font-semibold text-ink">{num(data.piecesInStock)}</span> قطعة
-            </p>
-          </div>
-          <ol className="mt-8 flex h-36 items-end gap-2" aria-label="مبيعات آخر 7 أيام">
-            {data.week.map((day, index) => {
-              const isToday = index === data.week.length - 1;
-              return (
-                <li key={day.date} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5" title={egp(day.total)}>
-                  <span className="num text-xs text-muted">{day.total > 0 ? num(day.total) : ''}</span>
-                  <span
-                    className={cx('w-full rounded-t-tag', isToday ? 'bg-denim' : 'bg-denim-soft')}
-                    style={{ height: `${Math.max(2, (day.total / peak) * 100)}%` }}
-                  />
-                  <span className={cx('text-xs', isToday ? 'font-semibold text-ink' : 'text-muted')}>{isToday ? 'النهارده' : weekday(day.date)}</span>
-                </li>
-              );
-            })}
-          </ol>
-        </Panel>
+/** Change against a comparison period, as a small coloured chip. Hidden when there is nothing to compare with. */
+function Delta({ now, before, label }: { now: number; before: number; label: string }) {
+  if (before <= 0) return <span className="text-xs text-faint">مفيش مقارنة {label}</span>;
+  const change = ((now - before) / before) * 100;
+  const up = change >= 0;
+  const Icon = up ? ArrowUpRight : ArrowDownRight;
+  return (
+    <span className="flex items-center gap-1.5 text-xs text-muted">
+      <span dir="ltr" className={cx('num inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-semibold', up ? 'bg-ok-soft text-ok' : 'bg-selvedge-soft text-selvedge')}>
+        <Icon className="size-3" aria-hidden />
+        {Math.abs(change) > 999 ? '999+' : num(Math.abs(Math.round(change)))}%
+      </span>
+      {label}
+    </span>
+  );
+}
 
-        <Panel className="p-6">
-          <h2 className="text-sm font-medium text-muted">طلبات الأونلاين</h2>
-          <ol className="mt-3">
-            {pipeline.map((step, index) => (
-              <li key={step.label}>
-                <Link href={step.href} className="group flex items-center gap-4 rounded-tag px-2 py-3 hover:bg-canvas">
-                  <span className={cx('num w-12 text-4xl font-semibold', index === 0 && step.value > 0 ? 'text-selvedge' : 'text-ink')}>{step.value}</span>
-                  <span className="flex-1 text-lg">{step.label}</span>
-                </Link>
-                {index < pipeline.length - 1 && <span className="ms-7 block h-3 w-px bg-line" aria-hidden />}
-              </li>
-            ))}
-          </ol>
-        </Panel>
+function Stat({ label, value, footer, aside, href }: { label: string; value: string; footer: ReactNode; aside?: ReactNode; href?: string }) {
+  const body = (
+    <>
+      <p className="text-[13px] font-medium text-muted">{label}</p>
+      <div className="mt-2 flex items-end justify-between gap-3">
+        <p className="num text-[26px] leading-8 font-semibold tracking-tight text-ink">{value}</p>
+        {aside}
+      </div>
+      <div className="mt-3 min-h-5">{footer}</div>
+    </>
+  );
+  const frame = 'block rounded-xl border border-line bg-surface p-5 shadow-xs';
+  return href ? (
+    <Link href={href} className={cx(frame, 'transition-colors hover:border-line-strong')}>
+      {body}
+    </Link>
+  ) : (
+    <div className={frame}>{body}</div>
+  );
+}
+
+const SeeAll = ({ href, children }: { href: string; children: ReactNode }) => (
+  <Link href={href} className="inline-flex items-center gap-0.5 text-[13px] font-medium text-denim hover:text-denim-strong">
+    {children}
+    <ChevronLeft className="size-4" aria-hidden />
+  </Link>
+);
+
+function Overview({ data }: { data: Dashboard }) {
+  const todayTotal = data.today.store + data.today.online;
+  const yesterdayTotal = data.yesterday.store + data.yesterday.online;
+  const week = data.series.slice(-7);
+  const paymentsTotal = data.payments.reduce((sum, row) => sum + row.total, 0);
+  const topPeak = Math.max(...data.topModels.map((model) => model.total), 1);
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat
+          label="مبيعات النهارده"
+          value={egp(todayTotal)}
+          aside={<Sparkline values={week.map((day) => day.store + day.online)} />}
+          footer={<Delta now={todayTotal} before={yesterdayTotal} label="عن امبارح" />}
+        />
+        <Stat
+          label="فواتير المحل النهارده"
+          value={num(data.today.invoices)}
+          aside={<Sparkline values={week.map((day) => day.invoices)} />}
+          footer={
+            <span className="text-xs text-muted">
+              متوسط الفاتورة <span className="num font-semibold text-body">{egp(data.today.average)}</span>
+            </span>
+          }
+        />
+        <Stat label="مبيعات آخر 7 أيام" value={egp(data.week.total)} footer={<Delta now={data.week.total} before={data.week.previous} label="عن الأسبوع اللي قبله" />} />
+        <Stat
+          label="طلبات أونلاين مستنية تتجهّز"
+          value={num(data.orders.new)}
+          href="/orders?tab=new"
+          aside={data.orders.new > 0 ? <Badge tone="alert">محتاجة تصرّف</Badge> : <Badge tone="ok">مفيش متأخر</Badge>}
+          footer={
+            <span className="text-xs text-muted">
+              <span className="num font-semibold text-body">{num(data.orders.shipping)}</span> مع الشحن، و<span className="num font-semibold text-body">{num(data.orders.inWindow)}</span> في فترة المرتجع
+            </span>
+          }
+        />
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Panel>
-          <h2 className="border-b border-line px-5 py-3.5 font-semibold">فترة المرتجع هتخلص قريب</h2>
-          {data.endingSoon.length === 0 ? (
-            <Empty title="مفيش طلبات في فترة المرتجع" />
+          <PanelHeader title="المبيعات اليومية" hint="آخر 14 يوم، المحل والأونلاين" action={<ChartLegend />} />
+          <div className="px-3 pt-4 pb-2 sm:px-5">
+            <SalesChart series={data.series} />
+          </div>
+        </Panel>
+
+        <Panel>
+          <PanelHeader title="طرق الدفع" hint="مبيعات المحل في آخر 7 أيام" />
+          {data.payments.length === 0 ? (
+            <Empty title="مفيش مبيعات في آخر 7 أيام" />
           ) : (
-            <ul className="divide-y divide-line">
-              {data.endingSoon.map((order) => {
-                const left = order.returnDeadline ? daysLeft(order.returnDeadline) : 0;
+            <ul className="space-y-4 p-5">
+              {data.payments.map((row) => {
+                const share = paymentsTotal ? row.total / paymentsTotal : 0;
                 return (
-                  <li key={order.id} className="flex items-center justify-between gap-3 px-5 py-3">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{order.customerName}</p>
-                      <p className="flex gap-2 text-sm text-muted">
-                        <span dir="ltr" className="num">{orderNumber(order.seq)}</span>
-                        <span>{order.items.length} صنف</span>
-                      </p>
+                  <li key={row.method}>
+                    <div className="flex items-baseline justify-between gap-3 text-sm">
+                      <span className="font-medium text-body">{paymentLabels[row.method]}</span>
+                      <span className="text-muted">
+                        <span className="num font-semibold text-ink">{egp(row.total)}</span>
+                        <span className="num ms-2 text-xs">{num(Math.round(share * 100))}%</span>
+                      </span>
                     </div>
-                    <span className={cx('text-sm font-medium', left <= 2 ? 'text-warn' : 'text-muted')}>
-                      {left === 0 ? 'آخر يوم' : `فاضل ${daysText(left)}`}
-                    </span>
+                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-canvas">
+                      <div className="h-full rounded-full bg-denim" style={{ width: `${share * 100}%` }} />
+                    </div>
                   </li>
                 );
               })}
             </ul>
           )}
         </Panel>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <Panel>
+          <PanelHeader title="آخر الفواتير" action={<SeeAll href="/sales">كل الفواتير</SeeAll>} />
+          {data.recentSales.length === 0 ? (
+            <Empty title="لسه مفيش فواتير" hint="أول عملية بيع من الكاشير هتظهر هنا." />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr>
+                    <th scope="col" className={th}>الفاتورة</th>
+                    <th scope="col" className={th}>الأصناف</th>
+                    <th scope="col" className={th}>الكاشير</th>
+                    <th scope="col" className={th}>الدفع</th>
+                    <th scope="col" className={cx(th, 'text-end')}>الإجمالي</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {data.recentSales.map((sale) => (
+                    <tr key={sale.id} className="hover:bg-subtle">
+                      <td className={td}>
+                        <span dir="ltr" className="num font-medium text-ink">{saleNumber(sale.seq)}</span>
+                        <span className="num block text-xs text-muted">{time(sale.createdAt)}</span>
+                      </td>
+                      <td className={cx(td, 'max-w-[22rem]')}>
+                        <span className="block truncate text-body">{sale.summary}</span>
+                        <span className="num text-xs text-muted">{num(sale.pieces)} قطعة</span>
+                      </td>
+                      <td className={cx(td, 'whitespace-nowrap text-body')}>{sale.cashier.name}</td>
+                      <td className={td}>
+                        <Badge>{paymentLabels[sale.paymentMethod]}</Badge>
+                      </td>
+                      <td className={cx(td, 'num text-end font-semibold whitespace-nowrap text-ink')}>{egp(sale.total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
 
         <Panel>
-          <h2 className="border-b border-line px-5 py-3.5 font-semibold">مقاسات قربت تخلص</h2>
-          {data.lowStock.length === 0 ? (
-            <Empty title="كل المقاسات متوفرة" />
+          <PanelHeader title="أكتر الموديلات مبيعًا" hint="آخر 7 أيام في المحل" />
+          {data.topModels.length === 0 ? (
+            <Empty title="مفيش مبيعات في آخر 7 أيام" />
           ) : (
-            <ul className="divide-y divide-line">
-              {data.lowStock.map((variant) => (
-                <li key={variant.id} className="flex items-center justify-between gap-3 px-5 py-3">
-                  <div className="min-w-0">
-                    <p className="truncate font-medium">{variant.product.name}</p>
-                    <p className="flex items-center gap-1.5 text-sm text-muted">
-                      <Swatch hex={variant.colorHex} size={11} />
-                      {variant.color}
-                      <span className="num rounded-tag bg-canvas px-1.5 text-xs text-ink">{variant.size}</span>
-                    </p>
+            <ol className="divide-y divide-line">
+              {data.topModels.map((model, index) => (
+                <li key={model.name} className="flex items-center gap-3 px-5 py-3">
+                  <span className="num flex size-6 shrink-0 items-center justify-center rounded-md bg-subtle text-xs font-semibold text-muted">{index + 1}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-ink">{model.name}</p>
+                    <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-canvas">
+                      <div className="h-full rounded-full bg-denim" style={{ width: `${(model.total / topPeak) * 100}%` }} />
+                    </div>
                   </div>
-                  <span className={cx('num text-lg font-semibold', variant.quantity <= 0 ? 'text-selvedge' : 'text-warn')}>{variant.quantity}</span>
+                  <div className="text-end">
+                    <p className="num text-sm font-semibold text-ink">{egp(model.total)}</p>
+                    <p className="num text-xs text-muted">{num(model.quantity)} قطعة</p>
+                  </div>
                 </li>
               ))}
-            </ul>
+            </ol>
           )}
         </Panel>
       </div>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <ReturnWindows data={data} />
+        <LowStock data={data} />
+      </div>
+    </div>
+  );
+}
+
+function ReturnWindows({ data }: { data: Dashboard }) {
+  return (
+    <Panel>
+      <PanelHeader title="طلبات في فترة المرتجع" hint="الأقرب للإغلاق أولاً" action={<SeeAll href="/orders?tab=window">كل الطلبات</SeeAll>} />
+      {data.endingSoon.length === 0 ? (
+        <Empty title="مفيش طلبات في فترة المرتجع" hint="الطلب بيفضل معلّق هنا من يوم التسليم لحد ما فترة المرتجع تخلص." />
+      ) : (
+        <table className="w-full text-sm">
+          <thead>
+            <tr>
+              <th scope="col" className={th}>العميل</th>
+              <th scope="col" className={th}>فاضل</th>
+              <th scope="col" className={cx(th, 'text-end')}>القيمة</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {data.endingSoon.map((order) => {
+              const left = order.returnDeadline ? daysLeft(order.returnDeadline) : 0;
+              const span = order.deliveredAt && order.returnDeadline ? new Date(order.returnDeadline).getTime() - new Date(order.deliveredAt).getTime() : 0;
+              const progress = span > 0 ? Math.min(1, Math.max(0, (Date.now() - new Date(order.deliveredAt!).getTime()) / span)) : 1;
+              const urgent = left <= 2;
+              return (
+                <tr key={order.id} className="hover:bg-subtle">
+                  <td className={td}>
+                    <span className="block font-medium text-ink">{order.customerName}</span>
+                    <span className="text-xs text-muted">
+                      <span dir="ltr" className="num">{orderNumber(order.seq)}</span>، <span className="num">{num(order.pieces)}</span> قطعة
+                    </span>
+                  </td>
+                  <td className={cx(td, 'w-[38%]')}>
+                    <span className={cx('text-[13px] font-medium', urgent ? 'text-warn' : 'text-body')}>{left === 0 ? 'آخر يوم' : daysText(left)}</span>
+                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-canvas" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="المنقضي من فترة المرتجع">
+                      <div className={cx('h-full rounded-full', urgent ? 'bg-warn' : 'bg-denim')} style={{ width: `${progress * 100}%` }} />
+                    </div>
+                  </td>
+                  <td className={cx(td, 'num text-end font-semibold whitespace-nowrap text-ink')}>{egp(order.total)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </Panel>
+  );
+}
+
+function LowStock({ data }: { data: Dashboard }) {
+  return (
+    <Panel>
+      <PanelHeader
+        title="مخزون قرب يخلص"
+        hint={`${num(data.lowStockCount)} قطعة عند ${num(data.lowStockThreshold)} أو أقل، من ${num(data.piecesInStock)} في المخزن`}
+        action={<SeeAll href="/products">الموديلات</SeeAll>}
+      />
+      {data.lowStock.length === 0 ? (
+        <Empty title="كل المقاسات متوفرة" />
+      ) : (
+        <table className="w-full text-sm">
+          <thead>
+            <tr>
+              <th scope="col" className={th}>الموديل</th>
+              <th scope="col" className={th}>اللون والمقاس</th>
+              <th scope="col" className={cx(th, 'text-end')}>المتاح</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {data.lowStock.map((variant) => (
+              <tr key={variant.id} className="hover:bg-subtle">
+                <td className={td}>
+                  <span className="block font-medium text-ink">{variant.product.name}</span>
+                  <span dir="ltr" className="num block text-end text-xs text-muted">{variant.product.modelCode}</span>
+                </td>
+                <td className={td}>
+                  <span className="flex items-center gap-2 text-body">
+                    <Swatch hex={variant.colorHex} size={12} />
+                    {variant.color}
+                    <span className="num rounded-md bg-subtle px-1.5 py-0.5 text-xs font-medium text-body ring-1 ring-line ring-inset">{variant.size}</span>
+                  </span>
+                </td>
+                <td className={cx(td, 'text-end')}>
+                  <Badge tone={variant.quantity <= 0 ? 'alert' : 'warn'}>{variant.quantity <= 0 ? 'خلص' : `${num(variant.quantity)} باقي`}</Badge>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Panel>
+  );
+}
+
+/** The home screen for accounts that do not handle money. */
+function StockOnly({ data }: { data: Dashboard }) {
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Stat label="قطع في المخزن" value={num(data.piecesInStock)} footer={<span className="text-xs text-muted">كل الموديلات المتاحة للبيع</span>} href="/products" />
+        <Stat label="قطع قربت تخلص" value={num(data.lowStockCount)} footer={<span className="text-xs text-muted">عند {num(data.lowStockThreshold)} أو أقل</span>} />
+      </div>
+      <LowStock data={data} />
     </div>
   );
 }

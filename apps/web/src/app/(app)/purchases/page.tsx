@@ -68,7 +68,7 @@ export default function PurchasesPage() {
       />
 
       <Panel>
-        <h2 className="border-b border-line px-5 py-3.5 font-semibold">الموردين</h2>
+        <h2 className="border-b border-line px-5 py-3.5 text-[15px] font-semibold text-ink">الموردين</h2>
         {!suppliers ? (
           <Loading />
         ) : suppliers.length === 0 ? (
@@ -97,7 +97,7 @@ export default function PurchasesPage() {
       </Panel>
 
       <Panel className="mt-4">
-        <h2 className="border-b border-line px-5 py-3.5 font-semibold">فواتير الشراء</h2>
+        <h2 className="border-b border-line px-5 py-3.5 text-[15px] font-semibold text-ink">فواتير الشراء</h2>
         {!purchases ? (
           <Loading />
         ) : purchases.length === 0 ? (
