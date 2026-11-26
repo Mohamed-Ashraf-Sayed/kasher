@@ -1,4 +1,7 @@
-import { Router } from 'express';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import express, { Router } from 'express';
 import { z } from 'zod';
 import { prisma, Prisma } from '../db.js';
 import { HttpError, notFound } from '../lib/http.js';
@@ -37,6 +40,33 @@ function buildSku(modelCode: string, colorIndex: number, size: string) {
   const sizePart = size.toUpperCase().replace(/[^A-Z0-9]/g, '') || 'OS';
   return `${modelCode}-${String(colorIndex).padStart(2, '0')}-${sizePart}`;
 }
+
+export const UPLOADS_DIR = path.resolve(process.env.UPLOADS_DIR ?? 'uploads');
+
+// File type is decided by the bytes themselves, never by the name or header the browser sent.
+const imageSignatures: [string, (bytes: Buffer) => boolean][] = [
+  ['jpg', (bytes) => bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff],
+  ['png', (bytes) => bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))],
+  ['webp', (bytes) => bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP'],
+];
+
+/** Upload one product picture (raw image bytes as the request body). Returns its public URL. */
+productsRouter.post(
+  '/uploads',
+  requireAdmin,
+  express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '6mb' }),
+  async (req, res) => {
+    const bytes = req.body;
+    if (!Buffer.isBuffer(bytes) || bytes.length < 12) throw new HttpError(400, 'ارفع صورة JPG أو PNG أو WebP');
+    const extension = imageSignatures.find(([, matches]) => matches(bytes))?.[0];
+    if (!extension) throw new HttpError(400, 'الملف ده مش صورة JPG أو PNG أو WebP');
+    const name = `${crypto.randomBytes(12).toString('hex')}.${extension}`;
+    await fs.mkdir(UPLOADS_DIR, { recursive: true });
+    await fs.writeFile(path.join(UPLOADS_DIR, name), bytes);
+    const base = process.env.PUBLIC_API_URL ?? `${req.protocol}://${req.get('host')}`;
+    res.status(201).json({ url: `${base.replace(/\/+$/, '')}/uploads/${name}` });
+  },
+);
 
 productsRouter.get('/categories', async (_req, res) => {
   res.json(await prisma.category.findMany({ orderBy: { name: 'asc' } }));
@@ -135,6 +165,8 @@ productsRouter.post('/products', requireAdmin, async (req, res) => {
 productsRouter.patch('/products/:id', requireAdmin, async (req, res) => {
   const body = z.object(productFields).partial().extend({ active: z.boolean().optional() }).parse(req.body);
   const product = await prisma.$transaction(async (tx) => {
+    const before = await tx.product.findUnique({ where: { id: String(req.params.id) } });
+    if (!before) throw notFound('الموديل');
     const updated = await tx.product.update({
       where: { id: String(req.params.id) },
       data: {
@@ -148,6 +180,8 @@ productsRouter.patch('/products/:id', requireAdmin, async (req, res) => {
       },
     });
     await enqueueSync(tx, 'PUSH_PRODUCT', updated.id);
+    const imagesChanged = body.images && JSON.stringify(body.images) !== JSON.stringify(before.images);
+    if (imagesChanged) await enqueueSync(tx, 'PUSH_IMAGES', updated.id);
     return updated;
   });
   res.json(product);

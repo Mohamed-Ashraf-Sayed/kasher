@@ -56,7 +56,7 @@ const variationPayload = (variant: { sku: string; color: string; size: string; q
 });
 
 /** Create or update the model on the website as a variable product with one variation per colour/size. */
-export async function pushProduct(productId: string) {
+export async function pushProduct(productId: string, options: { withImages?: boolean } = {}) {
   const settings = await activeSettings();
   const product = await prisma.product.findUnique({ where: { id: productId }, include: { variants: true } });
   if (!product) return;
@@ -74,17 +74,31 @@ export async function pushProduct(productId: string) {
   };
 
   let wooId = product.wooId;
-  if (wooId) {
-    await wooFetch(settings, 'PUT', `/products/${wooId}`, payload);
-  } else {
-    // Images are sent on creation only: WooCommerce re-downloads every image URL on each update.
-    const created = await wooFetch<{ id: number }>(settings, 'POST', '/products', {
+  type RemoteProduct = { id: number; images?: { id: number; src: string }[] };
+  let remote: RemoteProduct;
+  if (!wooId) {
+    remote = await wooFetch<RemoteProduct>(settings, 'POST', '/products', {
       ...payload,
       images: product.images.map((src) => ({ src })),
     });
-    wooId = created.id;
-    await prisma.product.update({ where: { id: product.id }, data: { wooId } });
+    wooId = remote.id;
+  } else if (options.withImages) {
+    // WooCommerce downloads every `src` it is given again, so pictures it already has are sent by id.
+    const current = await wooFetch<RemoteProduct>(settings, 'GET', `/products/${wooId}?_fields=id,images`);
+    const known = new Map((current.images ?? []).map((image) => [image.src, image.id]));
+    remote = await wooFetch<RemoteProduct>(settings, 'PUT', `/products/${wooId}`, {
+      ...payload,
+      images: product.images.map((src) => (known.has(src) ? { id: known.get(src) } : { src })),
+    });
+  } else {
+    remote = await wooFetch<RemoteProduct>(settings, 'PUT', `/products/${wooId}`, payload);
   }
+  // After an image push the website's own copies become the reference, so the next push sends ids only.
+  const imagesSent = !product.wooId || options.withImages;
+  await prisma.product.update({
+    where: { id: product.id },
+    data: { wooId, ...(imagesSent && remote.images?.length ? { images: remote.images.map((image) => image.src) } : {}) },
+  });
 
   for (let start = 0; start < product.variants.length; start += 50) {
     const chunk = product.variants.slice(start, start + 50);

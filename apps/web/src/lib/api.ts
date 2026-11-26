@@ -55,3 +55,38 @@ export async function api<T>(path: string, options: { method?: string; body?: un
 
 /** SWR fetcher. */
 export const fetcher = <T,>(path: string) => api<T>(path);
+
+const MAX_IMAGE_SIDE = 1600;
+
+/** Shrink a photo in the browser first: phone pictures are far larger than a product page needs. */
+async function shrinkImage(file: File): Promise<Blob> {
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if (!bitmap) throw new ApiError(400, `الملف «${file.name}» مش صورة مقروءة`);
+  const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.86));
+  if (!blob) throw new ApiError(400, 'تعذّر تجهيز الصورة');
+  return blob;
+}
+
+/** Upload one product picture and return its URL. */
+export async function uploadImage(file: File): Promise<string> {
+  const blob = await shrinkImage(file);
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/api/uploads`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'image/jpeg', Authorization: `Bearer ${session.token()}` },
+      body: blob,
+    });
+  } catch {
+    throw new ApiError(0, 'السيرفر مش بيرد — اتأكد إنه شغال وجرّب تاني');
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new ApiError(response.status, data.error ?? 'تعذّر رفع الصورة');
+  return data.url as string;
+}

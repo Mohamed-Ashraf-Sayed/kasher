@@ -23,6 +23,7 @@ export async function runSyncQueue() {
       await prisma.syncJob.update({ where: { id: job.id }, data: { status: 'DONE', doneAt: new Date() } });
       try {
         if (job.type === 'PUSH_PRODUCT') await pushProduct(job.targetId);
+        else if (job.type === 'PUSH_IMAGES') await pushProduct(job.targetId, { withImages: true });
         else await pushStock(job.targetId);
       } catch (error) {
         const attempts = job.attempts + 1;

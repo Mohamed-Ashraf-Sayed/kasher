@@ -12,6 +12,7 @@ import { MatrixEditor, matrixCells, type MatrixState } from '@/components/matrix
 import { ProductVisual } from '@/components/product-tile';
 import { useUser } from '@/components/shell';
 import { LabelPrinter } from '@/components/labels';
+import { ImagePicker } from '@/components/image-picker';
 
 export default function ProductsPage() {
   const user = useUser();
@@ -112,7 +113,8 @@ export default function ProductsPage() {
 function NewModelModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const { busy, run } = useAction();
   const { data: categories } = useSWR<{ id: string; name: string }[]>('/categories', fetcher);
-  const [form, setForm] = useState({ modelCode: '', name: '', category: '', price: '', costPrice: '', images: '' });
+  const [form, setForm] = useState({ modelCode: '', name: '', category: '', price: '', costPrice: '' });
+  const [images, setImages] = useState<string[]>([]);
   const [matrix, setMatrix] = useState<MatrixState>({ colors: [], sizes: [], values: {} });
   const cells = matrixCells(matrix);
   const ready = form.modelCode.trim().length >= 2 && form.name.trim().length >= 2 && Number(form.price) > 0 && cells.length > 0;
@@ -127,7 +129,7 @@ function NewModelModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
             category: form.category || null,
             price: Number(form.price),
             costPrice: form.costPrice ? Number(form.costPrice) : null,
-            images: form.images.split('\n').map((line) => line.trim()).filter(Boolean),
+            images,
             cells,
           },
         }),
@@ -173,15 +175,7 @@ function NewModelModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
           </Field>
         </div>
         <div className="sm:col-span-2">
-          <Field label="روابط الصور" hint="رابط في كل سطر. بتتبعت للموقع مع الموديل.">
-            <textarea
-              dir="ltr"
-              rows={2}
-              value={form.images}
-              onChange={(event) => setForm({ ...form, images: event.target.value })}
-              className="w-full rounded-tag border border-line bg-surface px-3 py-2 focus:border-denim focus:outline-none focus:ring-2 focus:ring-denim/20"
-            />
-          </Field>
+          <ImagePicker images={images} onChange={setImages} />
         </div>
       </div>
       <hr className="my-5 border-line" />
@@ -215,7 +209,7 @@ function ModelModal({ product, canEdit, onClose, onSaved }: { product: Product; 
   const { busy, run } = useAction();
   const initial = matrixFromVariants(product.variants);
   const [matrix, setMatrix] = useState<MatrixState>(initial);
-  const [tab, setTab] = useState<'stock' | 'labels' | 'log'>('stock');
+  const [tab, setTab] = useState<'stock' | 'details' | 'labels' | 'log'>('stock');
   const { data: movements, mutate: reloadLog } = useSWR<Movement[]>(tab === 'log' ? `/products/${product.id}/movements` : null, fetcher);
 
   const cells = matrixCells(matrix);
@@ -263,6 +257,7 @@ function ModelModal({ product, canEdit, onClose, onSaved }: { product: Product; 
         <div className="ms-auto flex gap-1" role="tablist">
           {([
             ['stock', 'الجرد'],
+            ...(canEdit ? ([['details', 'البيانات والصور']] as const) : []),
             ['labels', 'تيكت الباركود'],
             ['log', 'حركة المخزون'],
           ] as const).map(([value, label]) => (
@@ -286,6 +281,8 @@ function ModelModal({ product, canEdit, onClose, onSaved }: { product: Product; 
         ) : (
           <ErrorNote message="تعديل الجرد للمدير فقط." />
         )
+      ) : tab === 'details' ? (
+        <ModelDetails product={product} onSaved={onSaved} />
       ) : tab === 'labels' ? (
         <LabelPrinter product={product} />
       ) : !movements ? (
@@ -312,5 +309,70 @@ function ModelModal({ product, canEdit, onClose, onSaved }: { product: Product; 
         </ul>
       )}
     </Modal>
+  );
+}
+
+function ModelDetails({ product, onSaved }: { product: Product; onSaved: () => void }) {
+  const { busy, run } = useAction();
+  const { data: categories } = useSWR<{ id: string; name: string }[]>('/categories', fetcher);
+  const [form, setForm] = useState({
+    name: product.name,
+    category: product.category?.name ?? '',
+    price: String(Number(product.price)),
+    costPrice: product.costPrice ? String(Number(product.costPrice)) : '',
+    description: product.description ?? '',
+  });
+  const [images, setImages] = useState(product.images);
+  const valid = form.name.trim().length >= 2 && Number(form.price) > 0;
+
+  async function save() {
+    const saved = await run(
+      () =>
+        api(`/products/${product.id}`, {
+          method: 'PATCH',
+          body: {
+            name: form.name,
+            category: form.category || null,
+            price: Number(form.price),
+            costPrice: form.costPrice ? Number(form.costPrice) : null,
+            description: form.description || null,
+            images,
+          },
+        }),
+      'اتحفظت بيانات الموديل',
+    );
+    if (saved) onSaved();
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="اسم الموديل">
+          <Input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+        </Field>
+        <Field label="القسم">
+          <Input list="edit-categories" value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} />
+          <datalist id="edit-categories">{categories?.map((category) => <option key={category.id} value={category.name} />)}</datalist>
+        </Field>
+        <Field label="سعر البيع" hint="السعر الجديد بيتبعت للموقع مع الحفظ.">
+          <Input type="number" min={0} dir="ltr" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} />
+        </Field>
+        <Field label="التكلفة">
+          <Input type="number" min={0} dir="ltr" value={form.costPrice} onChange={(event) => setForm({ ...form, costPrice: event.target.value })} />
+        </Field>
+      </div>
+      <Field label="الوصف">
+        <textarea
+          rows={3}
+          value={form.description}
+          onChange={(event) => setForm({ ...form, description: event.target.value })}
+          className="w-full rounded-tag border border-line bg-surface px-3 py-2 focus:border-denim focus:outline-none focus:ring-2 focus:ring-denim/20"
+        />
+      </Field>
+      <ImagePicker images={images} onChange={setImages} />
+      <Button variant="primary" busy={busy} disabled={!valid} onClick={save}>
+        حفظ بيانات الموديل
+      </Button>
+    </div>
   );
 }

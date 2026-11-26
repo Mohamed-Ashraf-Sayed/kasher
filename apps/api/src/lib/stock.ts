@@ -3,7 +3,7 @@ import type { Tx } from '../db.js';
 import { HttpError } from './http.js';
 
 /** Queue a push to the WordPress store. One pending job per target is enough. */
-export async function enqueueSync(tx: Tx, type: 'PUSH_PRODUCT' | 'PUSH_STOCK', targetId: string) {
+export async function enqueueSync(tx: Tx, type: 'PUSH_PRODUCT' | 'PUSH_IMAGES' | 'PUSH_STOCK', targetId: string) {
   const pending = await tx.syncJob.findFirst({ where: { type, targetId, status: 'PENDING' } });
   if (!pending) await tx.syncJob.create({ data: { type, targetId } });
 }
