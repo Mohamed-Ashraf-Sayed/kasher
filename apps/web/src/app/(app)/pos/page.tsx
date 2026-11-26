@@ -12,6 +12,7 @@ import type { Customer, OnlineOrder, PaymentMethod, Product, Sale, StoreSettings
 import { Button, Empty, Field, Input, Loading, Modal, Select, Swatch, cx, useAction, useToast } from '@/components/ui';
 import { VariantMatrix, matrixFromVariants } from '@/components/matrix';
 import { ProductVisual } from '@/components/product-tile';
+import { Receipt } from '@/components/receipt';
 import { OpenShiftForm, type ShiftSummary } from '@/components/shift';
 
 interface CartLine {
@@ -775,7 +776,6 @@ function VariantPicker({ product, inCart, onPick, onClose }: { product: Product;
 }
 
 export function ReceiptModal({ sale, onClose }: { sale: Sale; onClose: () => void }) {
-  const change = Number(sale.paid) - Number(sale.total);
   const { data: store } = useSWR<StoreSettings>('/settings/store', fetcher);
   return (
     <Modal
@@ -799,70 +799,7 @@ export function ReceiptModal({ sale, onClose }: { sale: Sale; onClose: () => voi
         </>
       }
     >
-      <div id="receipt" className="mx-auto max-w-xs bg-canvas px-5 pt-5 text-sm shadow-lift">
-        <p className="text-center font-display text-2xl font-bold tracking-[0.18em]">VERO</p>
-        <p className="mt-1 flex justify-center gap-3 text-muted">
-          <span dir="ltr" className="num">{sale.seq ? saleNumber(sale.seq) : 'مؤقتة'}</span>
-          <span className="num">{formatDateTime(sale.createdAt)}</span>
-        </p>
-        <ul className="mt-4 space-y-2 border-y border-dashed border-ink/30 py-3">
-          {sale.items.map((item) => (
-            <li key={item.id} className="flex justify-between gap-3">
-              <span>
-                {item.name}
-                <span className="block text-xs text-muted">
-                  {item.color} / {item.size} × {item.quantity}
-                </span>
-              </span>
-              <span className="num text-end">
-                {num(Number(item.unitPrice) * item.quantity)}
-                {item.listPrice && <s className="block text-xs text-muted">{num(Number(item.listPrice) * item.quantity)}</s>}
-              </span>
-            </li>
-          ))}
-        </ul>
-        <dl className="space-y-1 py-3">
-          {Number(sale.discount) > 0 && (
-            <div className="flex justify-between">
-              <dt>خصم{sale.couponCode ? ` (${sale.couponCode})` : ''}</dt>
-              <dd className="num">− {num(sale.discount)}</dd>
-            </div>
-          )}
-          {Number(sale.exchangeCredit) > 0 && (
-            <div className="flex justify-between">
-              <dt>رصيد استبدال</dt>
-              <dd className="num">− {num(sale.exchangeCredit)}</dd>
-            </div>
-          )}
-          <div className="flex justify-between font-display text-lg font-semibold">
-            <dt>الإجمالي</dt>
-            <dd className="num">{egp(sale.total)}</dd>
-          </div>
-          <div className="flex justify-between text-muted">
-            <dt>{paymentLabels[sale.paymentMethod]}</dt>
-            <dd className="num">{num(sale.paid)}</dd>
-          </div>
-          {change > 0 && (
-            <div className="flex justify-between text-muted">
-              <dt>الباقي</dt>
-              <dd className="num">{num(change)}</dd>
-            </div>
-          )}
-        </dl>
-        {Number(sale.vat) > 0 && (
-          <p className="border-t border-dashed border-ink/30 py-2 text-center text-xs text-muted">
-            الأسعار شاملة ضريبة القيمة المضافة <span className="num">{store?.vatPercent}%</span>: <span className="num">{num(sale.vat)}</span>
-            {store?.taxNumber && (
-              <span className="block">
-                رقم التسجيل الضريبي <span dir="ltr" className="num">{store.taxNumber}</span>
-              </span>
-            )}
-          </p>
-        )}
-        {!sale.seq && <p className="pb-1 text-center text-xs text-warn">فاتورة مؤقتة — هتاخد رقمها لما تتبعت للسيرفر</p>}
-        <p className="pb-3 text-center text-xs text-muted">الكاشير: {sale.cashier.name}</p>
-        <div className="receipt-edge -mx-5" aria-hidden />
-      </div>
+      <Receipt sale={sale} store={store} />
     </Modal>
   );
 }
