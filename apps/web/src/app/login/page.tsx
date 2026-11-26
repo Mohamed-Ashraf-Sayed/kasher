@@ -33,15 +33,17 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="grid min-h-dvh bg-surface lg:grid-cols-[1fr_1.08fr]">
-      <main className="flex flex-col px-6 py-10 sm:px-10">
-        {/* Phones get the brand as a navy band above the form. */}
-        <div className="-mx-6 -mt-10 mb-10 flex items-center gap-3 bg-[#0e1a3f] px-6 py-6 sm:-mx-10 sm:px-10 lg:hidden">
+    <div className="relative isolate min-h-dvh overflow-hidden bg-[#0e1a3f] text-white">
+      <Backdrop />
+
+      <div className="relative mx-auto grid min-h-dvh max-w-[1360px] content-center items-center gap-8 px-5 py-8 sm:px-10 lg:grid-cols-[minmax(0,460px)_1fr] lg:gap-16 lg:px-14 lg:py-12">
+        {/* Phones see the logo above the card; on wide screens it lives with the brand content. */}
+        <div className="flex items-center gap-3 lg:hidden">
           <BrandMark className="size-10 rounded-[11px]" />
-          <span className="text-[22px] font-bold tracking-[0.14em] text-white">VERO</span>
+          <span className="text-[22px] font-bold tracking-[0.14em]">VERO</span>
         </div>
 
-        <div className="m-auto w-full max-w-[400px]">
+        <main className="w-full rounded-[24px] bg-surface p-7 text-ink shadow-[0_30px_80px_-20px_rgb(0_0_0/0.55)] sm:p-10">
           <h1 className="text-[28px] font-semibold tracking-tight text-ink">أهلاً بيك تاني</h1>
           <p className="mt-2 text-[15px] text-muted">سجّل دخولك بحسابك عشان تفتح الكاشير والمخزون.</p>
 
@@ -82,35 +84,37 @@ export default function LoginPage() {
             </Button>
           </form>
 
-          <p className="mt-6 text-[13px] leading-relaxed text-muted">نسيت كلمة المرور؟ صاحب المحل يقدر يغيّرها لك من «الإعدادات ← حسابات الموظفين».</p>
-        </div>
+          <p className="mt-6 border-t border-line pt-5 text-[13px] leading-relaxed text-muted">نسيت كلمة المرور؟ صاحب المحل يقدر يغيّرها لك من «الإعدادات ← حسابات الموظفين».</p>
+        </main>
 
-        <p className="mt-10 text-center text-[12px] text-faint lg:text-start">VERO — نقطة البيع والمخزون وطلبات الأونلاين</p>
-      </main>
-
-      <BrandSide />
+        <BrandSide />
+      </div>
     </div>
   );
 }
 
-/** The navy side: the brand, what the system does, and a glimpse of the screens behind the door. */
+/** Light and texture over the whole navy page: soft glows, a fine grid, and the name set huge. */
+function Backdrop() {
+  return (
+    <div className="pointer-events-none absolute inset-0 -z-10" aria-hidden>
+      <div className="absolute -top-40 -start-32 size-[560px] rounded-full bg-[#2f6fed] opacity-30 blur-[130px]" />
+      <div className="absolute -bottom-48 -end-24 size-[480px] rounded-full bg-[#5b8cff] opacity-20 blur-[130px]" />
+      <div
+        className="absolute inset-0 opacity-[0.07]"
+        style={{ backgroundImage: 'linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)', backgroundSize: '48px 48px' }}
+      />
+      <p className="absolute -bottom-12 end-0 text-[19rem] leading-none font-black tracking-[0.04em] whitespace-nowrap text-white/[0.04] select-none" dir="ltr">
+        VERO
+      </p>
+    </div>
+  );
+}
+
+/** The brand content on the navy page: the brand, what the system does, and a glimpse of the screens behind the door. */
 function BrandSide() {
   return (
-    <aside className="relative hidden overflow-hidden bg-[#0e1a3f] text-white lg:flex lg:flex-col">
-      {/* Light and texture: a soft glow, a fine grid, and the name set huge in the background. */}
-      <div className="pointer-events-none absolute inset-0" aria-hidden>
-        <div className="absolute -top-40 -end-32 size-[520px] rounded-full bg-[#2f6fed] opacity-30 blur-[120px]" />
-        <div className="absolute -bottom-48 -start-24 size-[460px] rounded-full bg-[#5b8cff] opacity-20 blur-[120px]" />
-        <div
-          className="absolute inset-0 opacity-[0.07]"
-          style={{ backgroundImage: 'linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)', backgroundSize: '48px 48px' }}
-        />
-        <p className="absolute inset-x-0 -bottom-10 text-center text-[17rem] leading-none font-black tracking-[0.04em] whitespace-nowrap text-white/[0.04] select-none" dir="ltr">
-          VERO
-        </p>
-      </div>
-
-      <div className="relative flex items-center gap-3 px-14 pt-12">
+    <aside className="hidden flex-col lg:flex">
+      <div className="flex items-center gap-3">
         <BrandMark className="size-12 rounded-[13px] shadow-[0_8px_24px_-8px_rgb(47_111_237/0.8)]" />
         <div className="leading-tight">
           <p className="text-[26px] font-bold tracking-[0.16em]">VERO</p>
@@ -118,7 +122,7 @@ function BrandSide() {
         </div>
       </div>
 
-      <div className="relative mt-auto px-14">
+      <div className="mt-14">
         <h2 className="max-w-[15ch] text-[38px] leading-[1.25] font-semibold tracking-tight">المحل والموقع على مخزون واحد.</h2>
         <ul className="mt-6 space-y-3 text-[15px] text-white/75">
           {[
@@ -140,7 +144,7 @@ function BrandSide() {
       </div>
 
       {/* A glimpse of the dashboard, as two floating glass cards. */}
-      <div className="relative mx-14 mt-10 mb-14 grid grid-cols-2 gap-4">
+      <div className="mt-10 grid max-w-[560px] grid-cols-2 gap-4">
         <div className="rounded-[18px] border border-white/10 bg-white/[0.07] p-5 backdrop-blur-md">
           <div className="flex items-center gap-2.5 text-[13px] text-white/70">
             <span className="flex size-8 items-center justify-center rounded-full bg-[#2f6fed]">
