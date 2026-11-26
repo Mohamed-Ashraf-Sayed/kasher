@@ -5,11 +5,11 @@ test.describe('الدخول والأدوار', () => {
   test('كلمة مرور غلط بتظهر رسالة، والصح بيدخل', async ({ page }) => {
     await page.goto('/login');
     await page.getByLabel('البريد الإلكتروني').fill(ADMIN.email);
-    await page.getByLabel('كلمة المرور').fill('wrong-password');
+    await page.getByLabel('كلمة المرور', { exact: true }).fill('wrong-password');
     await page.getByRole('button', { name: 'دخول' }).click();
     await expect(page.getByText('البريد أو كلمة المرور غير صحيحة')).toBeVisible();
 
-    await page.getByLabel('كلمة المرور').fill(ADMIN.password);
+    await page.getByLabel('كلمة المرور', { exact: true }).fill(ADMIN.password);
     await page.getByRole('button', { name: 'دخول' }).click();
     await expect(page.getByRole('heading', { name: /أهلاً/ })).toBeVisible();
     await expect(page.getByRole('link', { name: 'الإعدادات والربط' })).toBeVisible();
@@ -18,7 +18,7 @@ test.describe('الدخول والأدوار', () => {
   test('الكاشير بيدخل على الكاشير ومبيشوفش الإعدادات ولا التقارير', async ({ page }) => {
     await page.goto('/login');
     await page.getByLabel('البريد الإلكتروني').fill(CASHIER.email);
-    await page.getByLabel('كلمة المرور').fill(CASHIER.password);
+    await page.getByLabel('كلمة المرور', { exact: true }).fill(CASHIER.password);
     await page.getByRole('button', { name: 'دخول' }).click();
     await expect(page).toHaveURL(/\/pos$/);
     const nav = page.getByRole('navigation', { name: 'الأقسام' }).first();
@@ -35,7 +35,7 @@ test.describe('الدخول والأدوار', () => {
     await api(request, admin, '/users', { name: 'أمين', role: 'STOCK', ...account });
     await page.goto('/login');
     await page.getByLabel('البريد الإلكتروني').fill(account.email);
-    await page.getByLabel('كلمة المرور').fill(account.password);
+    await page.getByLabel('كلمة المرور', { exact: true }).fill(account.password);
     await page.getByRole('button', { name: 'دخول' }).click();
     await expect(page).toHaveURL(/\/products$/);
     const nav = page.getByRole('navigation', { name: 'الأقسام' }).first();

@@ -3,14 +3,16 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
+import { ArrowUp, Eye, EyeOff, PackageCheck, Receipt, ScanBarcode, Shirt } from 'lucide-react';
 import { api, session } from '@/lib/api';
 import type { User } from '@/lib/types';
-import { BrandMark, Button, ErrorNote, Field, Input, Wordmark } from '@/components/ui';
+import { BrandMark, Button, ErrorNote, Field, Input } from '@/components/ui';
 
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -31,29 +33,149 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center bg-canvas px-4 py-10">
-      <div className="w-full max-w-[25rem]">
-        <div className="mb-7 flex flex-col items-center text-center">
-          <BrandMark className="size-11 rounded-xl shadow-xs" />
-          <h1 className="mt-5 text-2xl font-semibold tracking-tight text-ink">تسجيل الدخول</h1>
-          <p className="mt-1 text-sm text-muted">ادخل بحسابك عشان تفتح نظام VERO.</p>
+    <div className="grid min-h-dvh bg-surface lg:grid-cols-[1.08fr_1fr]">
+      <BrandSide />
+
+      <main className="flex flex-col px-6 py-10 sm:px-10">
+        {/* Phones get the brand as a navy band above the form. */}
+        <div className="-mx-6 -mt-10 mb-10 flex items-center gap-3 bg-[#0e1a3f] px-6 py-6 sm:-mx-10 sm:px-10 lg:hidden">
+          <BrandMark className="size-10 rounded-[11px]" />
+          <span className="text-[22px] font-bold tracking-[0.14em] text-white">VERO</span>
         </div>
-        <form onSubmit={signIn} className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-card sm:p-7">
-          <Field label="البريد الإلكتروني">
-            <Input type="email" dir="ltr" autoComplete="username" required autoFocus value={email} onChange={(event) => setEmail(event.target.value)} className="h-10" />
-          </Field>
-          <Field label="كلمة المرور">
-            <Input type="password" dir="ltr" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} className="h-10" />
-          </Field>
-          {error && <ErrorNote message={error} />}
-          <Button type="submit" variant="primary" busy={busy} className="h-10 w-full">
-            دخول
-          </Button>
-        </form>
-        <p className="mt-6 text-center text-xs text-faint">
-          <Wordmark className="text-muted" /> — نقطة البيع والمخزون وطلبات الأونلاين
+
+        <div className="m-auto w-full max-w-[400px]">
+          <h1 className="text-[28px] font-semibold tracking-tight text-ink">أهلاً بيك تاني</h1>
+          <p className="mt-2 text-[15px] text-muted">سجّل دخولك بحسابك عشان تفتح الكاشير والمخزون.</p>
+
+          <form onSubmit={signIn} className="mt-8 space-y-5">
+            <Field label="البريد الإلكتروني">
+              <Input type="email" dir="ltr" autoComplete="username" required autoFocus placeholder="name@vero.com" value={email} onChange={(event) => setEmail(event.target.value)} className="h-12 rounded-[12px] text-[15px]" />
+            </Field>
+            {/* The show/hide toggle sits outside the label, so the field's name stays just "كلمة المرور". */}
+            <div>
+              <label htmlFor="password" className="mb-1.5 block text-[13px] font-medium text-body">
+                كلمة المرور
+              </label>
+              <div className="relative">
+                <Input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  dir="ltr"
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  className="h-12 rounded-[12px] ps-3 pe-12 text-[15px]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  aria-label={showPassword ? 'اخفي كلمة المرور' : 'اظهر كلمة المرور'}
+                  aria-pressed={showPassword}
+                  className="absolute inset-y-0 end-0 flex w-12 items-center justify-center text-muted hover:text-ink"
+                >
+                  {showPassword ? <EyeOff className="size-[18px]" /> : <Eye className="size-[18px]" />}
+                </button>
+              </div>
+            </div>
+            {error && <ErrorNote message={error} />}
+            <Button type="submit" variant="primary" busy={busy} className="h-12 w-full rounded-[12px] text-[15px]">
+              دخول
+            </Button>
+          </form>
+
+          <p className="mt-6 text-[13px] leading-relaxed text-muted">نسيت كلمة المرور؟ صاحب المحل يقدر يغيّرها لك من «الإعدادات ← حسابات الموظفين».</p>
+        </div>
+
+        <p className="mt-10 text-center text-[12px] text-faint lg:text-start">VERO — نقطة البيع والمخزون وطلبات الأونلاين</p>
+      </main>
+    </div>
+  );
+}
+
+/** The navy side: the brand, what the system does, and a glimpse of the screens behind the door. */
+function BrandSide() {
+  return (
+    <aside className="relative hidden overflow-hidden bg-[#0e1a3f] text-white lg:flex lg:flex-col">
+      {/* Light and texture: a soft glow, a fine grid, and the name set huge in the background. */}
+      <div className="pointer-events-none absolute inset-0" aria-hidden>
+        <div className="absolute -top-40 -end-32 size-[520px] rounded-full bg-[#2f6fed] opacity-30 blur-[120px]" />
+        <div className="absolute -bottom-48 -start-24 size-[460px] rounded-full bg-[#5b8cff] opacity-20 blur-[120px]" />
+        <div
+          className="absolute inset-0 opacity-[0.07]"
+          style={{ backgroundImage: 'linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)', backgroundSize: '48px 48px' }}
+        />
+        <p className="absolute inset-x-0 -bottom-10 text-center text-[17rem] leading-none font-black tracking-[0.04em] whitespace-nowrap text-white/[0.04] select-none" dir="ltr">
+          VERO
         </p>
       </div>
-    </div>
+
+      <div className="relative flex items-center gap-3 px-14 pt-12">
+        <BrandMark className="size-12 rounded-[13px] shadow-[0_8px_24px_-8px_rgb(47_111_237/0.8)]" />
+        <div className="leading-tight">
+          <p className="text-[26px] font-bold tracking-[0.16em]">VERO</p>
+          <p className="text-[13px] text-white/60">نقطة البيع والمخزون</p>
+        </div>
+      </div>
+
+      <div className="relative mt-auto px-14">
+        <h2 className="max-w-[15ch] text-[38px] leading-[1.25] font-semibold tracking-tight">المحل والموقع على مخزون واحد.</h2>
+        <ul className="mt-6 space-y-3 text-[15px] text-white/75">
+          {[
+            [ScanBarcode, 'بيع بالباركود والفاتورة بتتطبع في ثانية'],
+            [Shirt, 'كل موديل بكود واحد وجدول ألوان ومقاسات'],
+            [PackageCheck, 'طلبات الموقع وفترة المرتجع تحت عينك'],
+          ].map(([Icon, text]) => {
+            const ItemIcon = Icon as typeof ScanBarcode;
+            return (
+              <li key={text as string} className="flex items-center gap-3">
+                <span className="flex size-8 items-center justify-center rounded-full bg-white/10">
+                  <ItemIcon className="size-4" strokeWidth={1.8} />
+                </span>
+                {text as string}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
+      {/* A glimpse of the dashboard, as two floating glass cards. */}
+      <div className="relative mx-14 mt-10 mb-14 grid grid-cols-2 gap-4">
+        <div className="rounded-[18px] border border-white/10 bg-white/[0.07] p-5 backdrop-blur-md">
+          <div className="flex items-center gap-2.5 text-[13px] text-white/70">
+            <span className="flex size-8 items-center justify-center rounded-full bg-[#2f6fed]">
+              <Receipt className="size-4" strokeWidth={1.8} />
+            </span>
+            مبيعات النهارده
+          </div>
+          <p className="num mt-3 text-[26px] font-semibold" dir="ltr">
+            8,930 <span className="text-[14px] font-medium text-white/60">EGP</span>
+          </p>
+          <p className="mt-1 flex items-center gap-1 text-[12px] text-[#6ee7a8]">
+            <ArrowUp className="size-3" strokeWidth={2.4} />
+            <span className="num">12.4%</span>
+            <span className="text-white/50">عن امبارح</span>
+          </p>
+          <div className="mt-4 flex h-12 items-end gap-1.5" aria-hidden>
+            {[38, 52, 30, 64, 46, 72, 100].map((height, index) => (
+              <span key={index} className={index === 6 ? 'flex-1 rounded-full bg-[#5b8cff]' : 'flex-1 rounded-full bg-white/15'} style={{ height: `${height}%` }} />
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-col gap-4">
+          <div className="rounded-[18px] border border-white/10 bg-white/[0.07] p-5 backdrop-blur-md">
+            <p className="text-[13px] text-white/70">طلبات الموقع</p>
+            <p className="num mt-2 text-[22px] font-semibold">3 <span className="text-[13px] font-medium text-white/60">مستنية تتجهّز</span></p>
+          </div>
+          <div className="rounded-[18px] border border-white/10 bg-white/[0.07] p-5 backdrop-blur-md">
+            <p className="text-[13px] text-white/70">هدف الشهر</p>
+            <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/15">
+              <div className="h-full w-[62%] rounded-full bg-gradient-to-l from-[#5b8cff] to-[#2f6fed]" />
+            </div>
+            <p className="num mt-2 text-[12px] text-white/60">62%</p>
+          </div>
+        </div>
+      </div>
+    </aside>
   );
 }
