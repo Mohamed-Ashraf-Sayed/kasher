@@ -21,7 +21,7 @@ export default function SettingsPage() {
     );
   }
   return (
-    <div className="mx-auto max-w-3xl space-y-6 px-4 pb-6 pt-2 lg:px-0">
+    <div className="mx-auto max-w-4xl space-y-4 px-4 pb-6 lg:px-0">
       <PageHeader title="الإعدادات والربط" description="سياسة المرتجع، الصلاحيات والكوبونات، ربط موقع WordPress، الحسابات، والنسخ الاحتياطي." />
       <StoreSection />
       <PermissionsSection />
@@ -38,11 +38,11 @@ export default function SettingsPage() {
 function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
   return (
     <Panel>
-      <div className="border-b border-line px-5 py-4">
-        <h2 className="text-lg font-semibold">{title}</h2>
-        {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
+      <div className="border-b border-line px-6 py-5">
+        <h2 className="text-[18px] font-semibold text-ink">{title}</h2>
+        {description && <p className="mt-1 text-[14px] text-muted">{description}</p>}
       </div>
-      <div className="p-5">{children}</div>
+      <div className="p-6">{children}</div>
     </Panel>
   );
 }

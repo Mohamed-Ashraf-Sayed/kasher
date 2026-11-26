@@ -29,7 +29,7 @@ export default function ReportsPage() {
     );
   }
   return (
-    <div className="mx-auto max-w-5xl px-4 pb-6 pt-2 lg:px-0">
+    <div className="mx-auto max-w-7xl px-4 pb-6 lg:px-0">
       <PageHeader title="التقارير" description="الأرباح والمصروفات، إيه اللي بيتباع وإيه اللي راكد، ومين عمل إيه." />
       <div className="mb-5 inline-flex max-w-full gap-1 overflow-x-auto rounded-full border border-line-strong bg-surface p-1" role="tablist">
         {tabs.map(([value, label]) => (
@@ -200,7 +200,7 @@ function SoldVsStock({ title, rows }: { title: string; rows: StockReport['bySize
   const peak = Math.max(...rows.map((row) => Math.max(row.sold, row.stock)), 1);
   return (
     <Panel>
-      <h2 className="border-b border-line px-5 py-3.5 text-[15px] font-semibold text-ink">{title}</h2>
+      <h2 className="px-6 pt-5 pb-2 text-[17px] font-semibold text-ink">{title}</h2>
       <ul className="space-y-3 p-5">
         {rows.map((row) => (
           <li key={row.name} className="grid grid-cols-[4.5rem_1fr] items-center gap-3">
@@ -252,11 +252,11 @@ function Stock() {
             <SoldVsStock title="الألوان" rows={report.byColor} />
           </div>
           <Panel className="mt-4">
-            <h2 className="border-b border-line px-5 py-3.5 text-[15px] font-semibold text-ink">الموديلات الراكدة</h2>
+            <h2 className="px-6 pt-5 pb-2 text-[17px] font-semibold text-ink">الموديلات الراكدة</h2>
             <p className="px-5 pt-3 text-sm text-muted">أقل الموديلات مبيعًا بالنسبة للي في المخزن — مرشّحة لعرض أو تخفيض.</p>
             <ul className="divide-y divide-line">
               {report.slow.map((model) => (
-                <li key={model.modelCode} className="flex items-center gap-4 px-5 py-3">
+                <li key={model.modelCode} className="flex items-center gap-4 px-6 py-3.5">
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{model.name}</p>
                     <p className="num text-sm text-muted">{model.modelCode}</p>
@@ -337,7 +337,7 @@ function Expenses() {
           <>
             <ul className="divide-y divide-line">
               {expenses.map((expense) => (
-                <li key={expense.id} className="flex items-center gap-4 px-5 py-3">
+                <li key={expense.id} className="flex items-center gap-4 px-6 py-3.5">
                   <span className="w-32 truncate font-medium">{expense.category}</span>
                   <span className="min-w-0 flex-1 truncate text-sm text-muted">{expense.note}</span>
                   <span className="num text-sm text-muted">{formatDate(expense.spentAt)}</span>
@@ -381,7 +381,7 @@ function Audit() {
       ) : (
         <ul className="divide-y divide-line">
           {entries.map((entry) => (
-            <li key={entry.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 px-5 py-3">
+            <li key={entry.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 px-6 py-3.5">
               <span className="w-20 shrink-0 truncate font-medium">{entry.userName}</span>
               <span className="min-w-0 flex-1">{entry.summary}</span>
               <span className="num text-sm text-muted">{formatDateTime(entry.createdAt)}</span>

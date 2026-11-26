@@ -1,8 +1,8 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
-import { Check, LoaderCircle, TriangleAlert, X } from 'lucide-react';
+import type { ButtonHTMLAttributes, ComponentType, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
+import { Check, LoaderCircle, Search, TriangleAlert, X } from 'lucide-react';
 
 const cx = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(' ');
 export { cx };
@@ -31,8 +31,8 @@ export function Button({ variant = 'secondary', size = 'md', busy, className, ch
         'inline-flex items-center justify-center gap-2 rounded-tag font-medium whitespace-nowrap transition-colors',
         'disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none',
         size === 'sm' && 'h-8 px-3 text-[13px]',
-        size === 'md' && 'h-10 px-4 text-sm',
-        size === 'lg' && 'h-12 px-5 text-base font-semibold',
+        size === 'md' && 'h-10 rounded-[12px] px-4 text-sm',
+        size === 'lg' && 'h-12 rounded-[14px] px-5 text-base font-semibold',
         buttonStyles[variant],
         className,
       )}
@@ -99,15 +99,87 @@ export function Swatch({ hex, size = 14 }: { hex: string | null; size?: number }
 
 export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
   return (
-    <header className="mb-5 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+    <header className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pt-2">
       <div className="min-w-0">
-        <h1 className="text-xl font-semibold text-ink">{title}</h1>
-        {description && <p className="mt-0.5 max-w-[68ch] text-sm text-muted">{description}</p>}
+        <h1 className="text-[24px] font-semibold tracking-tight text-ink">{title}</h1>
+        {description && <p className="mt-1 max-w-[72ch] text-[15px] text-muted">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
   );
 }
+
+/** A headline number in a white card: icon in a circle, label, value, and a line under it. */
+export function StatCard({
+  icon: Icon,
+  label,
+  value,
+  footer,
+  accent,
+  tone,
+}: {
+  icon: ComponentType<{ className?: string; strokeWidth?: number }>;
+  label: string;
+  value: ReactNode;
+  footer?: ReactNode;
+  accent?: boolean;
+  tone?: 'warn' | 'alert';
+}) {
+  return (
+    <article className="rounded-card bg-surface p-5 shadow-xs">
+      <div className="flex items-center gap-3">
+        <span
+          className={cx(
+            'flex size-10 shrink-0 items-center justify-center rounded-full',
+            accent ? 'bg-denim text-white' : tone === 'alert' ? 'bg-selvedge-soft text-selvedge' : tone === 'warn' ? 'bg-warn-soft text-warn' : 'bg-subtle text-ink',
+          )}
+        >
+          <Icon className="size-5" strokeWidth={1.8} />
+        </span>
+        <h3 className="flex-1 text-[15px] font-medium text-ink">{label}</h3>
+      </div>
+      <p className="num mt-4 text-[28px] leading-9 font-medium tracking-tight text-ink">{value}</p>
+      {footer && <div className="mt-2 text-[13px] text-muted">{footer}</div>}
+    </article>
+  );
+}
+
+export function StatGrid({ children }: { children: ReactNode }) {
+  return <div className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{children}</div>;
+}
+
+/** Search box styled for toolbars. */
+export function SearchField({ value, onChange, placeholder, label, className }: { value: string; onChange: (value: string) => void; placeholder: string; label: string; className?: string }) {
+  return (
+    <label className={cx('flex h-10 items-center gap-2 rounded-tag border border-line-strong bg-surface px-3 text-muted focus-within:border-denim focus-within:ring-4 focus-within:ring-denim-soft', className)}>
+      <Search className="size-[18px] shrink-0" aria-hidden />
+      <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={label} className="w-full min-w-0 bg-transparent text-[14px] text-ink placeholder:text-muted focus:outline-none" />
+    </label>
+  );
+}
+
+/** A white card whose top is a grey toolbar: title on one side, search and filters on the other. */
+export function TableCard({ title, tools, children, className }: { title: string; tools?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <section className={cx('rounded-card bg-surface p-3 shadow-xs sm:p-4', className)}>
+      <div className="flex flex-wrap items-center gap-2 rounded-[14px] bg-subtle p-2.5 sm:gap-3">
+        <h2 className="me-auto ps-2 text-[17px] font-semibold text-ink">{title}</h2>
+        {tools}
+      </div>
+      <div className="mt-2">{children}</div>
+    </section>
+  );
+}
+
+/** Table styling shared by every list: a soft grey header row and hairline rows. */
+export const table = {
+  wrap: 'overflow-x-auto',
+  table: 'w-full border-separate border-spacing-0 text-[14px]',
+  headRow: 'bg-subtle',
+  th: 'px-4 py-3 text-start text-[13px] font-medium whitespace-nowrap text-muted first:rounded-s-[12px] last:rounded-e-[12px]',
+  row: 'cursor-pointer transition-colors hover:bg-hover',
+  td: 'border-b border-line px-4 py-3.5 align-middle',
+};
 
 export function Panel({ className, children }: { className?: string; children: ReactNode }) {
   return <section className={cx('overflow-hidden rounded-card bg-surface shadow-xs', className)}>{children}</section>;
@@ -189,20 +261,20 @@ export function Modal({ title, onClose, children, footer, wide }: ModalProps) {
         aria-labelledby={titleId}
         onMouseDown={(event) => event.stopPropagation()}
         className={cx(
-          'animate-rise flex max-h-[92dvh] w-full flex-col rounded-t-2xl bg-surface shadow-lift outline-none sm:rounded-xl',
+          'animate-rise flex max-h-[92dvh] w-full flex-col rounded-t-[22px] bg-surface shadow-lift outline-none sm:rounded-[22px]',
           wide ? 'sm:max-w-4xl' : 'sm:max-w-lg',
         )}
       >
-        <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-          <h2 id={titleId} className="text-base font-semibold">
+        <div className="flex items-center justify-between border-b border-line px-6 py-4">
+          <h2 id={titleId} className="text-[18px] font-semibold">
             {title}
           </h2>
           <button type="button" onClick={onClose} aria-label="إغلاق" className="rounded-tag p-1.5 text-muted hover:bg-canvas hover:text-ink">
             <X className="size-5" />
           </button>
         </div>
-        <div className="overflow-y-auto px-5 py-5">{children}</div>
-        {footer && <div className="flex flex-wrap justify-end gap-2 rounded-b-xl border-t border-line bg-subtle px-5 py-3">{footer}</div>}
+        <div className="overflow-y-auto px-6 py-5">{children}</div>
+        {footer && <div className="flex flex-wrap justify-end gap-2 rounded-b-[22px] border-t border-line bg-subtle px-6 py-3.5">{footer}</div>}
       </div>
     </div>
   );

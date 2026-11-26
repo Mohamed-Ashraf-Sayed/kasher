@@ -22,7 +22,7 @@ export default function ShippingPage() {
   const [settling, setSettling] = useState<Carrier | null>(null);
 
   return (
-    <div className="mx-auto max-w-5xl px-4 pb-6 pt-2 lg:px-0">
+    <div className="mx-auto max-w-7xl px-4 pb-6 lg:px-0">
       <PageHeader
         title="شركات الشحن"
         description="الشركات اللي بتسلّملها الطلبات. تقدر تضيف أي شركة جديدة تتعاقد معاها من هنا."
@@ -38,7 +38,7 @@ export default function ShippingPage() {
       {!carriers ? (
         <Loading />
       ) : carriers.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-line-strong bg-surface">
+        <div className="rounded-card bg-surface shadow-xs">
           <Empty title="لسه مفيش شركات شحن" hint="ضيف أول شركة عشان تقدر تسلّم طلبات الأونلاين." />
         </div>
       ) : (
@@ -325,7 +325,7 @@ function RatesTable({ carriers, canEdit }: { carriers: Carrier[]; canEdit: boole
 
   return (
     <Panel className="mt-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-6 pt-5 pb-3">
         <div>
           <h2 className="font-semibold">أسعار الشحن بالمحافظة</h2>
           <p className="text-sm text-muted">سعر العميل بيتحط لوحده في طلب الشحن، وتكلفة الشركة بتتسجّل وقت التسليم. الخانة الفاضية بتاخد السعر الافتراضي.</p>

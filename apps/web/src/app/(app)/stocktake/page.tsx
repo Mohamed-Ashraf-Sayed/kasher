@@ -55,7 +55,7 @@ export default function StocktakePage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl px-4 pb-6 pt-2 lg:px-0">
+    <div className="mx-auto max-w-7xl px-4 pb-6 lg:px-0">
       <PageHeader
         title="جرد بالسكانر"
         description="امسح باركود كل قطعة على الرف. المخزون مبيتغيرش غير لما تراجع الفروق وتعتمد الجرد."
@@ -81,10 +81,10 @@ export default function StocktakePage() {
           </Panel>
           {list.length > 0 && (
             <Panel className="mt-4">
-              <h2 className="border-b border-line px-5 py-3.5 text-[15px] font-semibold text-ink">جرد سابق</h2>
+              <h2 className="px-6 pt-5 pb-2 text-[17px] font-semibold text-ink">جرد سابق</h2>
               <ul className="divide-y divide-line">
                 {list.map((row) => (
-                  <li key={row.id} className="flex items-center gap-4 px-5 py-3">
+                  <li key={row.id} className="flex items-center gap-4 px-6 py-3.5">
                     <span className="num font-medium">جرد رقم {row.seq}</span>
                     <Badge tone={row.status === 'APPLIED' ? 'ok' : 'neutral'}>{statusLabel[row.status]}</Badge>
                     <span className="flex-1 text-sm text-muted">

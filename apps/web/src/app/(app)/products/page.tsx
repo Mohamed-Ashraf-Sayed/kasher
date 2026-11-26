@@ -3,11 +3,11 @@
 import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import Link from 'next/link';
-import { Download, Globe, Plus, ScanBarcode, Search, Upload } from 'lucide-react';
+import { Boxes, Download, PackageX, Plus, ScanBarcode, Shirt, Upload, Wallet } from 'lucide-react';
 import { ApiError, api, download, fetcher, uploadFile } from '@/lib/api';
 import { egp, formatDateTime, num, priceNow, sum } from '@/lib/format';
 import type { Product } from '@/lib/types';
-import { Badge, Button, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Panel, Swatch, cx, useAction } from '@/components/ui';
+import { Badge, Button, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, SearchField, Select, StatCard, StatGrid, Swatch, TableCard, cx, table, useAction } from '@/components/ui';
 import { matrixFromVariants } from '@/components/matrix';
 import { MatrixEditor, matrixCells, type MatrixState } from '@/components/matrix-editor';
 import { ProductVisual } from '@/components/product-tile';
@@ -33,25 +33,39 @@ export default function ProductsPage() {
   });
   const open = products?.find((product) => product.id === openId);
 
+  const list = products ?? [];
+  const categories = [...new Set(list.map((product) => product.category?.name).filter(Boolean))] as string[];
+  const [category, setCategory] = useState('');
+  const [stockFilter, setStockFilter] = useState<'all' | 'low' | 'out'>('all');
+  const shown = list.filter((product) => {
+    if (category && product.category?.name !== category) return false;
+    if (stockFilter === 'out') return product.variants.some((variant) => variant.quantity <= 0);
+    if (stockFilter === 'low') return product.variants.some((variant) => variant.quantity > 0 && variant.quantity <= 2);
+    return true;
+  });
+  const pieces = sum(list, (product) => sum(product.variants, (variant) => Math.max(0, variant.quantity)));
+  const outCount = sum(list, (product) => product.variants.filter((variant) => variant.quantity <= 0).length);
+  const value = sum(list, (product) => sum(product.variants, (variant) => Math.max(0, variant.quantity)) * priceNow(product));
+
   return (
-    <div className="mx-auto max-w-6xl px-4 pb-6 pt-2 lg:px-0">
+    <div className="mx-auto max-w-[96rem] px-4 pb-6 lg:px-0">
       <PageHeader
         title="الموديلات والجرد"
         description="كل موديل له كود واحد، وتحته ألوانه ومقاساته وكمية كل قطعة."
         actions={
           isAdmin && (
             <>
-              <Link href="/stocktake" className="inline-flex h-10 items-center gap-2 rounded-tag border border-line bg-surface px-4 font-medium hover:border-denim">
+              <Link href="/stocktake" className="inline-flex h-10 items-center gap-2 rounded-[12px] border border-line-strong bg-surface px-4 text-sm font-medium text-ink hover:bg-subtle">
                 <ScanBarcode className="size-4" aria-hidden />
                 جرد بالسكانر
               </Link>
               <Button busy={exporting} onClick={() => runExport(() => download('/export/products.xlsx', 'vero-products.xlsx'))}>
                 <Download className="size-4" aria-hidden />
-                تصدير Excel
+                تصدير
               </Button>
               <Button onClick={() => setImporting(true)}>
                 <Upload className="size-4" aria-hidden />
-                استيراد Excel
+                استيراد
               </Button>
               <Button variant="primary" onClick={() => setCreating(true)}>
                 <Plus className="size-4" aria-hidden />
@@ -62,64 +76,100 @@ export default function ProductsPage() {
         }
       />
 
-      <div className="relative mb-4 max-w-md">
-        <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
-        <Input aria-label="ابحث في الموديلات" placeholder="اسم الموديل أو الكود" value={query} onChange={(event) => setQuery(event.target.value)} className="ps-9" />
-      </div>
+      <StatGrid>
+        <StatCard icon={Shirt} accent label="الموديلات" value={num(list.length)} footer={`${num(sum(list, (product) => product.variants.length))} لون ومقاس`} />
+        <StatCard icon={Boxes} label="قطع في المخزن" value={num(pieces)} footer="كل الألوان والمقاسات" />
+        <StatCard icon={PackageX} tone={outCount ? 'alert' : undefined} label="مقاسات خلصت" value={num(outCount)} footer="محتاجة طلبية من المورد" />
+        <StatCard icon={Wallet} label="قيمة المخزن بسعر البيع" value={egp(Math.round(value))} footer="تقديري" />
+      </StatGrid>
 
-      <Panel>
+      <TableCard
+        title="كل الموديلات"
+        tools={
+          <>
+            <SearchField value={query} onChange={setQuery} placeholder="اسم الموديل أو الكود أو الباركود" label="ابحث في الموديلات" className="w-full sm:w-72" />
+            <Select aria-label="القسم" value={category} onChange={(event) => setCategory(event.target.value)} className="w-auto! pe-9 font-medium">
+              <option value="">كل الأقسام</option>
+              {categories.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </Select>
+            <Select aria-label="المخزون" value={stockFilter} onChange={(event) => setStockFilter(event.target.value as 'all' | 'low' | 'out')} className="w-auto! pe-9 font-medium">
+              <option value="all">كل المخزون</option>
+              <option value="low">فيه مقاس قرب يخلص</option>
+              <option value="out">فيه مقاس خلص</option>
+            </Select>
+          </>
+        }
+      >
         {!products ? (
           <Loading />
-        ) : products.length === 0 ? (
+        ) : shown.length === 0 ? (
           <Empty
-            title={query ? 'مفيش موديل بالاسم ده' : 'لسه مفيش موديلات'}
+            title={query || category || stockFilter !== 'all' ? 'مفيش موديل بالبحث ده' : 'لسه مفيش موديلات'}
             hint={query ? undefined : 'ضيف أول موديل بكوده، وبعدها حدّد ألوانه ومقاساته وكمياته في جدول واحد.'}
-            action={!query && isAdmin && <Button variant="primary" onClick={() => setCreating(true)}>موديل جديد</Button>}
+            action={!query && !list.length && isAdmin && <Button variant="primary" onClick={() => setCreating(true)}>موديل جديد</Button>}
           />
         ) : (
-          <ul className="divide-y divide-line">
-            {products.map((product) => {
-              const matrix = matrixFromVariants(product.variants);
-              const stock = sum(product.variants, (variant) => variant.quantity);
-              const soldOut = product.variants.filter((variant) => variant.quantity <= 0).length;
-              return (
-                <li key={product.id}>
-                  <button type="button" onClick={() => setOpenId(product.id)} className="flex w-full items-center gap-4 px-4 py-3 text-start hover:bg-subtle sm:px-5">
-                    <ProductVisual product={product} className="size-14 shrink-0 overflow-hidden rounded-tag" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium">{product.name}</p>
-                      <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted">
-                        <span className="num">{product.modelCode}</span>
-                        {product.category && <span>{product.category.name}</span>}
-                        {product.wooId && (
-                          <span className="inline-flex items-center gap-1 text-ok">
-                            <Globe className="size-3.5" aria-hidden />
-                            على الموقع
+          <div className={table.wrap}>
+            <table className={cx(table.table, 'min-w-[860px]')}>
+              <thead>
+                <tr className={table.headRow}>
+                  <th scope="col" className={table.th}>الموديل</th>
+                  <th scope="col" className={table.th}>القسم</th>
+                  <th scope="col" className={table.th}>الألوان</th>
+                  <th scope="col" className={table.th}>المقاسات</th>
+                  <th scope="col" className={table.th}>المخزون</th>
+                  <th scope="col" className={table.th}>الموقع</th>
+                  <th scope="col" className={cx(table.th, 'text-end')}>السعر</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((product) => {
+                  const matrix = matrixFromVariants(product.variants);
+                  const stock = sum(product.variants, (variant) => variant.quantity);
+                  const soldOut = product.variants.filter((variant) => variant.quantity <= 0).length;
+                  return (
+                    <tr key={product.id} className={table.row} onClick={() => setOpenId(product.id)}>
+                      <td className={table.td}>
+                        <button type="button" onClick={() => setOpenId(product.id)} className="flex items-center gap-3 text-start">
+                          <ProductVisual product={product} className="size-11 shrink-0 overflow-hidden rounded-[10px]" />
+                          <span className="min-w-0">
+                            <span className="block truncate font-medium text-ink">{product.name}</span>
+                            <span dir="ltr" className="num block text-end text-[12.5px] text-muted">{product.modelCode}</span>
                           </span>
-                        )}
-                      </p>
-                    </div>
-                    <div className="hidden items-center gap-1 md:flex" aria-label={`${matrix.colors.length} ألوان`}>
-                      {matrix.colors.map((color) => (
-                        <Swatch key={color.name} hex={color.hex} size={16} />
-                      ))}
-                    </div>
-                    <p dir="ltr" className="num hidden w-36 text-end text-sm text-muted lg:block">{matrix.sizes.join('  ')}</p>
-                    <div className="w-24 text-end">
-                      <p className={cx('num text-lg font-semibold', stock === 0 && 'text-selvedge')}>{num(stock)}</p>
-                      <p className="text-xs text-muted">{soldOut > 0 ? `${soldOut} مقاس خلص` : 'قطعة'}</p>
-                    </div>
-                    <p className="num w-24 text-end font-semibold">
-                      {egp(priceNow(product))}
-                      {product.salePrice && <s className="block text-xs font-normal text-muted">{num(product.price)}</s>}
-                    </p>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+                        </button>
+                      </td>
+                      <td className={cx(table.td, 'text-body')}>{product.category?.name ?? '—'}</td>
+                      <td className={table.td}>
+                        <span className="flex items-center gap-1" aria-label={`${matrix.colors.length} ألوان`}>
+                          {matrix.colors.map((color) => (
+                            <Swatch key={color.name} hex={color.hex} size={16} />
+                          ))}
+                        </span>
+                      </td>
+                      <td className={cx(table.td, 'num whitespace-nowrap text-body')} dir="ltr">
+                        {matrix.sizes.join(' · ')}
+                      </td>
+                      <td className={table.td}>
+                        <span className={cx('num block font-medium', stock === 0 ? 'text-selvedge' : 'text-ink')}>{num(stock)} قطعة</span>
+                        {soldOut > 0 && <span className="text-[12.5px] text-selvedge">{soldOut} مقاس خلص</span>}
+                      </td>
+                      <td className={table.td}>{product.wooId ? <Badge tone="ok">منشور</Badge> : <Badge>مش على الموقع</Badge>}</td>
+                      <td className={cx(table.td, 'num text-end whitespace-nowrap')}>
+                        <span className="font-medium text-ink">{egp(priceNow(product))}</span>
+                        {product.salePrice && <s className="block text-[12px] text-muted">{num(product.price)}</s>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
-      </Panel>
+      </TableCard>
 
       {creating && (
         <NewModelModal

@@ -22,7 +22,7 @@ export default function ShiftPage() {
   ];
 
   return (
-    <div className="mx-auto max-w-5xl px-4 pb-6 pt-2 lg:px-0">
+    <div className="mx-auto max-w-7xl px-4 pb-6 lg:px-0">
       <PageHeader title="الوردية والتقارير" description="افتح الوردية برصيد الدرج، واقفلها بعدّ الفلوس آخر اليوم." />
       <div className="mb-5 inline-flex max-w-full gap-1 overflow-x-auto rounded-full border border-line-strong bg-surface p-1" role="tablist">
         {tabs.map(([value, label]) => (
@@ -114,7 +114,7 @@ function CurrentShift() {
           </Panel>
 
           <Panel>
-            <h2 className="border-b border-line px-5 py-3.5 text-[15px] font-semibold text-ink">حركات الدرج</h2>
+            <h2 className="px-6 pt-5 pb-2 text-[17px] font-semibold text-ink">حركات الدرج</h2>
             {shift.movements.length === 0 ? (
               <Empty title="مفيش حركات" hint="سجّل أي مصروف خرج من الدرج أو فلوس اتحطت فيه غير المبيعات." />
             ) : (
@@ -311,7 +311,7 @@ function TallyList({ title, rows, label, unit }: { title: string; rows: Tally[];
   const peak = Math.max(...rows.map((row) => row.total), 1);
   return (
     <Panel>
-      <h2 className="border-b border-line px-5 py-3.5 text-[15px] font-semibold text-ink">{title}</h2>
+      <h2 className="px-6 pt-5 pb-2 text-[17px] font-semibold text-ink">{title}</h2>
       {rows.length === 0 ? (
         <p className="px-5 py-6 text-muted">مفيش مبيعات في اليوم ده.</p>
       ) : (
@@ -374,13 +374,13 @@ function DailyReport() {
           </div>
           <TallyList title="أكتر الموديلات مبيعًا" rows={report.topModels} unit="قطعة" />
           <Panel>
-            <h2 className="border-b border-line px-5 py-3.5 text-[15px] font-semibold text-ink">ورديات اليوم</h2>
+            <h2 className="px-6 pt-5 pb-2 text-[17px] font-semibold text-ink">ورديات اليوم</h2>
             {report.shifts.length === 0 ? (
               <p className="px-5 py-6 text-muted">مفيش ورديات اتفتحت في اليوم ده.</p>
             ) : (
               <ul className="divide-y divide-line">
                 {report.shifts.map((shift) => (
-                  <li key={shift.id} className="flex items-center gap-4 px-5 py-3">
+                  <li key={shift.id} className="flex items-center gap-4 px-6 py-3.5">
                     <span dir="ltr" className="num w-16 font-medium">{shiftNumber(shift.seq)}</span>
                     <span className="flex-1">{shift.cashier}</span>
                     {shift.closedAt && shift.expectedCash !== null && shift.countedCash !== null ? (

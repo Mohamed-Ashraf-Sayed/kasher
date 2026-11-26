@@ -54,7 +54,7 @@ export function PrinterPanel() {
 
   return (
     <Panel className="mt-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-6 pt-5 pb-3">
         <div>
           <h2 className="font-semibold">طابعة الإيصالات ودرج الكاشير</h2>
           <p className="text-sm text-muted">الإعداد ده للجهاز ده بس. من غيره الفاتورة بتتطبع من نافذة المتصفح.</p>

@@ -2,11 +2,11 @@
 
 import { useState } from 'react';
 import useSWR from 'swr';
-import { Plus, Trash2 } from 'lucide-react';
+import { Factory, PackagePlus, Plus, Shirt, Trash2, Wallet } from 'lucide-react';
 import { api, fetcher } from '@/lib/api';
 import { egp, formatDate, num, sum } from '@/lib/format';
 import type { Product } from '@/lib/types';
-import { Button, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Panel, Select, cx, useAction } from '@/components/ui';
+import { Badge, Button, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Select, StatCard, StatGrid, TableCard, cx, table, useAction } from '@/components/ui';
 import { VariantMatrix, cellKey, matrixFromVariants } from '@/components/matrix';
 import { ProductPicker } from '@/components/product-picker';
 import { useUser } from '@/components/shell';
@@ -52,7 +52,7 @@ export default function PurchasesPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl px-4 pb-6 pt-2 lg:px-0">
+    <div className="mx-auto max-w-7xl px-4 pb-6 lg:px-0">
       <PageHeader
         title="المشتريات والموردين"
         description="سجّل فاتورة المورد: البضاعة بتدخل المخزن، والتكلفة بتتحسب بالمتوسط، والباقي بيتسجّل عليك."
@@ -67,67 +67,103 @@ export default function PurchasesPage() {
         }
       />
 
-      <Panel>
-        <h2 className="border-b border-line px-5 py-3.5 text-[15px] font-semibold text-ink">الموردين</h2>
-        {!suppliers ? (
-          <Loading />
-        ) : suppliers.length === 0 ? (
-          <Empty title="لسه مفيش موردين" hint="ضيف المورد الأول وبعدها سجّل فواتير الشراء منه." action={<Button variant="primary" onClick={() => setAdding(true)}>مورد جديد</Button>} />
-        ) : (
-          <ul className="divide-y divide-line">
-            {suppliers.map((supplier) => (
-              <li key={supplier.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium">{supplier.name}</p>
-                  <p className="text-sm text-muted">
-                    <span className="num">{num(supplier.invoices)}</span> فاتورة بإجمالي <span className="num">{egp(supplier.bought)}</span>
-                  </p>
-                </div>
-                <div className="text-end">
-                  <p className={cx('num text-lg font-semibold', supplier.balance > 0 && 'text-selvedge')}>{egp(supplier.balance)}</p>
-                  <p className="text-xs text-muted">{supplier.balance > 0 ? 'باقي عليك' : 'مفيش مديونية'}</p>
-                </div>
-                <Button size="sm" disabled={supplier.balance <= 0} onClick={() => setPaying(supplier)}>
-                  سداد
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Panel>
+      <StatGrid>
+        <StatCard icon={Factory} accent label="الموردين" value={num(suppliers?.length ?? 0)} footer={`${num(purchases?.length ?? 0)} فاتورة شراء`} />
+        <StatCard icon={PackagePlus} label="مشتريات الشهر ده" value={egp(sum((purchases ?? []).filter((purchase) => new Date(purchase.createdAt) >= new Date(new Date().getFullYear(), new Date().getMonth(), 1)), (purchase) => Number(purchase.total)))} footer="بسعر التكلفة" />
+        <StatCard icon={Shirt} label="قطع دخلت المخزن" value={num(sum(purchases ?? [], (purchase) => sum(purchase.items, (item) => item.quantity - item.returnedQty)))} footer="من كل فواتير الشراء" />
+        <StatCard icon={Wallet} tone={sum(suppliers ?? [], (supplier) => supplier.balance) > 0 ? 'alert' : undefined} label="باقي عليك للموردين" value={egp(sum(suppliers ?? [], (supplier) => supplier.balance))} footer="آجل غير مدفوع" />
+      </StatGrid>
 
-      <Panel className="mt-4">
-        <h2 className="border-b border-line px-5 py-3.5 text-[15px] font-semibold text-ink">فواتير الشراء</h2>
-        {!purchases ? (
-          <Loading />
-        ) : purchases.length === 0 ? (
-          <Empty title="لسه مفيش فواتير شراء" />
-        ) : (
-          <ul className="divide-y divide-line">
-            {purchases.map((purchase) => {
-              const owed = Number(purchase.total) - Number(purchase.returned) - Number(purchase.paid);
-              return (
-                <li key={purchase.id} className="px-5 py-3">
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                    <span dir="ltr" className="num font-medium">P-{String(purchase.seq).padStart(4, '0')}</span>
-                    <span className="flex-1">{purchase.supplier.name}</span>
-                    <span className="num text-sm text-muted">{formatDate(purchase.createdAt)}</span>
-                    {owed > 0 && <span className="text-sm text-selvedge">آجل <span className="num">{egp(owed)}</span></span>}
-                    {Number(purchase.returned) > 0 && <span className="text-sm text-muted">مرتجع <span className="num">{egp(purchase.returned)}</span></span>}
-                    <span className="num w-28 text-end font-semibold">{egp(purchase.total)}</span>
-                    <Button size="sm" variant="quiet" onClick={() => setReturning(purchase)}>
-                      مرتجع للمورد
-                    </Button>
-                  </div>
-                  <p className="mt-0.5 truncate text-sm text-muted">
-                    <span className="num">{num(sum(purchase.items, (item) => item.quantity))}</span> قطعة — {[...new Set(purchase.items.map((item) => item.variant.product.name))].join('، ')}
-                  </p>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </Panel>
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+        <TableCard title="الموردين">
+          {!suppliers ? (
+            <Loading />
+          ) : suppliers.length === 0 ? (
+            <Empty title="لسه مفيش موردين" hint="ضيف المورد الأول وبعدها سجّل فواتير الشراء منه." action={<Button variant="primary" onClick={() => setAdding(true)}>مورد جديد</Button>} />
+          ) : (
+            <div className={table.wrap}>
+              <table className={table.table}>
+                <thead>
+                  <tr className={table.headRow}>
+                    <th scope="col" className={table.th}>المورد</th>
+                    <th scope="col" className={table.th}>الباقي عليك</th>
+                    <th scope="col" className={table.th}><span className="sr-only">سداد</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {suppliers.map((supplier) => (
+                    <tr key={supplier.id} className="hover:bg-hover">
+                      <td className={table.td}>
+                        <span className="block font-medium text-ink">{supplier.name}</span>
+                        <span className="text-[12.5px] text-muted">
+                          <span className="num">{num(supplier.invoices)}</span> فاتورة، <span className="num">{egp(supplier.bought)}</span>
+                        </span>
+                      </td>
+                      <td className={table.td}>{supplier.balance > 0 ? <span className="num font-medium text-selvedge">{egp(supplier.balance)}</span> : <Badge tone="ok">خالص</Badge>}</td>
+                      <td className={cx(table.td, 'text-end')}>
+                        <Button size="sm" disabled={supplier.balance <= 0} onClick={() => setPaying(supplier)}>
+                          سداد
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </TableCard>
+
+        <TableCard title="فواتير الشراء">
+          {!purchases ? (
+            <Loading />
+          ) : purchases.length === 0 ? (
+            <Empty title="لسه مفيش فواتير شراء" hint="سجّل أول فاتورة من زرار «فاتورة شراء»." />
+          ) : (
+            <div className={table.wrap}>
+              <table className={cx(table.table, 'min-w-[640px]')}>
+                <thead>
+                  <tr className={table.headRow}>
+                    <th scope="col" className={table.th}>الفاتورة</th>
+                    <th scope="col" className={table.th}>المورد</th>
+                    <th scope="col" className={table.th}>الأصناف</th>
+                    <th scope="col" className={table.th}>الحالة</th>
+                    <th scope="col" className={cx(table.th, 'text-end')}>الإجمالي</th>
+                    <th scope="col" className={table.th}><span className="sr-only">مرتجع</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {purchases.map((purchase) => {
+                    const owed = Number(purchase.total) - Number(purchase.returned) - Number(purchase.paid);
+                    return (
+                      <tr key={purchase.id} className="hover:bg-hover">
+                        <td className={table.td}>
+                          <span dir="ltr" className="num block font-medium text-ink">P-{String(purchase.seq).padStart(4, '0')}</span>
+                          <span className="num text-[12.5px] text-muted">{formatDate(purchase.createdAt)}</span>
+                        </td>
+                        <td className={cx(table.td, 'text-body')}>{purchase.supplier.name}</td>
+                        <td className={cx(table.td, 'max-w-[14rem]')}>
+                          <span className="block truncate text-body">{[...new Set(purchase.items.map((item) => item.variant.product.name))].join('، ')}</span>
+                          <span className="num text-[12.5px] text-muted">{num(sum(purchase.items, (item) => item.quantity))} قطعة</span>
+                        </td>
+                        <td className={table.td}>
+                          {owed > 0 ? <Badge tone="warn">آجل {egp(owed)}</Badge> : <Badge tone="ok">مدفوعة</Badge>}
+                          {Number(purchase.returned) > 0 && <span className="mt-1 block text-[12px] text-muted">مرتجع {egp(purchase.returned)}</span>}
+                        </td>
+                        <td className={cx(table.td, 'num text-end font-medium whitespace-nowrap text-ink')}>{egp(purchase.total)}</td>
+                        <td className={cx(table.td, 'text-end')}>
+                          <Button size="sm" variant="quiet" onClick={() => setReturning(purchase)}>
+                            مرتجع
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </TableCard>
+      </div>
 
       {adding && <SupplierModal onClose={() => setAdding(false)} onDone={() => (setAdding(false), reload())} />}
       {returning && <PurchaseReturnModal purchase={returning} onClose={() => setReturning(null)} onDone={() => (setReturning(null), reload())} />}

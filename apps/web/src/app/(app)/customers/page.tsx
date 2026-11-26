@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import useSWR from 'swr';
-import { MessageCircle, Search } from 'lucide-react';
+import { MessageCircle, Repeat, UserPlus, Users, Wallet } from 'lucide-react';
 import { api, fetcher } from '@/lib/api';
 import { egp, formatDate, num, orderNumber, saleNumber, statusLabels, whatsappLink } from '@/lib/format';
 import type { OnlineOrder, Sale } from '@/lib/types';
-import { Badge, Button, Empty, Field, Input, Loading, Modal, PageHeader, Panel, useAction } from '@/components/ui';
+import { Badge, Button, Empty, Field, Input, Loading, Modal, PageHeader, SearchField, StatCard, StatGrid, TableCard, cx, table, useAction } from '@/components/ui';
 
 interface CustomerRow {
   id: string;
@@ -28,38 +28,64 @@ export default function CustomersPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const { data: customers, mutate } = useSWR<CustomerRow[]>(`/customers?q=${encodeURIComponent(query.trim())}`, fetcher, { keepPreviousData: true });
 
+  const list = customers ?? [];
+  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+  const returning = list.filter((customer) => customer.purchases > 1).length;
+  const spent = list.reduce((total, customer) => total + customer.spent, 0);
+
   return (
-    <div className="mx-auto max-w-5xl px-4 pb-6 pt-2 lg:px-0">
+    <div className="mx-auto max-w-[96rem] px-4 pb-6 lg:px-0">
       <PageHeader title="العملاء" description="كل عميل اشترى من المحل برقم موبايله أو طلب من الموقع، ومشترياته." />
-      <div className="relative mb-4 max-w-md">
-        <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
-        <Input aria-label="ابحث في العملاء" placeholder="الاسم أو الموبايل" value={query} onChange={(event) => setQuery(event.target.value)} className="ps-9" />
-      </div>
-      <Panel>
+      <StatGrid>
+        <StatCard icon={Users} accent label="كل العملاء" value={num(list.length)} footer="مسجّلين برقم الموبايل" />
+        <StatCard icon={Repeat} label="رجعوا اشتروا تاني" value={num(returning)} footer={list.length ? `${Math.round((returning / list.length) * 100)}% من العملاء` : '—'} />
+        <StatCard icon={UserPlus} label="اشتروا الشهر ده" value={num(list.filter((customer) => customer.lastPurchaseAt && new Date(customer.lastPurchaseAt).getTime() >= monthStart).length)} footer="آخر شراء خلال الشهر" />
+        <StatCard icon={Wallet} label="متوسط إنفاق العميل" value={egp(list.length ? Math.round(spent / list.length) : 0)} footer="المحل والموقع" />
+      </StatGrid>
+      <TableCard title="قائمة العملاء" tools={<SearchField value={query} onChange={setQuery} placeholder="الاسم أو الموبايل" label="ابحث في العملاء" className="w-full sm:w-72" />}>
         {!customers ? (
           <Loading />
-        ) : customers.length === 0 ? (
+        ) : list.length === 0 ? (
           <Empty title={query ? 'مفيش عميل بالبيانات دي' : 'لسه مفيش عملاء'} hint={query ? undefined : 'اكتب موبايل العميل في الكاشير وقت البيع وهيتسجّل هنا لوحده.'} />
         ) : (
-          <ul className="divide-y divide-line">
-            {customers.map((customer) => (
-              <li key={customer.id}>
-                <button type="button" onClick={() => setOpenId(customer.id)} className="flex w-full items-center gap-4 px-5 py-3 text-start hover:bg-subtle">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium">{customer.name}</p>
-                    <p dir="ltr" className="num text-end text-sm text-muted">{customer.phone}</p>
-                  </div>
-                  <span className="hidden w-28 text-sm text-muted sm:block">{customer.lastPurchaseAt ? `آخر شراء ${formatDate(customer.lastPurchaseAt)}` : ''}</span>
-                  <span className="w-20 text-sm text-muted">
-                    <span className="num">{num(customer.purchases)}</span> مرة
-                  </span>
-                  <span className="num w-24 text-end font-semibold">{egp(customer.spent)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <div className={table.wrap}>
+            <table className={cx(table.table, 'min-w-[680px]')}>
+              <thead>
+                <tr className={table.headRow}>
+                  <th scope="col" className={table.th}>العميل</th>
+                  <th scope="col" className={table.th}>الموبايل</th>
+                  <th scope="col" className={table.th}>مرات الشراء</th>
+                  <th scope="col" className={table.th}>آخر شراء</th>
+                  <th scope="col" className={cx(table.th, 'text-end')}>إجمالي مشترياته</th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.map((customer) => (
+                  <tr key={customer.id} className={table.row} onClick={() => setOpenId(customer.id)}>
+                    <td className={table.td}>
+                      <button type="button" onClick={() => setOpenId(customer.id)} className="flex items-center gap-3 text-start">
+                        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-denim-soft text-[14px] font-semibold text-denim" aria-hidden>
+                          {customer.name.trim().slice(0, 1)}
+                        </span>
+                        <span className="font-medium text-ink">{customer.name}</span>
+                        {customer.purchases > 1 && <Badge tone="denim">عميل متكرر</Badge>}
+                      </button>
+                    </td>
+                    <td className={table.td}>
+                      <span dir="ltr" className="num text-body">{customer.phone}</span>
+                    </td>
+                    <td className={cx(table.td, 'text-body')}>
+                      <span className="num">{num(customer.purchases)}</span> مرة
+                    </td>
+                    <td className={cx(table.td, 'num text-body')}>{customer.lastPurchaseAt ? formatDate(customer.lastPurchaseAt) : '—'}</td>
+                    <td className={cx(table.td, 'num text-end font-medium whitespace-nowrap text-ink')}>{egp(customer.spent)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
-      </Panel>
+      </TableCard>
       {openId && <CustomerModal id={openId} onClose={() => setOpenId(null)} onSaved={() => mutate()} />}
     </div>
   );

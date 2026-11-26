@@ -1,13 +1,14 @@
 'use client';
 
 import { Suspense, useState } from 'react';
+import type { ComponentType } from 'react';
 import { useSearchParams } from 'next/navigation';
 import useSWR, { useSWRConfig } from 'swr';
-import { ExternalLink, MapPin, MessageCircle, Phone, Search } from 'lucide-react';
+import { CircleCheck, Clock, ExternalLink, MapPin, MessageCircle, PackageOpen, Phone, Truck, Undo2 } from 'lucide-react';
 import { api, fetcher } from '@/lib/api';
 import { daysLeft, daysText, egp, formatDate, num, orderNumber, statusLabels, whatsappLink } from '@/lib/format';
 import type { Carrier, OnlineOrder } from '@/lib/types';
-import { Badge, Button, Empty, Field, Input, Loading, Modal, PageHeader, Select, cx, useAction } from '@/components/ui';
+import { Badge, Button, Empty, Field, Input, Loading, Modal, PageHeader, SearchField, Select, cx, useAction } from '@/components/ui';
 import { ExchangeModal } from '@/components/exchange';
 
 const tabs = [
@@ -19,6 +20,14 @@ const tabs = [
 ] as const;
 
 type TabKey = (typeof tabs)[number]['key'];
+
+const stageIcons: Record<TabKey, ComponentType<{ className?: string; strokeWidth?: number }>> = {
+  new: PackageOpen,
+  shipping: Truck,
+  window: Clock,
+  closed: CircleCheck,
+  returned: Undo2,
+};
 
 const emptyText: Record<TabKey, [string, string]> = {
   new: ['مفيش طلبات مستنية', 'أي طلب جديد من الموقع هيظهر هنا، وقطعه بتتخصم من المخزون في ساعتها.'],
@@ -53,41 +62,50 @@ function Orders() {
   const refresh = () => mutateAll((key) => typeof key === 'string' && key.startsWith('/orders'));
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pb-6 pt-2 lg:px-0">
+    <div className="mx-auto max-w-[96rem] px-4 pb-6 lg:px-0">
       <PageHeader
         title="طلبات الأونلاين"
         description="كل طلب بيمشي من التجهيز للشحن، وبعد التسليم بيفضل معلّق طول فترة المرتجع قبل ما يتقفل."
       />
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex max-w-full gap-1 overflow-x-auto rounded-full border border-line-strong bg-surface p-1" role="tablist" aria-label="حالة الطلب">
-          {tabs.map((item) => (
+      {/* The stages are the tabs: each card counts the orders waiting there. */}
+      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5" role="tablist" aria-label="حالة الطلب">
+        {tabs.map((item) => {
+          const active = tab === item.key;
+          const Icon = stageIcons[item.key];
+          return (
             <button
               key={item.key}
               type="button"
               role="tab"
-              aria-selected={tab === item.key}
+              aria-selected={active}
               onClick={() => setTab(item.key)}
               className={cx(
-                'flex h-8 shrink-0 items-center gap-2 rounded-full px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors',
-                tab === item.key ? 'bg-ink text-white' : 'text-body hover:bg-hover',
+                'rounded-card bg-surface p-4 text-start shadow-xs transition-[box-shadow] outline-none focus-visible:ring-2 focus-visible:ring-denim',
+                active ? 'shadow-[0_0_0_2px_var(--color-denim)]' : 'hover:shadow-[0_0_0_1px_var(--color-line-strong)]',
               )}
             >
-              {item.label}
-              <span className={cx('num rounded-full px-1.5 text-xs leading-5', tab === item.key ? 'bg-white/20 text-white' : 'bg-hover text-muted')}>{counts?.[item.key] ?? 0}</span>
+              <span className="flex items-center gap-2.5">
+                <span className={cx('flex size-9 shrink-0 items-center justify-center rounded-full', active ? 'bg-denim text-white' : 'bg-subtle text-ink')}>
+                  <Icon className="size-[18px]" strokeWidth={1.8} />
+                </span>
+                <span className="text-[14px] font-medium text-ink">{item.label}</span>
+              </span>
+              <span className="num mt-3 block text-[26px] leading-8 font-medium text-ink">{counts?.[item.key] ?? '—'}</span>
             </button>
-          ))}
-        </div>
-        <div className="relative w-full max-w-xs">
-          <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
-          <Input aria-label="ابحث في الطلبات" placeholder="اسم العميل، الموبايل، أو رقم التتبع" value={query} onChange={(event) => setQuery(event.target.value)} className="ps-9" />
-        </div>
+          );
+        })}
+      </div>
+
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-[14px] bg-surface p-2.5 shadow-xs">
+        <h2 className="ps-2 text-[17px] font-semibold text-ink">{tabs.find((item) => item.key === tab)!.label}</h2>
+        <SearchField value={query} onChange={setQuery} placeholder="اسم العميل، الموبايل، أو رقم التتبع" label="ابحث في الطلبات" className="w-full sm:w-80" />
       </div>
 
       {!orders ? (
         <Loading />
       ) : orders.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-line-strong bg-surface">
+        <div className="rounded-card bg-surface shadow-xs">
           <Empty title={query ? 'مفيش طلب بالبيانات دي' : emptyText[tab][0]} hint={query ? undefined : emptyText[tab][1]} />
         </div>
       ) : (
@@ -145,10 +163,10 @@ function OrderCard({ order, onShip, onReturn, onChanged }: { order: OnlineOrder;
 
   return (
     <li className="overflow-hidden rounded-card bg-surface shadow-xs">
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-5 pt-4">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-6 pt-5">
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-2">
-            <span className="text-[15px] font-semibold text-ink">{order.customerName}</span>
+            <span className="text-[16px] font-semibold text-ink">{order.customerName}</span>
             <span className="num text-sm text-muted">{orderNumber(order.seq)}</span>
             {order.externalNumber && order.source === 'WOOCOMMERCE' && <span className="num text-sm text-muted">موقع #{order.externalNumber}</span>}
             {order.status === 'PREPARING' && <Badge tone="denim">{statusLabels.PREPARING}</Badge>}
@@ -188,7 +206,7 @@ function OrderCard({ order, onShip, onReturn, onChanged }: { order: OnlineOrder;
         )}
       </div>
 
-      <ul className="mt-3 flex flex-wrap gap-2 px-5">
+      <ul className="mt-3 flex flex-wrap gap-2 px-6">
         {order.items.map((item) => {
           const back = item.returnedQty >= item.quantity;
           return (
@@ -203,7 +221,7 @@ function OrderCard({ order, onShip, onReturn, onChanged }: { order: OnlineOrder;
         })}
       </ul>
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-subtle px-5 py-2.5">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-subtle px-6 py-3">
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
           {order.shipment ? (
             <>
