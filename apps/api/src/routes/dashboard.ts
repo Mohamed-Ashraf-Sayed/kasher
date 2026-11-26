@@ -18,7 +18,22 @@ dashboardRouter.get('/dashboard', async (req, res) => {
   const periodStart = new Date(startOfToday.getTime() - (days - 1) * DAY);
   const from = new Date(periodStart.getTime() - days * DAY);
   const heatFrom = new Date(startOfToday.getTime() - 27 * DAY);
-  const { lowStockThreshold } = await getSetting('store');
+  const { lowStockThreshold, monthlyTarget } = await getSetting('store');
+  const yearFrom = new Date(startOfToday.getFullYear(), startOfToday.getMonth() - 11, 1);
+
+  const [yearSales, yearOrders, latestSales] = await Promise.all([
+    prisma.sale.findMany({ where: { createdAt: { gte: yearFrom } }, select: { total: true, createdAt: true } }),
+    prisma.onlineOrder.findMany({ where: { createdAt: { gte: yearFrom }, status: { not: 'CANCELLED' } }, select: { subtotal: true, createdAt: true } }),
+    prisma.sale.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 8,
+      select: {
+        id: true, seq: true, total: true, createdAt: true, paymentMethod: true, customerName: true, customerPhone: true,
+        cashier: { select: { name: true } },
+        items: { select: { name: true, quantity: true, returnedQty: true } },
+      },
+    }),
+  ]);
 
   const [sales, orders, statuses, endingSoon, lowStock, lowStockCount, pieces, periodItems, heatSales, recentOrders] = await Promise.all([
     prisma.sale.findMany({
@@ -101,8 +116,42 @@ dashboardRouter.get('/dashboard', async (req, res) => {
     .sort((a, b) => b.at.getTime() - a.at.getTime())
     .slice(0, 7);
 
+  // Twelve calendar months, oldest first: shop invoices and online orders together.
+  const monthly = Array.from({ length: 12 }, (_, index) => {
+    const start = new Date(yearFrom.getFullYear(), yearFrom.getMonth() + index, 1);
+    const end = new Date(start.getFullYear(), start.getMonth() + 1, 1);
+    const inMonth = (date: Date) => date >= start && date < end;
+    return {
+      month: start.toISOString(),
+      store: money(yearSales.filter((sale) => inMonth(sale.createdAt)).reduce((sum, sale) => sum + Number(sale.total), 0)),
+      online: money(yearOrders.filter((order) => inMonth(order.createdAt)).reduce((sum, order) => sum + Number(order.subtotal), 0)),
+    };
+  });
+  const thisMonth = monthly[11];
+
+  const recentSales = latestSales.map((sale) => {
+    const pieces = sale.items.reduce((sum, item) => sum + item.quantity, 0);
+    const returned = sale.items.reduce((sum, item) => sum + item.returnedQty, 0);
+    return {
+      id: sale.id,
+      seq: sale.seq,
+      createdAt: sale.createdAt,
+      customer: sale.customerName ?? null,
+      phone: sale.customerPhone ?? null,
+      cashier: sale.cashier.name,
+      summary: [...new Set(sale.items.map((item) => item.name))].join('، '),
+      pieces,
+      total: Number(sale.total),
+      paymentMethod: sale.paymentMethod,
+      status: returned === 0 ? 'COMPLETED' : returned >= pieces ? 'RETURNED' : 'PARTIAL',
+    };
+  });
+
   res.json({
     days,
+    monthly,
+    target: { month: thisMonth.month, sales: money(thisMonth.store + thisMonth.online), goal: monthlyTarget },
+    recentSales,
     series,
     previous,
     payments: [...payments.entries()].map(([method, amount]) => ({ method, total: money(amount) })).sort((a, b) => b.total - a.total),

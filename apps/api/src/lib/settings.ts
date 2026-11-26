@@ -10,6 +10,8 @@ export interface StoreSettings {
   taxNumber: string;
   /** VAT rate already included in shelf prices. 0 turns VAT off. */
   vatPercent: number;
+  /** Sales the shop aims for each month, shop and online together. */
+  monthlyTarget: number;
 }
 
 /** What a cashier may do. Admins are never limited. */
@@ -34,7 +36,7 @@ export interface WooSettings {
 }
 
 const defaults = {
-  store: { name: 'VERO', phone: '', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0 } as StoreSettings,
+  store: { name: 'VERO', phone: '', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0, monthlyTarget: 100000 } as StoreSettings,
   permissions: { cashierMaxDiscountPercent: 10, cashierCanRefund: true, cashierCanCancelOrders: false } as PermissionSettings,
   messages: {
     shipped: 'أهلاً {name}، طلبك رقم {number} من VERO خرج مع {carrier}. رقم التتبع: {tracking}. الإجمالي {total} ج.م.',

@@ -156,6 +156,7 @@ export interface StoreSettings {
   lowStockThreshold: number;
   taxNumber: string;
   vatPercent: number;
+  monthlyTarget: number;
 }
 
 export interface Customer {

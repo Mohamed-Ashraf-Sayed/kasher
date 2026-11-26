@@ -2,14 +2,14 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import useSWR from 'swr';
-import { ChevronLeft, PackageCheck, Receipt } from 'lucide-react';
-import { fetcher } from '@/lib/api';
-import { daysLeft, daysText, egp, num, orderNumber, paymentLabels, saleNumber, statusLabels } from '@/lib/format';
-import { roleLabels, type OrderStatus, type PaymentMethod, type Variant } from '@/lib/types';
-import { Badge, Empty, Loading, Panel, PanelHeader, Swatch, Tabs, cx } from '@/components/ui';
-import { AreaChart, BusyHours, Donut, Ring, Sparkline, hourLabel, seriesColor } from '@/components/charts';
+import { ArrowDown, ArrowUp, ChevronLeft, Download, Info, PackageCheck, Receipt, Search, ShoppingBag, Wallet } from 'lucide-react';
+import { download, fetcher } from '@/lib/api';
+import { daysAgoIso, daysLeft, daysText, egp, formatDateTime, num, orderNumber, paymentLabels, saleNumber, todayIso } from '@/lib/format';
+import type { PaymentMethod, Variant } from '@/lib/types';
+import { Badge, Empty, Loading, Select, Swatch, Tabs, cx, useAction } from '@/components/ui';
+import { CapsuleBars, SegmentGauge } from '@/components/charts';
 import { useUser } from '@/components/shell';
 
 interface Day {
@@ -20,15 +20,16 @@ interface Day {
   orders: number;
 }
 
+type SaleStatus = 'COMPLETED' | 'PARTIAL' | 'RETURNED';
+
 interface Dashboard {
   days: number;
   series: Day[];
   previous: Day[];
-  payments: { method: PaymentMethod; total: number }[];
-  topModels: { name: string; quantity: number; total: number; colors: string[] }[];
+  monthly: { month: string; store: number; online: number }[];
+  target: { month: string; sales: number; goal: number };
+  recentSales: { id: string; seq: number; createdAt: string; customer: string | null; phone: string | null; cashier: string; summary: string; pieces: number; total: number; paymentMethod: PaymentMethod; status: SaleStatus }[];
   pipeline: { new: number; shipping: number; inWindow: number; closed: number; returned: number };
-  heat: number[][];
-  activity: { kind: 'sale' | 'order'; id: string; seq: number; title: string; by: string; amount: number; at: string }[];
   endingSoon: { id: string; seq: number; customerName: string; total: string; deliveredAt: string | null; returnDeadline: string | null; pieces: number }[];
   lowStock: (Variant & { product: { name: string; modelCode: string } })[];
   lowStockCount: number;
@@ -37,352 +38,284 @@ interface Dashboard {
   showMoney: boolean;
 }
 
-type MetricId = 'sales' | 'invoices' | 'average' | 'orders';
-
-const metrics: { id: MetricId; label: string; chart: string; pick: (day: Day) => number; money: boolean }[] = [
-  { id: 'sales', label: 'المبيعات', chart: 'المبيعات يوم بيوم', pick: (day) => day.store + day.online, money: true },
-  { id: 'invoices', label: 'فواتير المحل', chart: 'فواتير المحل يوم بيوم', pick: (day) => day.invoices, money: false },
-  { id: 'average', label: 'متوسط الفاتورة', chart: 'متوسط الفاتورة يوم بيوم', pick: (day) => (day.invoices ? Math.round(day.store / day.invoices) : 0), money: true },
-  { id: 'orders', label: 'طلبات الأونلاين', chart: 'طلبات الأونلاين يوم بيوم', pick: (day) => day.orders, money: false },
-];
-
-const ranges = [
-  { value: '7', label: '7 أيام' },
-  { value: '14', label: '14 يوم' },
-  { value: '30', label: '30 يوم' },
-  { value: '90', label: '90 يوم' },
-];
-
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 const change = (now: number, before: number) => (before > 0 ? ((now - before) / before) * 100 : null);
-const th = 'px-5 py-2 text-start text-[11px] font-medium text-faint whitespace-nowrap';
-const td = 'border-t border-line px-5 py-2.5 align-middle';
+const monthName = (iso: string) => new Intl.DateTimeFormat('ar-EG', { month: 'short' }).format(new Date(iso));
+const dayName = (iso: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: 'numeric' }).format(new Date(iso));
 
-function timeAgo(iso: string) {
-  const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
-  if (minutes < 1) return 'دلوقتي';
-  if (minutes < 60) return `من ${minutes} د`;
-  if (minutes < 24 * 60) return `من ${Math.round(minutes / 60)} س`;
-  return `من ${daysText(Math.round(minutes / 1440))}`;
-}
+const card = 'rounded-card bg-surface shadow-xs';
+const th = 'px-4 py-3 text-start text-[13px] font-medium text-muted whitespace-nowrap first:rounded-s-[12px] last:rounded-e-[12px]';
+const td = 'border-b border-line px-4 py-4 align-middle text-[14px]';
+
+const ranges = [
+  { value: '7', label: 'آخر 7 أيام' },
+  { value: '30', label: 'آخر 30 يوم' },
+  { value: '90', label: 'آخر 90 يوم' },
+];
 
 export default function DashboardPage() {
   const user = useUser();
-  const [range, setRange] = useState('14');
+  const [range, setRange] = useState('30');
+  const { busy, run } = useAction();
   const { data } = useSWR<Dashboard>(`/dashboard?days=${range}`, fetcher, { refreshInterval: 60_000, keepPreviousData: true });
+  const canExport = user.capabilities.includes('reports');
 
   return (
-    <div className="mx-auto max-w-[86rem] p-4 lg:p-6">
-      <header className="mb-4 flex flex-wrap items-center gap-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-denim to-[#22d3ee] text-[15px] font-semibold text-white" aria-hidden>
-          {user.name.trim().slice(0, 1) || '·'}
-        </span>
-        <div className="me-auto min-w-0 leading-tight">
-          <div className="flex items-center gap-2">
-            <h1 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-ink">أهلاً {user.name}</h1>
-            {user.id && <span className="rounded-full bg-denim-soft px-1.5 py-px text-[10px] font-semibold text-denim">{roleLabels[user.role]}</span>}
-          </div>
-          <p className="truncate text-[12px] text-faint">
-            {new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())}
-            {data && <>، في المخزن <span className="num">{num(data.piecesInStock)}</span> قطعة</>}
-          </p>
+    <div className="mx-auto max-w-[96rem] px-4 pb-6 lg:px-0">
+      <header className="mb-5 flex flex-wrap items-end justify-between gap-4 pt-2">
+        <div>
+          <h1 className="text-[24px] font-semibold tracking-tight text-ink">أهلاً بيك، {user.name || '…'}!</h1>
+          <p className="mt-1 text-[15px] text-muted">{new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())}</p>
         </div>
-        {data?.showMoney && <Tabs value={range} onChange={setRange} items={ranges} label="الفترة" />}
+        {data?.showMoney && (
+          <div className="flex items-center gap-2">
+            <Select aria-label="الفترة" value={range} onChange={(event) => setRange(event.target.value)} className="h-11 w-auto! rounded-[12px] ps-4 pe-9 text-[14px] font-medium">
+              {ranges.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+            {canExport && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => run(() => download(`/export/sales.xlsx?from=${daysAgoIso(Number(range) - 1)}&to=${todayIso()}`, `vero-sales-${range}d.xlsx`))}
+                className="flex h-11 items-center gap-2 rounded-[12px] border border-line-strong bg-surface px-4 text-[14px] font-medium text-ink transition-colors hover:bg-subtle disabled:opacity-60"
+              >
+                <Download className="size-[18px]" aria-hidden />
+                تصدير
+              </button>
+            )}
+          </div>
+        )}
       </header>
       {!data ? <Loading /> : data.showMoney ? <Overview data={data} /> : <StockOnly data={data} />}
     </div>
   );
 }
 
-function Delta({ value, suffix = '%' }: { value: number | null; suffix?: string }) {
-  if (value === null) return <p className="mt-1 text-[11.5px] text-faint">مفيش مقارنة</p>;
+function Delta({ value }: { value: number | null }) {
+  if (value === null) return <p className="text-[13px] text-muted">مفيش مقارنة بالفترة السابقة</p>;
   const up = value >= 0;
+  const Icon = up ? ArrowUp : ArrowDown;
   return (
-    <p className="mt-1 flex items-center gap-1.5 text-[11.5px] text-faint">
-      <span dir="ltr" className={cx('num font-medium', up ? 'text-ok' : 'text-selvedge')}>
-        {up ? '▲' : '▼'} {Math.abs(value) > 999 ? '999+' : Math.abs(value).toFixed(Math.abs(value) < 10 ? 1 : 0)}
-        {suffix}
+    <p className="flex items-center gap-2 text-[13px] text-muted">
+      <span dir="ltr" className={cx('num inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[12px] font-medium', up ? 'bg-ok-soft text-ok' : 'bg-selvedge-soft text-selvedge')}>
+        <Icon className="size-3" strokeWidth={2.4} aria-hidden />
+        {Math.abs(value) > 999 ? '999+' : Math.abs(value).toFixed(1)}%
       </span>
-      عن السابقة
+      عن الفترة السابقة
     </p>
   );
 }
 
-/** A headline number that is also a switch: pressing it puts that measure on the main chart. */
-function KpiCard({ label, value, delta, spark, active, onClick, delay }: { label: string; value: string; delta: number | null; spark: number[]; active: boolean; onClick: () => void; delay: number }) {
+function Kpi({ icon: Icon, label, hint, value, delta, accent }: { icon: ComponentType<{ className?: string; strokeWidth?: number }>; label: string; hint: string; value: string; delta: number | null; accent?: boolean }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      style={{ animationDelay: `${delay}ms` }}
-      className={cx(
-        'animate-settle group relative overflow-hidden rounded-card border bg-surface p-4 text-start transition-[transform,box-shadow,border-color] outline-none hover:-translate-y-px focus-visible:ring-2 focus-visible:ring-denim',
-        active ? 'border-denim/55 shadow-[0_0_0_3px_var(--color-denim-soft),var(--shadow-xs)]' : 'border-line shadow-xs',
-      )}
-    >
-      <span className="flex items-center justify-between">
-        <span className="text-[12px] font-medium text-muted">{label}</span>
-        {active && <span className="size-1.5 rounded-full bg-denim" aria-hidden />}
-      </span>
-      <span className="num mt-1 block text-[26px] leading-8 font-semibold tracking-[-0.03em] text-ink">{value}</span>
-      <Delta value={delta} />
-      <span className="pointer-events-none absolute bottom-0 left-0 hidden opacity-70 transition-opacity group-hover:opacity-100 sm:block">
-        <Sparkline values={spark} />
-      </span>
-    </button>
+    <article className={cx(card, 'p-5')}>
+      <div className="flex items-center gap-3">
+        <span className={cx('flex size-10 shrink-0 items-center justify-center rounded-full', accent ? 'bg-denim text-white' : 'bg-subtle text-ink')}>
+          <Icon className="size-5" strokeWidth={1.8} />
+        </span>
+        <h3 className="flex-1 text-[16px] font-medium text-ink">{label}</h3>
+        <span title={hint} className="text-faint">
+          <Info className="size-[18px]" aria-label={hint} />
+        </span>
+      </div>
+      <p className="num mt-4 text-[32px] leading-10 font-medium tracking-tight text-ink">{value}</p>
+      <div className="mt-3">
+        <Delta value={delta} />
+      </div>
+    </article>
   );
 }
 
 const SeeAll = ({ href, children }: { href: string; children: ReactNode }) => (
-  <Link href={href} className="inline-flex items-center gap-0.5 text-[12px] font-medium text-denim hover:text-denim-strong">
+  <Link href={href} className="inline-flex items-center gap-0.5 text-[14px] font-medium text-denim hover:text-denim-strong">
     {children}
-    <ChevronLeft className="size-3.5" aria-hidden />
+    <ChevronLeft className="size-4" aria-hidden />
   </Link>
 );
 
+function Money({ value, size = 'lg' }: { value: number; size?: 'lg' | 'md' }) {
+  const [whole, cents] = value.toFixed(2).split('.');
+  return (
+    <span className={cx('num font-semibold tracking-tight text-ink', size === 'lg' ? 'text-[38px] leading-[44px]' : 'text-[18px]')}>
+      {num(Number(whole))}
+      <span className="text-faint">.{cents}</span>
+      <span className={cx('ms-1.5 font-medium text-muted', size === 'lg' ? 'text-[18px]' : 'text-[13px]')}>ج.م</span>
+    </span>
+  );
+}
+
+const statusBadge: Record<SaleStatus, { tone: 'ok' | 'warn' | 'alert'; label: string }> = {
+  COMPLETED: { tone: 'ok', label: 'مكتملة' },
+  PARTIAL: { tone: 'warn', label: 'مرتجع جزئي' },
+  RETURNED: { tone: 'alert', label: 'مرتجعة' },
+};
+
 function Overview({ data }: { data: Dashboard }) {
-  const [metric, setMetric] = useState<MetricId>('sales');
-  const [compare, setCompare] = useState(true);
-  const chosen = metrics.find((entry) => entry.id === metric)!;
+  const [view, setView] = useState<'monthly' | 'daily'>('daily');
+  const [query, setQuery] = useState('');
+  const [method, setMethod] = useState<'ALL' | PaymentMethod>('ALL');
 
   const totals = useMemo(() => {
     const of = (days: Day[]) => {
       const store = sum(days.map((day) => day.store));
       const online = sum(days.map((day) => day.online));
       const invoices = sum(days.map((day) => day.invoices));
-      return { sales: store + online, store, online, invoices, average: invoices ? store / invoices : 0, orders: sum(days.map((day) => day.orders)) };
+      return { sales: store + online, invoices, orders: sum(days.map((day) => day.orders)), average: invoices ? store / invoices : 0 };
     };
     return { now: of(data.series), before: of(data.previous) };
   }, [data]);
 
-  const onlineShare = totals.now.sales ? (totals.now.online / totals.now.sales) * 100 : 0;
-  const onlineShareBefore = totals.before.sales ? (totals.before.online / totals.before.sales) * 100 : null;
-  const display = (id: MetricId, value: number) => (metrics.find((entry) => entry.id === id)!.money ? egp(Math.round(value)) : num(value));
+  const points =
+    view === 'monthly'
+      ? data.monthly.map((month) => ({ label: monthName(month.month), value: month.store + month.online }))
+      : data.series.slice(-14).map((day) => ({ label: dayName(day.date), value: day.store + day.online }));
+  const highlight = points.length - 1;
+  const chartTotal = view === 'monthly' ? data.target.sales : sum(data.series.slice(-14).map((day) => day.store + day.online));
+  const lastPrevious = view === 'monthly' ? data.monthly[10].store + data.monthly[10].online : sum(data.previous.slice(-14).map((day) => day.store + day.online));
+  const chartDelta = change(chartTotal, lastPrevious);
 
-  const paymentsTotal = sum(data.payments.map((row) => row.total));
-  const funnel = [
-    { label: 'مستنية تتجهّز', value: data.pipeline.new, href: '/orders?tab=new' },
-    { label: 'مع شركة الشحن', value: data.pipeline.shipping, href: '/orders?tab=shipping' },
-    { label: 'في فترة المرتجع', value: data.pipeline.inWindow, href: '/orders?tab=window' },
-    { label: 'اتقفلت', value: data.pipeline.closed, href: '/orders?tab=closed' },
-  ];
-  const funnelPeak = Math.max(1, ...funnel.map((step) => step.value));
+  const progress = data.target.goal > 0 ? data.target.sales / data.target.goal : 0;
 
-  const heatTotal = sum(data.heat.flat());
-  const busiest = useMemo(() => {
-    const names = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
-    const byDay = data.heat.map((row) => sum(row));
-    const byHour = Array.from({ length: 24 }, (_, hour) => sum(data.heat.map((row) => row[hour])));
-    return { day: names[byDay.indexOf(Math.max(...byDay))], hour: hourLabel(byHour.indexOf(Math.max(...byHour))) };
-  }, [data.heat]);
-  const topPeak = Math.max(1, ...data.topModels.map((model) => model.total));
+  const sales = data.recentSales.filter(
+    (sale) =>
+      (method === 'ALL' || sale.paymentMethod === method) &&
+      (!query.trim() || `${sale.seq} ${sale.summary} ${sale.customer ?? ''} ${sale.phone ?? ''} ${sale.cashier}`.includes(query.trim())),
+  );
 
   return (
     <div className="grid gap-4">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        {metrics.map((entry, index) => (
-          <KpiCard
-            key={entry.id}
-            label={entry.label}
-            value={display(entry.id, totals.now[entry.id])}
-            delta={change(totals.now[entry.id], totals.before[entry.id])}
-            spark={data.series.map(entry.pick)}
-            active={metric === entry.id}
-            onClick={() => setMetric(entry.id)}
-            delay={index * 40}
-          />
-        ))}
-        <div className="animate-settle col-span-2 flex flex-col justify-between rounded-card border border-line bg-surface p-4 shadow-xs lg:col-span-1" style={{ animationDelay: '160ms' }}>
-          <p className="text-[12px] font-medium text-muted">نصيب الأونلاين من المبيعات</p>
-          <div className="mt-1 flex items-end justify-between gap-2">
-            <p dir="ltr" className="num text-[26px] leading-8 font-semibold tracking-[-0.03em] text-ink">{onlineShare.toFixed(1)}%</p>
-            <Ring value={onlineShare / 100} />
-          </div>
-          <Delta value={onlineShareBefore === null ? null : onlineShare - onlineShareBefore} suffix=" نقطة" />
-        </div>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Kpi icon={Wallet} accent label="إجمالي المبيعات" hint="المحل والأونلاين في الفترة المختارة" value={egp(Math.round(totals.now.sales))} delta={change(totals.now.sales, totals.before.sales)} />
+        <Kpi icon={Receipt} label="فواتير المحل" hint="عدد فواتير البيع في المحل" value={num(totals.now.invoices)} delta={change(totals.now.invoices, totals.before.invoices)} />
+        <Kpi icon={ShoppingBag} label="طلبات الأونلاين" hint="طلبات الموقع غير الملغية" value={num(totals.now.orders)} delta={change(totals.now.orders, totals.before.orders)} />
+        <Kpi icon={PackageCheck} label="متوسط الفاتورة" hint="مبيعات المحل مقسومة على عدد الفواتير" value={egp(Math.round(totals.now.average))} delta={change(totals.now.average, totals.before.average)} />
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <Panel>
-          <div className="flex flex-wrap items-center gap-3 px-5 pt-4">
-            <div className="me-auto">
-              <h2 className="text-[13px] font-semibold text-ink">{chosen.chart}</h2>
-              <p className="text-[11.5px] text-faint">المحل والأونلاين، آخر {daysText(data.days)}</p>
-            </div>
-            <label className="flex cursor-pointer items-center gap-2 text-[12px] text-muted">
-              <button
-                type="button"
-                role="switch"
-                aria-checked={compare}
-                onClick={() => setCompare(!compare)}
-                className={cx('relative h-[18px] w-8 rounded-full transition-colors', compare ? 'bg-denim' : 'bg-line-strong')}
-              >
-                <span className={cx('absolute top-0.5 size-3.5 rounded-full bg-white shadow transition-[inset-inline-start]', compare ? 'start-[16px]' : 'start-0.5')} />
-              </button>
-              الفترة السابقة
-            </label>
-          </div>
-          <div className="px-2 pb-2">
-            <AreaChart
-              current={data.series.map(chosen.pick)}
-              previous={compare ? data.previous.map(chosen.pick) : null}
-              dates={data.series.map((day) => day.date)}
-              format={(value) => (chosen.money ? egp(value) : num(value))}
-              replayKey={`${data.days}-${metric}`}
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)]">
+        <section className={cx(card, 'p-6')}>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <h2 className="text-[18px] font-semibold text-ink">تحليل المبيعات</h2>
+            <Tabs
+              value={view}
+              onChange={setView}
+              label="عرض الرسم"
+              items={[
+                { value: 'daily', label: 'يومي' },
+                { value: 'monthly', label: 'شهري' },
+              ]}
             />
           </div>
-        </Panel>
-
-        <Panel>
-          <PanelHeader title="آخر الحركة" hint="فواتير المحل وطلبات الموقع" action={<SeeAll href="/sales">الفواتير</SeeAll>} />
-          {data.activity.length === 0 ? (
-            <Empty title="لسه مفيش حركة" hint="أول فاتورة أو طلب هيظهر هنا." />
-          ) : (
-            <ul className="px-2 pb-2">
-              {data.activity.map((entry) => {
-                const sale = entry.kind === 'sale';
-                return (
-                  <li key={entry.kind + entry.id} className="flex items-center gap-3 rounded-[10px] px-3 py-2 hover:bg-hover">
-                    <span className={cx('flex size-8 shrink-0 items-center justify-center rounded-[9px]', sale ? 'bg-denim-soft text-denim' : 'bg-ok-soft text-ok')}>
-                      {sale ? <Receipt className="size-4" aria-hidden /> : <PackageCheck className="size-4" aria-hidden />}
-                    </span>
-                    <span className="min-w-0 flex-1 leading-tight">
-                      <span className="block truncate text-[12.5px] font-medium text-ink">{entry.title}</span>
-                      <span className="block truncate text-[11.5px] text-faint">
-                        <span dir="ltr" className="num">{sale ? saleNumber(entry.seq) : orderNumber(entry.seq)}</span>
-                        {'، '}
-                        {sale ? entry.by : statusLabels[entry.by as OrderStatus]}
-                      </span>
-                    </span>
-                    <span className="text-end leading-tight">
-                      <span className="num block text-[12.5px] font-semibold text-ink">{num(entry.amount)}</span>
-                      <span className="block text-[10.5px] text-faint">{timeAgo(entry.at)}</span>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Panel>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Panel>
-          <PanelHeader title="مسار طلبات الأونلاين" hint="كل طلب واقف فين دلوقتي" action={<SeeAll href="/orders">الطلبات</SeeAll>} />
-          <div className="flex flex-col gap-3 px-5 pt-1 pb-5">
-            {funnel.map((step, index) => (
-              <Link key={step.label} href={step.href} className="group block">
-                <span className="mb-1.5 flex items-baseline justify-between text-[12px]">
-                  <span className="text-muted group-hover:text-ink">{step.label}</span>
-                  <span className="num font-semibold text-ink">{num(step.value)}</span>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <Money value={chartTotal} />
+              {chartDelta !== null && (
+                <span dir="ltr" className={cx('num inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[12px] font-medium', chartDelta >= 0 ? 'bg-ok-soft text-ok' : 'bg-selvedge-soft text-selvedge')}>
+                  {chartDelta >= 0 ? <ArrowUp className="size-3" strokeWidth={2.4} /> : <ArrowDown className="size-3" strokeWidth={2.4} />}
+                  {Math.abs(chartDelta) > 999 ? '999+' : Math.abs(chartDelta).toFixed(1)}%
                 </span>
-                <span className="block h-[22px] overflow-hidden rounded-[6px] bg-hover">
-                  <span
-                    key={data.days}
-                    className="animate-grow block h-full rounded-[6px]"
-                    style={{
-                      width: `${Math.max(2, (step.value / funnelPeak) * 100)}%`,
-                      animationDelay: `${index * 70}ms`,
-                      background: `linear-gradient(270deg, var(--color-denim), color-mix(in srgb, var(--color-denim) ${100 - index * 18}%, #22d3ee))`,
-                      opacity: 1 - index * 0.12,
-                    }}
-                  />
-                </span>
-              </Link>
-            ))}
-            {data.pipeline.returned > 0 && (
-              <p className="text-[11.5px] text-faint">
-                ورجع بالكامل <span className="num font-medium text-body">{num(data.pipeline.returned)}</span> طلب
-              </p>
-            )}
-          </div>
-        </Panel>
-
-        <Panel>
-          <PanelHeader title="طرق الدفع" hint={`مبيعات المحل في آخر ${daysText(data.days)}`} />
-          {data.payments.length === 0 ? (
-            <Empty title="مفيش مبيعات في الفترة دي" />
-          ) : (
-            <div className="flex items-center gap-5 px-5 pt-1 pb-5">
-              <Donut values={data.payments.map((row) => row.total)} total={num(Math.round(paymentsTotal))} label="ج.م" />
-              <ul className="min-w-0 flex-1 space-y-2.5">
-                {data.payments.map((row, index) => (
-                  <li key={row.method} className="flex items-center gap-2 text-[12.5px]">
-                    <span className="size-2 shrink-0 rounded-full" style={{ background: seriesColor(index) }} aria-hidden />
-                    <span className="flex-1 truncate text-body">{paymentLabels[row.method]}</span>
-                    <span className="num text-faint">{num(row.total)}</span>
-                    <span dir="ltr" className="num w-9 text-end font-semibold text-ink">{paymentsTotal ? Math.round((row.total / paymentsTotal) * 100) : 0}%</span>
-                  </li>
-                ))}
-              </ul>
+              )}
             </div>
-          )}
-        </Panel>
-
-        <Panel>
-          <PanelHeader title="ساعات الذروة" hint="فواتير المحل في آخر 4 أسابيع" />
-          <div className="px-5 pt-1 pb-5">
-            <BusyHours heat={data.heat} />
-            <dl className="mt-3 grid grid-cols-3 gap-2">
-              {[
-                ['الفواتير', num(heatTotal)],
-                ['أزحم يوم', heatTotal ? busiest.day : '—'],
-                ['ساعة الذروة', heatTotal ? busiest.hour : '—'],
-              ].map(([label, value]) => (
-                <div key={label} className="rounded-[10px] border border-line bg-subtle px-2.5 py-2">
-                  <dt className="text-[10.5px] text-faint">{label}</dt>
-                  <dd className="num mt-0.5 truncate text-[13px] font-semibold text-ink">{value}</dd>
-                </div>
-              ))}
-            </dl>
+            <ul className="flex items-center gap-4 text-[13px] text-body">
+              <li className="flex items-center gap-1.5">
+                <span className="size-2.5 rounded-full bg-denim" aria-hidden />
+                {view === 'monthly' ? 'الشهر ده' : 'النهارده'}
+              </li>
+              <li className="flex items-center gap-1.5">
+                <span className="size-2.5 rounded-full bg-[#dfe3ea]" aria-hidden />
+                {view === 'monthly' ? 'الشهور اللي فاتت' : 'الأيام اللي فاتت'}
+              </li>
+            </ul>
           </div>
-        </Panel>
+          <div className="mt-5">
+            <CapsuleBars points={points} highlight={highlight} format={(value) => egp(value)} />
+          </div>
+        </section>
+
+        <section className={cx(card, 'flex flex-col p-6')}>
+          <div className="flex items-center justify-between">
+            <h2 className="text-[18px] font-semibold text-ink">هدف الشهر</h2>
+            <span className="text-[13px] text-muted">{new Intl.DateTimeFormat('ar-EG', { month: 'long' }).format(new Date(data.target.month))}</span>
+          </div>
+          <div className="mt-4 flex-1">
+            <SegmentGauge value={progress} label="من هدف المبيعات" />
+          </div>
+          <div className="mt-6 flex items-end justify-between gap-3">
+            <div>
+              <p className="text-[13px] text-muted">المبيعات</p>
+              <Money value={data.target.sales} size="md" />
+            </div>
+            <p className="text-[13px] text-muted">
+              الهدف <span className="num text-[18px] font-semibold text-ink">{egp(data.target.goal)}</span>
+            </p>
+          </div>
+          <div className="mt-3 h-2 overflow-hidden rounded-full bg-canvas">
+            <div className="h-full rounded-full bg-denim transition-[width] duration-700" style={{ width: `${Math.min(100, progress * 100)}%` }} />
+          </div>
+        </section>
       </div>
 
-      <Panel>
-        <PanelHeader title="أكتر الموديلات مبيعًا" hint={`في المحل، آخر ${daysText(data.days)}`} action={<SeeAll href="/products">الموديلات</SeeAll>} />
-        {data.topModels.length === 0 ? (
-          <Empty title="مفيش مبيعات في الفترة دي" />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-[12.5px]">
-              <thead>
+      <section className={cx(card, 'p-4 sm:p-5')}>
+        <div className="flex flex-wrap items-center gap-3 rounded-[14px] bg-subtle p-3">
+          <h2 className="me-auto ps-2 text-[18px] font-semibold text-ink">آخر المبيعات</h2>
+          <label className="flex h-10 w-full items-center gap-2 rounded-[10px] border border-line-strong bg-surface px-3 text-muted focus-within:border-denim sm:w-64">
+            <Search className="size-[18px] shrink-0" aria-hidden />
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="بحث" aria-label="ابحث في آخر المبيعات" className="w-full bg-transparent text-[14px] text-ink placeholder:text-muted focus:outline-none" />
+          </label>
+          <Select aria-label="طريقة الدفع" value={method} onChange={(event) => setMethod(event.target.value as 'ALL' | PaymentMethod)} className="w-auto! pe-9 font-medium">
+            <option value="ALL">كل طرق الدفع</option>
+            {(Object.keys(paymentLabels) as PaymentMethod[]).map((key) => (
+              <option key={key} value={key}>
+                {paymentLabels[key]}
+              </option>
+            ))}
+          </Select>
+          <SeeAll href="/sales">كل الفواتير</SeeAll>
+        </div>
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full min-w-[760px] border-separate border-spacing-0">
+            <thead>
+              <tr className="bg-subtle">
+                <th scope="col" className={th}>رقم الفاتورة</th>
+                <th scope="col" className={th}>التاريخ</th>
+                <th scope="col" className={th}>العميل</th>
+                <th scope="col" className={th}>الأصناف</th>
+                <th scope="col" className={th}>الحالة</th>
+                <th scope="col" className={th}>القطع</th>
+                <th scope="col" className={cx(th, 'text-end')}>الإجمالي</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sales.length === 0 ? (
                 <tr>
-                  <th scope="col" className={th}>الموديل</th>
-                  <th scope="col" className={cx(th, 'w-[36%]')}>نصيبه من المبيعات</th>
-                  <th scope="col" className={cx(th, 'text-end')}>القطع</th>
-                  <th scope="col" className={cx(th, 'text-end')}>المبيعات</th>
+                  <td colSpan={7} className="py-10 text-center text-[14px] text-muted">مفيش فواتير بالبحث ده</td>
                 </tr>
-              </thead>
-              <tbody>
-                {data.topModels.map((model, index) => (
-                  <tr key={model.name} className="hover:bg-hover">
+              ) : (
+                sales.map((sale) => (
+                  <tr key={sale.id} className="hover:bg-hover">
                     <td className={td}>
-                      <span className="flex items-center gap-3">
-                        <span className="num w-4 text-[11px] text-faint">{index + 1}</span>
-                        <span className="flex size-7 shrink-0 overflow-hidden rounded-[7px] ring-1 ring-line" aria-hidden>
-                          {(model.colors.length ? model.colors : ['#c9ced8']).map((hex) => (
-                            <span key={hex} className="h-full flex-1" style={{ background: hex }} />
-                          ))}
-                        </span>
-                        <span className="truncate font-medium text-ink">{model.name}</span>
-                      </span>
+                      <span dir="ltr" className="num font-medium text-ink">{saleNumber(sale.seq)}</span>
                     </td>
+                    <td className={cx(td, 'num whitespace-nowrap text-body')}>{formatDateTime(sale.createdAt)}</td>
+                    <td className={cx(td, 'text-ink')}>{sale.customer ?? <span className="text-muted">عميل المحل</span>}</td>
+                    <td className={cx(td, 'max-w-[16rem] truncate text-body')}>{sale.summary}</td>
                     <td className={td}>
-                      <span className="block h-1.5 overflow-hidden rounded-full bg-hover">
-                        <span className="animate-grow block h-full rounded-full bg-denim" style={{ width: `${(model.total / topPeak) * 100}%`, animationDelay: `${index * 50}ms` }} />
-                      </span>
+                      <Badge tone={statusBadge[sale.status].tone}>{statusBadge[sale.status].label}</Badge>
                     </td>
-                    <td className={cx(td, 'num text-end text-body')}>{num(model.quantity)}</td>
-                    <td className={cx(td, 'num text-end font-semibold whitespace-nowrap text-ink')}>{egp(model.total)}</td>
+                    <td className={cx(td, 'whitespace-nowrap text-body')}>
+                      <span className="num">{num(sale.pieces)}</span> قطعة
+                    </td>
+                    <td className={cx(td, 'num text-end font-medium whitespace-nowrap text-ink')}>{egp(sale.total)}</td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Panel>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <div className="grid gap-4 xl:grid-cols-2">
         <ReturnWindows data={data} />
@@ -392,94 +325,79 @@ function Overview({ data }: { data: Dashboard }) {
   );
 }
 
+function ListCard({ title, hint, action, children }: { title: string; hint: string; action: ReactNode; children: ReactNode }) {
+  return (
+    <section className={cx(card, 'p-6')}>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <div>
+          <h2 className="text-[18px] font-semibold text-ink">{title}</h2>
+          <p className="text-[13px] text-muted">{hint}</p>
+        </div>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
 function ReturnWindows({ data }: { data: Dashboard }) {
   return (
-    <Panel>
-      <PanelHeader title="طلبات في فترة المرتجع" hint="الأقرب للإغلاق أولاً" action={<SeeAll href="/orders?tab=window">كل الطلبات</SeeAll>} />
+    <ListCard title="طلبات في فترة المرتجع" hint="الأقرب للإغلاق أولاً" action={<SeeAll href="/orders?tab=window">الطلبات</SeeAll>}>
       {data.endingSoon.length === 0 ? (
-        <Empty title="مفيش طلبات في فترة المرتجع" hint="الطلب بيفضل معلّق هنا من يوم التسليم لحد ما فترة المرتجع تخلص." />
+        <Empty title="مفيش طلبات في فترة المرتجع" />
       ) : (
-        <table className="w-full text-[12.5px]">
-          <thead>
-            <tr>
-              <th scope="col" className={th}>العميل</th>
-              <th scope="col" className={th}>فاضل</th>
-              <th scope="col" className={cx(th, 'text-end')}>القيمة</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.endingSoon.map((order) => {
-              const left = order.returnDeadline ? daysLeft(order.returnDeadline) : 0;
-              const span = order.deliveredAt && order.returnDeadline ? new Date(order.returnDeadline).getTime() - new Date(order.deliveredAt).getTime() : 0;
-              const progress = span > 0 ? Math.min(1, Math.max(0, (Date.now() - new Date(order.deliveredAt!).getTime()) / span)) : 1;
-              const urgent = left <= 2;
-              return (
-                <tr key={order.id} className="hover:bg-hover">
-                  <td className={td}>
-                    <span className="block font-medium text-ink">{order.customerName}</span>
-                    <span className="text-[11.5px] text-faint">
-                      <span dir="ltr" className="num">{orderNumber(order.seq)}</span>، <span className="num">{num(order.pieces)}</span> قطعة
-                    </span>
-                  </td>
-                  <td className={cx(td, 'w-[38%]')}>
-                    <span className={cx('font-medium', urgent ? 'text-warn' : 'text-body')}>{left === 0 ? 'آخر يوم' : daysText(left)}</span>
-                    <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-hover" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="المنقضي من فترة المرتجع">
-                      <span className={cx('block h-full rounded-full', urgent ? 'bg-warn' : 'bg-denim')} style={{ width: `${progress * 100}%` }} />
-                    </span>
-                  </td>
-                  <td className={cx(td, 'num text-end font-semibold whitespace-nowrap text-ink')}>{egp(order.total)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <ul className="divide-y divide-line">
+          {data.endingSoon.map((order) => {
+            const left = order.returnDeadline ? daysLeft(order.returnDeadline) : 0;
+            const span = order.deliveredAt && order.returnDeadline ? new Date(order.returnDeadline).getTime() - new Date(order.deliveredAt).getTime() : 0;
+            const progress = span > 0 ? Math.min(1, Math.max(0, (Date.now() - new Date(order.deliveredAt!).getTime()) / span)) : 1;
+            const urgent = left <= 2;
+            return (
+              <li key={order.id} className="flex items-center gap-4 py-3.5">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[15px] font-medium text-ink">{order.customerName}</p>
+                  <p className="text-[13px] text-muted">
+                    <span dir="ltr" className="num">{orderNumber(order.seq)}</span>، <span className="num">{num(order.pieces)}</span> قطعة
+                  </p>
+                </div>
+                <div className="w-40">
+                  <p className={cx('text-[13px] font-medium', urgent ? 'text-warn' : 'text-body')}>{left === 0 ? 'آخر يوم' : `فاضل ${daysText(left)}`}</p>
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-canvas">
+                    <div className={cx('h-full rounded-full', urgent ? 'bg-warn' : 'bg-denim')} style={{ width: `${progress * 100}%` }} />
+                  </div>
+                </div>
+                <p className="num w-24 text-end text-[15px] font-medium text-ink">{egp(order.total)}</p>
+              </li>
+            );
+          })}
+        </ul>
       )}
-    </Panel>
+    </ListCard>
   );
 }
 
 function LowStock({ data }: { data: Dashboard }) {
   return (
-    <Panel>
-      <PanelHeader
-        title="مخزون قرب يخلص"
-        hint={`${num(data.lowStockCount)} قطعة عند ${num(data.lowStockThreshold)} أو أقل`}
-        action={<SeeAll href="/products">الموديلات</SeeAll>}
-      />
+    <ListCard title="مخزون قرب يخلص" hint={`${num(data.lowStockCount)} قطعة عند ${num(data.lowStockThreshold)} أو أقل`} action={<SeeAll href="/products">الموديلات</SeeAll>}>
       {data.lowStock.length === 0 ? (
         <Empty title="كل المقاسات متوفرة" />
       ) : (
-        <table className="w-full text-[12.5px]">
-          <thead>
-            <tr>
-              <th scope="col" className={th}>الموديل</th>
-              <th scope="col" className={th}>اللون والمقاس</th>
-              <th scope="col" className={cx(th, 'text-end')}>المتاح</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.lowStock.map((variant) => (
-              <tr key={variant.id} className="hover:bg-hover">
-                <td className={td}>
-                  <span className="block font-medium text-ink">{variant.product.name}</span>
-                  <span dir="ltr" className="num block text-end text-[11.5px] text-faint">{variant.product.modelCode}</span>
-                </td>
-                <td className={td}>
-                  <span className="flex items-center gap-2 text-body">
-                    <Swatch hex={variant.colorHex} size={12} />
-                    {variant.color}
-                    <span className="num rounded-md bg-subtle px-1.5 py-px text-[11px] font-medium text-body ring-1 ring-line ring-inset">{variant.size}</span>
-                  </span>
-                </td>
-                <td className={cx(td, 'text-end')}>
-                  <Badge tone={variant.quantity <= 0 ? 'alert' : 'warn'}>{variant.quantity <= 0 ? 'خلص' : `${num(variant.quantity)} باقي`}</Badge>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ul className="divide-y divide-line">
+          {data.lowStock.map((variant) => (
+            <li key={variant.id} className="flex items-center gap-4 py-3.5">
+              <Swatch hex={variant.colorHex} size={30} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[15px] font-medium text-ink">{variant.product.name}</p>
+                <p className="text-[13px] text-muted">
+                  {variant.color}، مقاس <span className="num">{variant.size}</span>
+                </p>
+              </div>
+              <Badge tone={variant.quantity <= 0 ? 'alert' : 'warn'}>{variant.quantity <= 0 ? 'خلص' : `${num(variant.quantity)} باقي`}</Badge>
+            </li>
+          ))}
+        </ul>
       )}
-    </Panel>
+    </ListCard>
   );
 }
 
@@ -487,16 +405,16 @@ function LowStock({ data }: { data: Dashboard }) {
 function StockOnly({ data }: { data: Dashboard }) {
   return (
     <div className="grid gap-4">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2">
         {[
           ['قطع في المخزن', num(data.piecesInStock), 'كل الموديلات المتاحة للبيع'],
           ['قطع قربت تخلص', num(data.lowStockCount), `عند ${num(data.lowStockThreshold)} أو أقل`],
         ].map(([label, value, hint]) => (
-          <div key={label} className="rounded-card border border-line bg-surface p-4 shadow-xs">
-            <p className="text-[12px] font-medium text-muted">{label}</p>
-            <p className="num mt-1 text-[26px] leading-8 font-semibold tracking-[-0.03em] text-ink">{value}</p>
-            <p className="mt-1 text-[11.5px] text-faint">{hint}</p>
-          </div>
+          <article key={label} className={cx(card, 'p-5')}>
+            <h3 className="text-[16px] font-medium text-ink">{label}</h3>
+            <p className="num mt-3 text-[32px] leading-10 font-medium tracking-tight text-ink">{value}</p>
+            <p className="mt-2 text-[13px] text-muted">{hint}</p>
+          </article>
         ))}
       </div>
       <LowStock data={data} />

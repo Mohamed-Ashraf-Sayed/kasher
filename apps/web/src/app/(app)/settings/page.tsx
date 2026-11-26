@@ -21,7 +21,7 @@ export default function SettingsPage() {
     );
   }
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-4 sm:p-8">
+    <div className="mx-auto max-w-3xl space-y-6 px-4 pb-6 pt-2 lg:px-0">
       <PageHeader title="الإعدادات والربط" description="سياسة المرتجع، الصلاحيات والكوبونات، ربط موقع WordPress، الحسابات، والنسخ الاحتياطي." />
       <StoreSection />
       <PermissionsSection />
@@ -67,6 +67,9 @@ function StoreSection() {
         </Field>
         <Field label="ضريبة القيمة المضافة (%)" hint="الأسعار شاملة الضريبة. اكتب 14 عشان تظهر في الفاتورة، أو 0 لو المحل مش مسجّل.">
           <Input type="number" min={0} max={50} dir="ltr" value={form.vatPercent} onChange={(event) => setForm({ ...form, vatPercent: Number(event.target.value) })} />
+        </Field>
+        <Field label="هدف المبيعات الشهري (ج.م)" hint="بيظهر في الرئيسية كنسبة من المبيعات الفعلية للشهر.">
+          <Input type="number" min={0} dir="ltr" value={form.monthlyTarget} onChange={(event) => setForm({ ...form, monthlyTarget: Number(event.target.value) })} />
         </Field>
         <Field label="رقم التسجيل الضريبي">
           <Input dir="ltr" value={form.taxNumber} onChange={(event) => setForm({ ...form, taxNumber: event.target.value })} />

@@ -29,7 +29,7 @@ export default function CustomersPage() {
   const { data: customers, mutate } = useSWR<CustomerRow[]>(`/customers?q=${encodeURIComponent(query.trim())}`, fetcher, { keepPreviousData: true });
 
   return (
-    <div className="mx-auto max-w-5xl p-4 sm:p-8">
+    <div className="mx-auto max-w-5xl px-4 pb-6 pt-2 lg:px-0">
       <PageHeader title="العملاء" description="كل عميل اشترى من المحل برقم موبايله أو طلب من الموقع، ومشترياته." />
       <div className="relative mb-4 max-w-md">
         <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />

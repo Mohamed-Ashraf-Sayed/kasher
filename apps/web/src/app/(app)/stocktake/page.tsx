@@ -55,7 +55,7 @@ export default function StocktakePage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl p-4 sm:p-8">
+    <div className="mx-auto max-w-5xl px-4 pb-6 pt-2 lg:px-0">
       <PageHeader
         title="جرد بالسكانر"
         description="امسح باركود كل قطعة على الرف. المخزون مبيتغيرش غير لما تراجع الفروق وتعتمد الجرد."
@@ -215,7 +215,7 @@ function Counting({ id, onClosed }: { id: string; onClosed: () => void }) {
             type="button"
             aria-pressed={view === value}
             onClick={() => setView(value)}
-            className={cx('rounded-tag px-3 py-1.5 text-sm font-medium', view === value ? 'bg-surface text-ink shadow-control' : 'text-faint hover:text-ink')}
+            className={cx('rounded-tag px-3 py-1.5 text-sm font-medium', view === value ? 'bg-ink text-white' : 'text-body hover:bg-hover')}
           >
             {label}
           </button>

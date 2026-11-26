@@ -442,3 +442,151 @@ export function BusyHours({ heat }: { heat: number[][] }) {
     </div>
   );
 }
+
+export interface MonthPoint {
+  label: string;
+  value: number;
+}
+
+const BAR_HEIGHT = 230;
+const BAR_PAD = { axis: 42, top: 34, bottom: 30 };
+
+/**
+ * Capsule bars: past periods hatched in grey, the highlighted one filled in blue with
+ * its value in a callout. Hovering any bar moves the highlight. Oldest at the right (RTL).
+ */
+export function CapsuleBars({ points, highlight, format }: { points: MonthPoint[]; highlight: number; format: (value: number) => string }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  const [hover, setHover] = useState<number | null>(null);
+  const pattern = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const tableId = useId();
+
+  useEffect(() => {
+    if (!frame.current) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
+    observer.observe(frame.current);
+    return () => observer.disconnect();
+  }, []);
+
+  const shown = hover ?? highlight;
+  const max = niceCeiling(Math.max(1, ...points.map((point) => point.value)));
+  const plotWidth = Math.max(0, width - BAR_PAD.axis);
+  const plotHeight = BAR_HEIGHT - BAR_PAD.top - BAR_PAD.bottom;
+  const band = points.length ? plotWidth / points.length : 0;
+  const bar = Math.min(38, band * 0.62);
+  const x = (index: number) => width - BAR_PAD.axis - (index + 0.5) * band;
+  const y = (value: number) => BAR_PAD.top + plotHeight - (value / max) * plotHeight;
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((share) => share * max);
+  const short = (value: number) => (value >= 1000 ? `${num(Math.round(value / 100) / 10)}k` : num(value));
+
+  return (
+    <div ref={frame} className="relative" style={{ height: BAR_HEIGHT }}>
+      {width > 0 && (
+        <svg width={width} height={BAR_HEIGHT} role="img" aria-describedby={tableId} className="block select-none">
+          <defs>
+            <pattern id={`${pattern}-hatch`} width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <rect width="7" height="7" fill="#f1f3f7" />
+              <line x1="0" y1="0" x2="0" y2="7" stroke="#e0e4eb" strokeWidth="3" />
+            </pattern>
+            <linearGradient id={`${pattern}-blue`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="#2f6fed" />
+              <stop offset="1" stopColor="#8fb3ff" stopOpacity="0.55" />
+            </linearGradient>
+          </defs>
+          {ticks.map((tick, index) => (
+            <g key={tick}>
+              <line x1={0} x2={width - BAR_PAD.axis} y1={y(tick)} y2={y(tick)} stroke="#eaedf2" strokeDasharray={index ? '4 5' : undefined} />
+              <text x={width - BAR_PAD.axis + 10} y={y(tick) + 4} textAnchor="start" direction="ltr" fontSize="12" className="num fill-muted">
+                {short(tick)}
+              </text>
+            </g>
+          ))}
+          {points.map((point, index) => {
+            const top = y(point.value);
+            const height = Math.max(bar, BAR_PAD.top + plotHeight - top);
+            const active = index === shown;
+            return (
+              <g key={point.label + index} onMouseEnter={() => setHover(index)} onMouseLeave={() => setHover(null)}>
+                {!active && <rect x={x(index) - bar / 2} y={BAR_PAD.top + plotHeight - height} width={bar} height={height} rx={bar / 2} fill={`url(#${pattern}-hatch)`} />}
+                {active && <rect x={x(index) - bar / 2} y={BAR_PAD.top + plotHeight - height} width={bar} height={height} rx={bar / 2} fill={`url(#${pattern}-blue)`} />}
+                {active && <circle cx={x(index)} cy={BAR_PAD.top + plotHeight - height + 6} r={6} fill="#fff" stroke="#2f6fed" strokeWidth={3} />}
+                <text x={x(index)} y={BAR_HEIGHT - 8} textAnchor="middle" fontSize="12.5" className={active ? 'fill-ink font-medium' : 'fill-muted'}>
+                  {point.label}
+                </text>
+                <rect x={x(index) - band / 2} y={0} width={band} height={BAR_HEIGHT} fill="transparent" />
+              </g>
+            );
+          })}
+        </svg>
+      )}
+      {width > 0 && points[shown] && (
+        <div
+          className="num pointer-events-none absolute rounded-[8px] bg-denim px-2 py-0.5 text-[12px] font-medium whitespace-nowrap text-white shadow-[0_4px_12px_-4px_rgb(47_111_237/0.6)]"
+          style={{
+            left: x(shown),
+            top: Math.max(0, BAR_PAD.top + plotHeight - Math.max(bar, BAR_PAD.top + plotHeight - y(points[shown].value)) - 34),
+            transform: 'translateX(-50%)',
+          }}
+        >
+          {format(points[shown].value)}
+        </div>
+      )}
+      <table id={tableId} className="sr-only">
+        <tbody>
+          {points.map((point, index) => (
+            <tr key={point.label + index}>
+              <th scope="row">{point.label}</th>
+              <td>{point.value}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/**
+ * Progress towards a goal as an arc of rounded segments, filled from the start of the
+ * reading direction and fading as it goes; the share sits in the middle.
+ */
+export function SegmentGauge({ value, label }: { value: number; label: string }) {
+  const segments = 13;
+  const width = 300;
+  const height = 168;
+  const cx = width / 2;
+  const cy = 150;
+  const radius = 112;
+  const filled = Math.round(Math.min(1, Math.max(0, value)) * segments);
+  return (
+    <div className="relative mx-auto w-full max-w-[300px]">
+      <svg viewBox={`0 0 ${width} ${height}`} className="block w-full" aria-hidden>
+        {Array.from({ length: segments }, (_, index) => {
+          // RTL: the arc fills from the right end towards the left.
+          const theta = (index / (segments - 1)) * Math.PI;
+          const px = cx + radius * Math.cos(theta);
+          const py = cy - radius * Math.sin(theta);
+          const on = index < filled;
+          const fade = on ? 1 - (index / Math.max(1, filled)) * 0.55 : 1;
+          return (
+            <rect
+              key={index}
+              x={px - 13}
+              y={py - 24}
+              width={26}
+              height={48}
+              rx={10}
+              transform={`rotate(${90 - (theta * 180) / Math.PI} ${px} ${py})`}
+              fill={on ? '#2f6fed' : '#eef1f6'}
+              opacity={on ? fade : 1}
+            />
+          );
+        })}
+      </svg>
+      <div className="absolute inset-x-0 bottom-1 text-center">
+        <p dir="ltr" className="num text-[34px] leading-10 font-semibold tracking-tight text-ink">{(Math.min(9.999, value) * 100).toFixed(1)}%</p>
+        <p className="text-[12px] text-muted">{label}</p>
+      </div>
+    </div>
+  );
+}

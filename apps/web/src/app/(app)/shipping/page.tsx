@@ -22,7 +22,7 @@ export default function ShippingPage() {
   const [settling, setSettling] = useState<Carrier | null>(null);
 
   return (
-    <div className="mx-auto max-w-5xl p-4 sm:p-8">
+    <div className="mx-auto max-w-5xl px-4 pb-6 pt-2 lg:px-0">
       <PageHeader
         title="شركات الشحن"
         description="الشركات اللي بتسلّملها الطلبات. تقدر تضيف أي شركة جديدة تتعاقد معاها من هنا."
@@ -44,7 +44,7 @@ export default function ShippingPage() {
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2">
           {carriers.map((carrier) => (
-            <li key={carrier.id} className="flex flex-col rounded-card border border-line bg-surface p-5 shadow-xs">
+            <li key={carrier.id} className="flex flex-col rounded-card bg-surface p-5 shadow-xs">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 className="text-xl font-semibold">{carrier.name}</h2>

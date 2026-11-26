@@ -52,7 +52,7 @@ export default function PurchasesPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl p-4 sm:p-8">
+    <div className="mx-auto max-w-5xl px-4 pb-6 pt-2 lg:px-0">
       <PageHeader
         title="المشتريات والموردين"
         description="سجّل فاتورة المورد: البضاعة بتدخل المخزن، والتكلفة بتتحسب بالمتوسط، والباقي بيتسجّل عليك."

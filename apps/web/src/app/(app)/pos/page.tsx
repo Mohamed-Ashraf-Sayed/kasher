@@ -335,8 +335,8 @@ export default function PosPage() {
       : customer.customerName.trim().length > 1 && customer.phone.trim().length >= 8 && customer.address.trim().length > 2);
 
   return (
-    <div className="flex flex-col xl:h-[calc(100dvh-3.5rem)] xl:flex-row">
-      <section className="flex min-w-0 flex-1 flex-col p-4 sm:p-6 xl:overflow-hidden">
+    <div className="flex flex-col gap-4 xl:h-[calc(100dvh-7rem)] xl:flex-row">
+      <section className="flex min-w-0 flex-1 flex-col px-4 pt-2 lg:px-0 xl:overflow-hidden">
         <div className="relative">
           <ScanBarcode className="pointer-events-none absolute start-4 top-1/2 size-5 -translate-y-1/2 text-muted" aria-hidden />
           <input
@@ -438,7 +438,7 @@ export default function PosPage() {
         <button
           type="button"
           onClick={() => setCartOpen(true)}
-          className="animate-rise fixed inset-x-3 bottom-[4.75rem] z-10 flex h-13 items-center justify-between rounded-tag bg-denim px-5 font-display text-lg text-white shadow-lift lg:start-[15.75rem] lg:bottom-3 xl:hidden"
+          className="animate-rise fixed inset-x-3 bottom-[4.75rem] z-10 flex h-13 items-center justify-between rounded-tag bg-denim px-5 font-display text-lg text-white shadow-lift lg:start-[18.5rem] lg:bottom-4 xl:hidden"
         >
           <span>الفاتورة — {num(pieces)} قطعة</span>
           <span className="num">{egp(total)}</span>
@@ -447,7 +447,7 @@ export default function PosPage() {
 
       <aside
         className={cx(
-          'w-full shrink-0 flex-col border-line bg-surface xl:static xl:z-auto xl:flex xl:w-[400px] xl:border-s',
+          'w-full shrink-0 flex-col bg-surface xl:static xl:z-auto xl:flex xl:w-[400px] xl:overflow-hidden xl:rounded-card xl:shadow-xs',
           cartOpen ? 'animate-rise fixed inset-0 z-30 flex' : 'hidden',
         )}
         aria-label="الفاتورة"
@@ -471,7 +471,7 @@ export default function PosPage() {
               onClick={() => setMode(value)}
               className={cx(
                 'flex h-8 items-center justify-center gap-2 rounded-tag text-[13px] font-medium transition-colors',
-                mode === value ? 'bg-surface text-ink shadow-control' : 'text-faint hover:text-ink',
+                mode === value ? 'bg-ink text-white' : 'text-body hover:bg-hover',
               )}
             >
               <Icon className="size-4" aria-hidden />

@@ -10,3 +10,4 @@ apps/api/backups
 .next-e2e
 test-results
 playwright-report
+design-options

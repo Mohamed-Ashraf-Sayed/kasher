@@ -2,57 +2,55 @@
 
 /*
  * VERO design system.
- * The visual language follows the "Creator Dashboard" component on 21st.dev (by aashirzayd):
- * a near-white canvas, white cards on hairline borders with a soft long shadow, ink in
- * three opacities, and one violet accent. Values below are that component's light theme.
+ * Floating white panels on a cool grey canvas, generous rounding, quiet hairlines,
+ * one confident blue for actions and the highlighted data point, ink in three strengths.
  */
 @theme {
-  /* Surfaces and structure */
-  --color-canvas: #fafafa;
+  /* Surfaces */
+  --color-canvas: #eef1f6;
   --color-surface: #ffffff;
-  --color-subtle: #f6f6f7;
-  --color-line: rgb(0 0 0 / 0.08);
-  --color-line-strong: rgb(0 0 0 / 0.13);
-  --color-hover: rgb(0 0 0 / 0.04);
+  --color-subtle: #f5f7fa;
+  --color-line: #eaedf2;
+  --color-line-strong: #dfe3ea;
+  --color-hover: #f3f5f9;
 
-  /* Text: one ink at three strengths */
-  --color-ink: #111214;
-  --color-body: rgb(17 18 20 / 0.78);
-  --color-muted: rgb(17 18 20 / 0.6);
-  --color-faint: rgb(17 18 20 / 0.42);
+  /* Text */
+  --color-ink: #16191f;
+  --color-body: #3a404b;
+  --color-muted: #6b7280;
+  --color-faint: #9aa1ad;
 
-  /* Accent: actions, selection, focus, and the first chart series */
-  --color-denim: #6d5dfc;
-  --color-denim-strong: #5846e8;
-  --color-denim-soft: rgb(109 93 252 / 0.12);
-  /* Dark neutral for inverted surfaces (toasts, overlays). */
-  --color-denim-deep: #111214;
+  /* Brand blue: primary actions, selection, the highlighted bar */
+  --color-denim: #2f6fed;
+  --color-denim-strong: #2259cc;
+  --color-denim-soft: #eaf1ff;
+  --color-denim-deep: #16191f;
 
   /* States */
-  --color-selvedge: #e11d48;
-  --color-selvedge-soft: rgb(225 29 72 / 0.1);
-  --color-ok: #15a34a;
-  --color-ok-soft: rgb(34 197 94 / 0.14);
-  --color-warn: #b45309;
-  --color-warn-soft: rgb(245 158 11 / 0.16);
+  --color-selvedge: #e5484d;
+  --color-selvedge-soft: #fdecec;
+  --color-ok: #1a9e5c;
+  --color-ok-soft: #e7f7ee;
+  --color-warn: #c2770e;
+  --color-warn-soft: #fff4e2;
 
-  /* Chart series, in fixed order (validated for colour-blind separation on white). */
-  --color-series-1: #6d5dfc;
+  /* Chart series in fixed order */
+  --color-series-1: #2f6fed;
   --color-series-2: #0ea5b7;
   --color-series-3: #e08a00;
   --color-series-4: #e0457b;
 
-  /* Latin and figures in Geist, Arabic falls through to IBM Plex Sans Arabic. */
-  --font-sans: var(--font-geist), var(--font-plex), system-ui, sans-serif;
-  --font-display: var(--font-geist), var(--font-plex), system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), var(--font-plex), ui-monospace, monospace;
+  /* Inter for Latin and figures; Arabic falls through to IBM Plex Sans Arabic. */
+  --font-sans: var(--font-inter), var(--font-plex), system-ui, sans-serif;
+  --font-display: var(--font-inter), var(--font-plex), system-ui, sans-serif;
+  --font-mono: var(--font-inter), var(--font-plex), ui-monospace, monospace;
 
-  --radius-tag: 9px;
-  --radius-card: 14px;
-  --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.04), 0 6px 20px -8px rgb(0 0 0 / 0.08);
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.05), 0 10px 28px -10px rgb(0 0 0 / 0.14);
-  --shadow-control: 0 1px 2px rgb(0 0 0 / 0.12), 0 0 0 1px rgb(0 0 0 / 0.08);
-  --shadow-lift: 0 24px 60px -16px rgb(0 0 0 / 0.35), 0 0 0 1px rgb(0 0 0 / 0.06);
+  --radius-tag: 10px;
+  --radius-card: 20px;
+  --shadow-xs: 0 1px 2px rgb(16 24 40 / 0.03);
+  --shadow-card: 0 1px 3px rgb(16 24 40 / 0.05), 0 12px 32px -16px rgb(16 24 40 / 0.12);
+  --shadow-control: 0 0 0 1px var(--color-line-strong);
+  --shadow-lift: 0 24px 60px -18px rgb(16 24 40 / 0.28), 0 0 0 1px rgb(16 24 40 / 0.05);
 }
 
 html {

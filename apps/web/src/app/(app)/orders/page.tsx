@@ -53,14 +53,14 @@ function Orders() {
   const refresh = () => mutateAll((key) => typeof key === 'string' && key.startsWith('/orders'));
 
   return (
-    <div className="mx-auto max-w-6xl p-4 sm:p-8">
+    <div className="mx-auto max-w-6xl px-4 pb-6 pt-2 lg:px-0">
       <PageHeader
         title="طلبات الأونلاين"
         description="كل طلب بيمشي من التجهيز للشحن، وبعد التسليم بيفضل معلّق طول فترة المرتجع قبل ما يتقفل."
       />
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-[10px] border border-line bg-subtle p-0.5" role="tablist" aria-label="حالة الطلب">
+        <div className="inline-flex max-w-full gap-1 overflow-x-auto rounded-full border border-line-strong bg-surface p-1" role="tablist" aria-label="حالة الطلب">
           {tabs.map((item) => (
             <button
               key={item.key}
@@ -69,12 +69,12 @@ function Orders() {
               aria-selected={tab === item.key}
               onClick={() => setTab(item.key)}
               className={cx(
-                'flex h-7 shrink-0 items-center gap-2 rounded-[8px] px-3 text-[12.5px] font-medium whitespace-nowrap transition-colors',
-                tab === item.key ? 'bg-surface text-ink shadow-control' : 'text-faint hover:text-ink',
+                'flex h-8 shrink-0 items-center gap-2 rounded-full px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors',
+                tab === item.key ? 'bg-ink text-white' : 'text-body hover:bg-hover',
               )}
             >
               {item.label}
-              <span className={cx('num rounded-full px-1.5 text-xs leading-5', tab === item.key ? 'bg-denim-soft text-denim-strong' : 'bg-black/[0.06]')}>{counts?.[item.key] ?? 0}</span>
+              <span className={cx('num rounded-full px-1.5 text-xs leading-5', tab === item.key ? 'bg-white/20 text-white' : 'bg-hover text-muted')}>{counts?.[item.key] ?? 0}</span>
             </button>
           ))}
         </div>
@@ -144,7 +144,7 @@ function OrderCard({ order, onShip, onReturn, onChanged }: { order: OnlineOrder;
     .replaceAll('{carrier}', order.shipment?.carrier.name ?? '');
 
   return (
-    <li className="overflow-hidden rounded-card border border-line bg-surface shadow-xs">
+    <li className="overflow-hidden rounded-card bg-surface shadow-xs">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-5 pt-4">
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-2">

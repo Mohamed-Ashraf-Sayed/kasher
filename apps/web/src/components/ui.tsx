@@ -10,10 +10,10 @@ export { cx };
 type ButtonVariant = 'primary' | 'secondary' | 'quiet' | 'danger';
 
 const buttonStyles: Record<ButtonVariant, string> = {
-  primary: 'bg-denim text-white shadow-[0_1px_2px_rgb(0_0_0/0.16),inset_0_1px_0_rgb(255_255_255/0.16)] hover:bg-denim-strong',
-  secondary: 'bg-surface text-ink shadow-control hover:bg-subtle',
+  primary: 'bg-denim text-white shadow-[0_1px_2px_rgb(16_24_40/0.12)] hover:bg-denim-strong',
+  secondary: 'bg-surface text-ink border border-line-strong hover:bg-subtle',
   quiet: 'text-denim hover:bg-denim-soft',
-  danger: 'bg-surface text-selvedge shadow-control hover:bg-selvedge-soft',
+  danger: 'bg-surface text-selvedge border border-selvedge/25 hover:bg-selvedge-soft',
 };
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -31,7 +31,7 @@ export function Button({ variant = 'secondary', size = 'md', busy, className, ch
         'inline-flex items-center justify-center gap-2 rounded-tag font-medium whitespace-nowrap transition-colors',
         'disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none',
         size === 'sm' && 'h-8 px-3 text-[13px]',
-        size === 'md' && 'h-9 px-3.5 text-sm',
+        size === 'md' && 'h-10 px-4 text-sm',
         size === 'lg' && 'h-12 px-5 text-base font-semibold',
         buttonStyles[variant],
         className,
@@ -45,7 +45,7 @@ export function Button({ variant = 'secondary', size = 'md', busy, className, ch
 }
 
 const fieldBox =
-  'h-9 w-full rounded-tag border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-faint focus:border-denim focus:outline-none focus:ring-[3px] focus:ring-denim-soft disabled:bg-subtle disabled:text-muted';
+  'h-10 w-full rounded-tag border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-faint focus:border-denim focus:outline-none focus:ring-4 focus:ring-denim-soft disabled:bg-subtle disabled:text-muted';
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -72,16 +72,16 @@ export function Select({ className, children, ...rest }: SelectHTMLAttributes<HT
 type Tone = 'neutral' | 'denim' | 'ok' | 'warn' | 'alert';
 
 const tones: Record<Tone, string> = {
-  neutral: 'bg-subtle text-body ring-line',
-  denim: 'bg-denim-soft text-denim-strong ring-denim/15',
-  ok: 'bg-ok-soft text-ok ring-ok/15',
-  warn: 'bg-warn-soft text-warn ring-warn/20',
-  alert: 'bg-selvedge-soft text-selvedge ring-selvedge/15',
+  neutral: 'bg-subtle text-body ring-line-strong',
+  denim: 'bg-denim-soft text-denim-strong ring-denim/20',
+  ok: 'bg-ok-soft text-ok ring-ok/20',
+  warn: 'bg-warn-soft text-warn ring-warn/25',
+  alert: 'bg-selvedge-soft text-selvedge ring-selvedge/20',
 };
 
 export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
   return (
-    <span className={cx('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset', tones[tone])}>
+    <span className={cx('inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset', tones[tone])}>
       {children}
     </span>
   );
@@ -110,16 +110,16 @@ export function PageHeader({ title, description, actions }: { title: string; des
 }
 
 export function Panel({ className, children }: { className?: string; children: ReactNode }) {
-  return <section className={cx('overflow-hidden rounded-card border border-line bg-surface shadow-xs', className)}>{children}</section>;
+  return <section className={cx('overflow-hidden rounded-card bg-surface shadow-xs', className)}>{children}</section>;
 }
 
 /** Title row of a panel, with an optional action on the far side. */
 export function PanelHeader({ title, hint, action }: { title: string; hint?: string; action?: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3">
+    <div className="flex items-center justify-between gap-3 px-6 pt-5 pb-3">
       <div className="min-w-0">
-        <h2 className="text-[13px] font-semibold text-ink">{title}</h2>
-        {hint && <p className="text-[11.5px] text-faint">{hint}</p>}
+        <h2 className="text-[17px] font-semibold text-ink">{title}</h2>
+        {hint && <p className="text-[12.5px] text-muted">{hint}</p>}
       </div>
       {action}
     </div>
@@ -277,7 +277,7 @@ export function Wordmark({ className }: { className?: string }) {
 /** The mark used beside the wordmark and as the app icon. */
 export function BrandMark({ className }: { className?: string }) {
   return (
-    <span className={cx('inline-flex items-center justify-center rounded-lg bg-denim text-white', className)} aria-hidden>
+    <span className={cx('inline-flex items-center justify-center rounded-lg bg-gradient-to-br from-[#5b8cff] to-denim text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.25)]', className)} aria-hidden>
       <svg viewBox="0 0 24 24" className="size-[58%]" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
         <path d="M5 6l7 13 7-13" />
       </svg>
@@ -285,10 +285,10 @@ export function BrandMark({ className }: { className?: string }) {
   );
 }
 
-/** Filter/section switch: a row of quiet pills, one selected. */
+/** Filter/section switch: pills, the selected one filled in ink with a small dot. */
 export function Tabs<T extends string>({ value, onChange, items, label }: { value: T; onChange: (value: T) => void; items: { value: T; label: string; count?: number }[]; label?: string }) {
   return (
-    <div className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-[10px] border border-line bg-subtle p-0.5" role="tablist" aria-label={label}>
+    <div className="inline-flex max-w-full gap-1 overflow-x-auto rounded-full border border-line-strong bg-surface p-1" role="tablist" aria-label={label}>
       {items.map((item) => {
         const active = item.value === value;
         return (
@@ -299,13 +299,14 @@ export function Tabs<T extends string>({ value, onChange, items, label }: { valu
             aria-selected={active}
             onClick={() => onChange(item.value)}
             className={cx(
-              'flex h-7 shrink-0 items-center gap-2 rounded-[8px] px-3 text-[12.5px] font-medium whitespace-nowrap transition-colors',
-              active ? 'bg-surface text-ink shadow-control' : 'text-faint hover:text-ink',
+              'flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors',
+              active ? 'bg-ink text-white' : 'text-body hover:bg-hover',
             )}
           >
+            {active && <span className="size-1.5 rounded-full bg-white" aria-hidden />}
             {item.label}
             {item.count !== undefined && (
-              <span className={cx('num rounded-full px-1.5 text-[11px] leading-[18px]', active ? 'bg-denim-soft text-denim-strong' : 'bg-black/[0.06] text-muted')}>{item.count}</span>
+              <span className={cx('num rounded-full px-1.5 text-[11px] leading-[18px]', active ? 'bg-white/20 text-white' : 'bg-hover text-muted')}>{item.count}</span>
             )}
           </button>
         );

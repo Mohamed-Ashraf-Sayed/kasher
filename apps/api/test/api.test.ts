@@ -198,11 +198,11 @@ describe('البيع والوردية', () => {
   });
 
   it('ضريبة القيمة المضافة بتتحسب من جوه السعر', async () => {
-    await setSetting('store', { name: 'VERO', phone: '', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '123-456-789', vatPercent: 14 });
+    await setSetting('store', { name: 'VERO', phone: '', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '123-456-789', vatPercent: 14, monthlyTarget: 100000 });
     const sale = await call(cashier, '/api/sales', { items: [{ variantId: model.M.id, quantity: 1 }], paymentMethod: 'CARD' });
     assert.equal(Number(sale.data.total), 400);
     assert.equal(Number(sale.data.vat), 49.12);
-    await setSetting('store', { name: 'VERO', phone: '', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0 });
+    await setSetting('store', { name: 'VERO', phone: '', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0, monthlyTarget: 100000 });
   });
 
   it('الاستبدال: القطعة الراجعة رصيد، والفرق بيتدفع', async () => {

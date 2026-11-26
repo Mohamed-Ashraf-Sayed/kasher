@@ -34,7 +34,7 @@ export default function ProductsPage() {
   const open = products?.find((product) => product.id === openId);
 
   return (
-    <div className="mx-auto max-w-6xl p-4 sm:p-8">
+    <div className="mx-auto max-w-6xl px-4 pb-6 pt-2 lg:px-0">
       <PageHeader
         title="الموديلات والجرد"
         description="كل موديل له كود واحد، وتحته ألوانه ومقاساته وكمية كل قطعة."
@@ -294,7 +294,7 @@ function ModelModal({ product, canEdit, onClose, onSaved }: { product: Product; 
               role="tab"
               aria-selected={tab === value}
               onClick={() => setTab(value)}
-              className={cx('rounded-tag px-3 py-1.5 text-sm font-medium', tab === value ? 'bg-surface text-ink shadow-control' : 'text-faint hover:text-ink')}
+              className={cx('rounded-tag px-3 py-1.5 text-sm font-medium', tab === value ? 'bg-ink text-white' : 'text-body hover:bg-hover')}
             >
               {label}
             </button>

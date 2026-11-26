@@ -16,7 +16,7 @@ export default function SalesPage() {
   const open = sales?.find((sale) => sale.id === openId);
 
   return (
-    <div className="mx-auto max-w-5xl p-4 sm:p-8">
+    <div className="mx-auto max-w-5xl px-4 pb-6 pt-2 lg:px-0">
       <PageHeader title="الفواتير" description="فواتير المحل. افتح أي فاتورة عشان تسجّل مرتجع أو استبدال منها." />
       <div className="relative mb-4 max-w-md">
         <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
