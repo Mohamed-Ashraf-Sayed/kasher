@@ -31,16 +31,16 @@ export default function LoginPage() {
   return (
     <div className="grid min-h-dvh lg:grid-cols-[1.1fr_1fr]">
       <div className="relative hidden overflow-hidden bg-denim-deep text-white lg:block">
-        <div className="selvedge absolute inset-y-0 end-0 w-2.5" aria-hidden />
+        <div className="selvedge thread-in absolute inset-y-0 end-0 w-2.5" aria-hidden />
         <p
           aria-hidden
-          className="absolute -bottom-10 start-8 font-display text-[19rem] leading-none font-bold tracking-tight text-white/[0.07] select-none"
+          className="absolute -bottom-[0.14em] start-6 font-display text-[min(15rem,16.5vw)] leading-none font-bold tracking-tight text-white/[0.07] select-none"
         >
           VERO
         </p>
         <div className="relative flex h-full flex-col justify-between p-14">
           <p className="font-display text-4xl font-bold tracking-[0.18em]">VERO</p>
-          <p className="max-w-[18ch] font-display text-4xl leading-snug font-medium">
+          <p className="max-w-[16ch] font-display text-4xl leading-snug font-medium text-balance">
             المحل والموقع على مخزون واحد.
           </p>
         </div>

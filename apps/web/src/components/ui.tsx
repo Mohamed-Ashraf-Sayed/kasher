@@ -28,7 +28,7 @@ export function Button({ variant = 'secondary', size = 'md', busy, className, ch
       type="button"
       disabled={disabled || busy}
       className={cx(
-        'inline-flex items-center justify-center gap-2 rounded-tag font-medium whitespace-nowrap transition-colors',
+        'inline-flex items-center justify-center gap-2 rounded-tag font-medium whitespace-nowrap transition-[color,background-color,border-color,transform] active:translate-y-px',
         'disabled:cursor-not-allowed disabled:opacity-50',
         size === 'sm' && 'h-8 px-3 text-sm',
         size === 'md' && 'h-10 px-4',
@@ -167,7 +167,7 @@ export function Modal({ title, onClose, children, footer, wide }: ModalProps) {
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-denim-deep/45 p-0 sm:items-center sm:p-6" onMouseDown={onClose}>
+    <div className="animate-fade fixed inset-0 z-40 flex items-end justify-center bg-denim-deep/45 p-0 sm:items-center sm:p-6" onMouseDown={onClose}>
       <div
         ref={panel}
         tabIndex={-1}
@@ -176,7 +176,7 @@ export function Modal({ title, onClose, children, footer, wide }: ModalProps) {
         aria-labelledby={titleId}
         onMouseDown={(event) => event.stopPropagation()}
         className={cx(
-          'flex max-h-[92dvh] w-full flex-col rounded-t-lg bg-surface shadow-lift outline-none sm:rounded-tag',
+          'animate-rise flex max-h-[92dvh] w-full flex-col rounded-t-lg bg-surface shadow-lift outline-none sm:rounded-tag',
           wide ? 'sm:max-w-4xl' : 'sm:max-w-lg',
         )}
       >
@@ -215,12 +215,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={notify}>
       {children}
-      <div className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex flex-col items-center gap-2 px-4" aria-live="polite">
+      <div className="pointer-events-none fixed inset-x-0 bottom-20 z-50 lg:bottom-5 flex flex-col items-center gap-2 px-4" aria-live="polite">
         {toasts.map((toast) => (
           <div
             key={toast.id}
             className={cx(
-              'pointer-events-auto flex items-center gap-2 rounded-tag px-4 py-2.5 text-white shadow-lift',
+              'animate-rise pointer-events-auto flex items-center gap-2 rounded-tag px-4 py-2.5 text-white shadow-lift',
               toast.kind === 'ok' ? 'bg-denim-deep' : 'bg-selvedge',
             )}
           >
@@ -254,4 +254,9 @@ export function useAction() {
     [notify],
   );
   return { busy, run };
+}
+
+/** The VERO wordmark. One place, so the brand is drawn the same everywhere. */
+export function Wordmark({ className }: { className?: string }) {
+  return <span className={cx('font-display font-bold tracking-[0.18em]', className)}>VERO</span>;
 }

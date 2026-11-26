@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
-import { Minus, Plus, Printer, ScanBarcode, Store, Trash2, Truck } from 'lucide-react';
+import { ArrowRight, Minus, Plus, Printer, ScanBarcode, Store, Trash2, Truck } from 'lucide-react';
 import { api, fetcher } from '@/lib/api';
 import { egp, num, paymentLabels, saleNumber, orderNumber, formatDateTime, sum } from '@/lib/format';
 import type { OnlineOrder, PaymentMethod, Product, Sale, Variant } from '@/lib/types';
@@ -40,6 +40,8 @@ export default function PosPage() {
   const [paid, setPaid] = useState('');
   const [customer, setCustomer] = useState({ customerName: '', phone: '', address: '', city: '', shippingFee: '' });
   const [receipt, setReceipt] = useState<Sale | null>(null);
+  // Below desktop width the invoice is a full-screen sheet opened from a bar at the bottom.
+  const [cartOpen, setCartOpen] = useState(false);
 
   const { data: products, mutate } = useSWR<Product[]>('/products', fetcher);
 
@@ -128,6 +130,7 @@ export default function PosPage() {
     setDiscount('');
     setPaid('');
     setCustomer({ customerName: '', phone: '', address: '', city: '', shippingFee: '' });
+    setCartOpen(false);
     mutate();
     scanner.current?.focus();
   }
@@ -164,7 +167,7 @@ export default function PosPage() {
       : customer.customerName.trim().length > 1 && customer.phone.trim().length >= 8 && customer.address.trim().length > 2);
 
   return (
-    <div className="flex min-h-dvh flex-col xl:h-dvh xl:flex-row">
+    <div className="flex flex-col xl:h-dvh xl:flex-row">
       <section className="flex min-w-0 flex-1 flex-col p-4 sm:p-6 xl:overflow-hidden">
         <div className="relative">
           <ScanBarcode className="pointer-events-none absolute start-4 top-1/2 size-5 -translate-y-1/2 text-muted" aria-hidden />
@@ -198,7 +201,7 @@ export default function PosPage() {
           </div>
         )}
 
-        <div className="mt-4 flex-1 xl:overflow-y-auto">
+        <div className={cx('mt-4 flex-1 xl:overflow-y-auto xl:pb-0', cart.length > 0 && 'pb-16')}>
           {!products ? (
             <Loading />
           ) : visible.length === 0 ? (
@@ -219,9 +222,9 @@ export default function PosPage() {
                       <div className="p-3">
                         <p className="num text-xs text-muted">{product.modelCode}</p>
                         <p className="mt-0.5 truncate font-medium">{product.name}</p>
-                        <div className="mt-2 flex items-baseline justify-between gap-2">
-                          <span className="num text-lg font-semibold">{egp(product.price)}</span>
-                          <span className={cx('text-sm', stock === 0 ? 'text-selvedge' : 'text-muted')}>
+                        <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2">
+                          <span className="num text-lg font-semibold whitespace-nowrap">{egp(product.price)}</span>
+                          <span className={cx('text-sm whitespace-nowrap', stock === 0 ? 'text-selvedge' : 'text-muted')}>
                             {stock === 0 ? 'خلص' : `${num(stock)} قطعة`}
                           </span>
                         </div>
@@ -235,7 +238,31 @@ export default function PosPage() {
         </div>
       </section>
 
-      <aside className="flex w-full shrink-0 flex-col border-line bg-surface xl:w-[400px] xl:border-s" aria-label="الفاتورة">
+      {cart.length > 0 && !cartOpen && (
+        <button
+          type="button"
+          onClick={() => setCartOpen(true)}
+          className="animate-rise fixed inset-x-3 bottom-[4.75rem] z-10 flex h-13 items-center justify-between rounded-tag bg-denim px-5 font-display text-lg text-white shadow-lift lg:start-[15.75rem] lg:bottom-3 xl:hidden"
+        >
+          <span>الفاتورة — {num(pieces)} قطعة</span>
+          <span className="num">{egp(total)}</span>
+        </button>
+      )}
+
+      <aside
+        className={cx(
+          'w-full shrink-0 flex-col border-line bg-surface xl:static xl:z-auto xl:flex xl:w-[400px] xl:border-s',
+          cartOpen ? 'animate-rise fixed inset-0 z-30 flex' : 'hidden',
+        )}
+        aria-label="الفاتورة"
+      >
+        <div className="flex items-center justify-between border-b border-line px-4 py-2.5 xl:hidden">
+          <h2 className="text-lg font-semibold">الفاتورة</h2>
+          <Button size="sm" onClick={() => setCartOpen(false)}>
+            <ArrowRight className="size-4" aria-hidden />
+            كمّل اختيار
+          </Button>
+        </div>
         <div className="grid grid-cols-2 gap-1 border-b border-line p-2" role="group" aria-label="نوع العملية">
           {([
             ['store', 'بيع في المحل', Store],

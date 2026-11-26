@@ -35,15 +35,15 @@ export function VariantMatrix({ colors, sizes, values, onChange, onPick, lowAt =
       <table className="w-full border-separate border-spacing-1 text-center">
         <thead>
           <tr className="text-sm text-muted">
-            <th scope="col" className="text-start font-medium">
+            <th scope="col" className="text-start font-medium whitespace-nowrap">
               اللون / المقاس
             </th>
             {sizes.map((size) => (
-              <th key={size} scope="col" className="num min-w-14 font-medium">
+              <th key={size} scope="col" className="num min-w-11 sm:min-w-14 font-medium">
                 {size}
               </th>
             ))}
-            <th scope="col" className="min-w-14 font-medium">
+            <th scope="col" className="min-w-11 sm:min-w-14 font-medium">
               الإجمالي
             </th>
           </tr>
@@ -72,7 +72,7 @@ export function VariantMatrix({ colors, sizes, values, onChange, onPick, lowAt =
                         placeholder="–"
                         onFocus={(event) => event.target.select()}
                         onChange={(event) => onChange(key, Math.max(0, Math.floor(Number(event.target.value) || 0)))}
-                        className="num h-11 w-full min-w-14 rounded-tag border border-line bg-surface text-center text-lg focus:border-denim focus:outline-none focus:ring-2 focus:ring-denim/20"
+                        className="num h-11 w-full min-w-11 sm:min-w-14 rounded-tag border border-line bg-surface text-center text-lg focus:border-denim focus:outline-none focus:ring-2 focus:ring-denim/20"
                       />
                     </td>
                   );
@@ -80,7 +80,7 @@ export function VariantMatrix({ colors, sizes, values, onChange, onPick, lowAt =
                 const empty = value === undefined;
                 const out = value === 0;
                 const cell = cx(
-                  'num flex h-11 w-full min-w-14 items-center justify-center rounded-tag text-lg',
+                  'num flex h-11 w-full min-w-11 sm:min-w-14 items-center justify-center rounded-tag text-lg',
                   empty && 'text-line',
                   out && 'bg-canvas text-muted line-through decoration-selvedge/60',
                   !empty && !out && value <= lowAt && 'bg-warn-soft text-warn',

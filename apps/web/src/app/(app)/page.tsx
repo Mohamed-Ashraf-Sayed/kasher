@@ -22,6 +22,7 @@ export default function DashboardPage() {
   const { data } = useSWR<Dashboard>('/dashboard', fetcher, { refreshInterval: 60_000 });
   if (!data) return <Loading />;
 
+  const today = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
   const peak = Math.max(...data.week.map((day) => day.total), 1);
   const pipeline = [
     { label: 'مستنية تتجهّز', value: data.orders.new, href: '/orders?tab=new' },
@@ -31,7 +32,7 @@ export default function DashboardPage() {
 
   return (
     <div className="mx-auto max-w-6xl p-4 sm:p-8">
-      <PageHeader title={`أهلاً ${user.name}`} description="مبيعات المحل النهارده، وطلبات الموقع اللي مستنية منك حاجة." />
+      <PageHeader title={`أهلاً ${user.name}`} description={today} />
 
       <div className="grid gap-4 lg:grid-cols-[1.25fr_1fr]">
         <Panel className="p-6">
