@@ -9,6 +9,7 @@ import { carriersRouter } from './routes/carriers.js';
 import { settingsRouter } from './routes/settings.js';
 import { dashboardRouter } from './routes/dashboard.js';
 import { publicRouter } from './routes/public.js';
+import { shiftsRouter } from './routes/shifts.js';
 import { startBackgroundJobs } from './services/sync.js';
 
 const app = express();
@@ -22,7 +23,7 @@ app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '30d', immutable: true
 app.use('/api/public', publicRouter);
 
 app.use('/api', cors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:3000' }));
-app.use('/api', authRouter, productsRouter, salesRouter, ordersRouter, carriersRouter, dashboardRouter, settingsRouter);
+app.use('/api', authRouter, productsRouter, salesRouter, ordersRouter, carriersRouter, dashboardRouter, shiftsRouter, settingsRouter);
 
 app.use(errorHandler);
 

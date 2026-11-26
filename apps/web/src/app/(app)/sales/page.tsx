@@ -57,7 +57,10 @@ function SaleModal({ sale, onClose, onChanged }: { sale: Sale; onClose: () => vo
   const { busy, run } = useAction();
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const items = Object.entries(quantities).filter(([, quantity]) => quantity > 0).map(([itemId, quantity]) => ({ itemId, quantity }));
-  const refund = sum(items, (entry) => entry.quantity * Number(sale.items.find((item) => item.id === entry.itemId)?.unitPrice ?? 0));
+  // A discounted invoice refunds what was actually paid for each piece.
+  const paidRatio = Number(sale.subtotal) > 0 ? Number(sale.total) / Number(sale.subtotal) : 1;
+  const refund =
+    Math.round(sum(items, (entry) => entry.quantity * Number(sale.items.find((item) => item.id === entry.itemId)?.unitPrice ?? 0)) * paidRatio * 100) / 100;
 
   async function returnItems() {
     if (await run(() => api(`/sales/${sale.id}/return`, { body: { items } }), 'رجعت القطع للمخزون')) {

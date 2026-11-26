@@ -51,19 +51,17 @@ async function main() {
     prisma.shipment.deleteMany(),
     prisma.onlineOrder.deleteMany(),
     prisma.sale.deleteMany(),
+    prisma.shift.deleteMany(),
     prisma.product.deleteMany(),
     prisma.category.deleteMany(),
     prisma.carrier.deleteMany(),
-    prisma.user.deleteMany(),
   ]);
 
   const users = [];
   for (const user of DEMO_USERS) {
-    users.push(
-      await prisma.user.create({
-        data: { name: user.name, email: user.email, role: user.role, passwordHash: await bcrypt.hash(user.password, 10) },
-      }),
-    );
+    // Upsert, so reseeding does not sign out whoever is using the demo.
+    const data = { name: user.name, role: user.role, active: true, passwordHash: await bcrypt.hash(user.password, 10) };
+    users.push(await prisma.user.upsert({ where: { email: user.email }, create: { ...data, email: user.email }, update: data }));
   }
   const [admin, cashier] = users;
 

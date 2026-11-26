@@ -9,6 +9,7 @@ import type { OnlineOrder, PaymentMethod, Product, Sale, Variant } from '@/lib/t
 import { Button, Empty, Field, Input, Loading, Modal, Swatch, cx, useAction, useToast } from '@/components/ui';
 import { VariantMatrix, matrixFromVariants } from '@/components/matrix';
 import { ProductVisual } from '@/components/product-tile';
+import { OpenShiftForm, type ShiftSummary } from '@/components/shift';
 
 interface CartLine {
   variantId: string;
@@ -44,6 +45,9 @@ export default function PosPage() {
   const [cartOpen, setCartOpen] = useState(false);
 
   const { data: products, mutate } = useSWR<Product[]>('/products', fetcher);
+  // Selling needs an open shift so the cash lands in a till count.
+  const { data: shift, mutate: reloadShift } = useSWR<ShiftSummary | null>('/shifts/current', fetcher);
+  const needsShift = mode === 'store' && shift === null;
 
   useEffect(() => scanner.current?.focus(), []);
 
@@ -339,6 +343,11 @@ export default function PosPage() {
           )}
         </div>
 
+        {needsShift ? (
+          <div className="border-t border-line bg-canvas/50 p-4">
+            <OpenShiftForm compact onOpened={() => reloadShift()} />
+          </div>
+        ) : (
         <div className="border-t border-line bg-canvas/50 p-4">
           {mode === 'store' && (
             <>
@@ -407,6 +416,7 @@ export default function PosPage() {
             <span className="num">{egp(total)}</span>
           </Button>
         </div>
+        )}
       </aside>
 
       {picking && (

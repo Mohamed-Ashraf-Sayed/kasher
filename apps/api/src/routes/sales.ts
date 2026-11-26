@@ -4,6 +4,7 @@ import { prisma } from '../db.js';
 import { HttpError, money, notFound } from '../lib/http.js';
 import { requireAuth } from '../lib/auth.js';
 import { moveStock } from '../lib/stock.js';
+import { requireShift } from '../services/shifts.js';
 
 export const salesRouter = Router();
 salesRouter.use(requireAuth);
@@ -23,6 +24,7 @@ salesRouter.post('/sales', async (req, res) => {
     .parse(req.body);
 
   const sale = await prisma.$transaction(async (tx) => {
+    const shift = await requireShift(tx, req.user!.id);
     const variants = await tx.variant.findMany({
       where: { id: { in: body.items.map((item) => item.variantId) } },
       include: { product: true },
@@ -49,6 +51,7 @@ salesRouter.post('/sales', async (req, res) => {
     const created = await tx.sale.create({
       data: {
         cashierId: req.user!.id,
+        shiftId: shift.id,
         subtotal,
         discount: body.discount,
         total,
@@ -97,12 +100,17 @@ salesRouter.post('/sales/:id/return', async (req, res) => {
   const sale = await prisma.$transaction(async (tx) => {
     const existing = await tx.sale.findUnique({ where: { id: String(req.params.id) }, include: { items: true } });
     if (!existing) throw notFound('الفاتورة');
+    const shift = await requireShift(tx, req.user!.id);
+    // A discounted invoice refunds what was actually paid for each piece.
+    const paidRatio = Number(existing.subtotal) > 0 ? Number(existing.total) / Number(existing.subtotal) : 1;
+    let refund = 0;
     for (const entry of items) {
       const item = existing.items.find((line) => line.id === entry.itemId);
       if (!item) throw notFound('الصنف');
       if (entry.quantity > item.quantity - item.returnedQty) {
         throw new HttpError(400, `الكمية المرتجعة أكبر من المباع: ${item.name}`);
       }
+      refund += Number(item.unitPrice) * entry.quantity * paidRatio;
       await tx.saleItem.update({ where: { id: item.id }, data: { returnedQty: { increment: entry.quantity } } });
       await moveStock(tx, {
         variantId: item.variantId,
@@ -112,6 +120,9 @@ salesRouter.post('/sales/:id/return', async (req, res) => {
         userId: req.user!.id,
       });
     }
+    await tx.saleReturn.create({
+      data: { saleId: existing.id, shiftId: shift.id, userId: req.user!.id, amount: money(refund), method: existing.paymentMethod },
+    });
     return tx.sale.findUnique({ where: { id: existing.id }, include: saleInclude });
   });
   res.json(sale);

@@ -70,6 +70,7 @@ model User {
   active       Boolean  @default(true)
   createdAt    DateTime @default(now())
   sales        Sale[]
+  shifts       Shift[]
 }
 
 model Category {
@@ -148,9 +149,57 @@ model Sale {
   customerName  String?
   customerPhone String?
   createdAt     DateTime      @default(now())
+  shiftId       String?
+  shift         Shift?        @relation(fields: [shiftId], references: [id])
   items         SaleItem[]
+  returns       SaleReturn[]
 
   @@index([createdAt])
+  @@index([shiftId])
+}
+
+// A cashier's till session: opened with a float, closed with a count.
+model Shift {
+  id            String         @id @default(cuid())
+  seq           Int            @unique @default(autoincrement())
+  userId        String
+  user          User           @relation(fields: [userId], references: [id])
+  openedAt      DateTime       @default(now())
+  openingCash   Decimal        @db.Decimal(10, 2)
+  closedAt      DateTime?
+  expectedCash  Decimal?       @db.Decimal(10, 2)
+  countedCash   Decimal?       @db.Decimal(10, 2)
+  note          String?
+  sales         Sale[]
+  returns       SaleReturn[]
+  cashMovements CashMovement[]
+
+  @@index([userId, closedAt])
+}
+
+// Money handed back for returned pieces.
+model SaleReturn {
+  id        String        @id @default(cuid())
+  saleId    String
+  sale      Sale          @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  shiftId   String?
+  shift     Shift?        @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  userId    String
+  amount    Decimal       @db.Decimal(10, 2)
+  method    PaymentMethod
+  createdAt DateTime      @default(now())
+
+  @@index([createdAt])
+}
+
+// Cash put into or taken out of the till that is not a sale (expenses, bank drop, extra change).
+model CashMovement {
+  id        String   @id @default(cuid())
+  shiftId   String
+  shift     Shift    @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  amount    Decimal  @db.Decimal(10, 2)
+  reason    String
+  createdAt DateTime @default(now())
 }
 
 model SaleItem {

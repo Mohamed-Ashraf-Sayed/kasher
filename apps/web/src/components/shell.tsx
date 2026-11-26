@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import useSWR from 'swr';
-import { Boxes, LayoutDashboard, LogOut, PackageCheck, Receipt, ScanBarcode, Settings, Truck } from 'lucide-react';
+import { Boxes, LayoutDashboard, LogOut, PackageCheck, Receipt, ScanBarcode, Settings, Truck, Wallet } from 'lucide-react';
 import { fetcher, session } from '@/lib/api';
 import type { User } from '@/lib/types';
 import { ToastProvider, Wordmark, cx } from './ui';
@@ -21,6 +21,7 @@ const nav = [
   { href: '/products', label: 'الموديلات والجرد', short: 'الموديلات', icon: Boxes },
   { href: '/orders', label: 'طلبات الأونلاين', short: 'الطلبات', icon: PackageCheck, badge: true },
   { href: '/sales', label: 'الفواتير', short: 'الفواتير', icon: Receipt },
+  { href: '/shift', label: 'الوردية والتقارير', short: 'الوردية', icon: Wallet },
   { href: '/shipping', label: 'شركات الشحن', short: 'الشحن', icon: Truck },
   { href: '/settings', label: 'الإعدادات والربط', short: 'الإعدادات', icon: Settings, adminOnly: true },
 ];
@@ -105,7 +106,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
           <main className="min-w-0 flex-1 pb-16 lg:pb-0">{children}</main>
 
-          <nav className="fixed inset-x-0 bottom-0 z-20 flex h-16 border-t border-line bg-surface lg:hidden print:hidden" aria-label="الأقسام">
+          <nav className="fixed inset-x-0 bottom-0 z-20 flex h-16 overflow-x-auto border-t border-line bg-surface lg:hidden print:hidden" aria-label="الأقسام">
             {items.map((item) => {
               const active = isActive(item.href);
               const pending = pendingFor(item);
@@ -115,7 +116,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   href={item.href}
                   aria-current={active ? 'page' : undefined}
                   className={cx(
-                    'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[11px]',
+                    'relative flex min-w-[3.25rem] flex-1 flex-col items-center justify-center gap-1 text-[11px]',
                     active ? 'font-semibold text-denim' : 'text-muted',
                   )}
                 >
