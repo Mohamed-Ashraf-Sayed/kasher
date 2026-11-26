@@ -30,6 +30,7 @@ import { roleLabels, type Capability, type User } from '@/lib/types';
 import { BrandMark, ToastProvider, Wordmark, cx } from './ui';
 import { OfflineSupport } from './offline';
 import { CommandPalette } from './command-palette';
+import { Avatar } from './avatar';
 
 // Before the saved session is read (first paint) everyone is a signed-out cashier; requests then send them to /login.
 const guest: User = { id: '', name: '', role: 'CASHIER', capabilities: [] };
@@ -84,7 +85,6 @@ export const navGroups: { title: string | null; items: NavItem[] }[] = [
   },
 ];
 
-const initials = (name: string) => name.trim().slice(0, 1) || '·';
 
 export function Shell({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -255,9 +255,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   </Link>
                 )}
                 <div className="flex items-center gap-2.5">
-                  <span className="flex size-10 items-center justify-center rounded-full bg-gradient-to-br from-[#5b8cff] to-denim text-[15px] font-semibold text-white" aria-hidden>
-                    {initials(user.name)}
-                  </span>
+                  <Avatar name={user.name} className="size-10 shadow-xs" />
                   <div className="hidden leading-tight xl:block">
                     <p className="text-[13px] font-semibold text-ink">{user.name || '\u00a0'}</p>
                     <p className="text-[11.5px] text-muted">{user.id ? roleLabels[user.role] : '\u00a0'}</p>
