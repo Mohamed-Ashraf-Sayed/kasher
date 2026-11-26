@@ -224,3 +224,25 @@ test.describe('الطباعة المباشرة', () => {
     expect(bytes.slice(15, -7).some((value) => value !== 0)).toBe(true);
   });
 });
+
+test.describe('البيانات المحفوظة على الجهاز', () => {
+  test('فتح الصفحة تاني ببيانات محفوظة مبيعملش تعارض بين السيرفر والمتصفح', async ({ page, request }) => {
+    await signIn(page, request);
+    const problems: string[] = [];
+    page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
+    page.on('pageerror', (error) => problems.push(error.message));
+
+    for (const path of ['/orders', '/', '/products']) {
+      await page.goto(path);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      // Save what was loaded, then open the same screen again with that copy on the device.
+      await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      expect(await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('vero.cache') ?? '{}')).length)).toBeGreaterThan(0);
+      await page.reload();
+      await page.waitForLoadState('networkidle');
+    }
+    // React reports a mismatch as "Hydration failed" in development and as error #418/#423/#425 in a build.
+    expect(problems.filter((text) => /hydrat|#41[89]|#42[35]/i.test(text))).toEqual([]);
+  });
+});
