@@ -3,6 +3,7 @@ import { prisma, type Tx } from '../db.js';
 import { HttpError, money, notFound } from '../lib/http.js';
 import { moveStock } from '../lib/stock.js';
 import { getSetting } from '../lib/settings.js';
+import { priceOf, upsertCustomer } from '../lib/pricing.js';
 
 export const orderInclude = {
   items: true,
@@ -41,13 +42,15 @@ export async function createOnlineOrder(tx: Tx, input: NewOrderInput) {
       sku: variant?.sku ?? item.sku ?? '-',
       color: variant?.color ?? '-',
       size: variant?.size ?? '-',
-      unitPrice: item.unitPrice ?? Number(variant?.price ?? variant?.product.price ?? 0),
+      unitPrice: item.unitPrice ?? (variant ? priceOf(variant) : 0),
       quantity: item.quantity,
     });
   }
   const subtotal = money(lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0));
+  const customer = await upsertCustomer(tx, input.customerName, input.phone);
   const order = await tx.onlineOrder.create({
     data: {
+      customerId: customer?.id,
       source: input.source,
       externalId: input.externalId,
       externalNumber: input.externalNumber,

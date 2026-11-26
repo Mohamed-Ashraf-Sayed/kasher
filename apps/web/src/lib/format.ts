@@ -47,4 +47,14 @@ export function daysText(days: number) {
   return `${days} يوم`;
 }
 
+/** What a model sells for right now: its promo price when one is set. */
+export const priceNow = (product: { price: string; salePrice: string | null }) => Number(product.salePrice ?? product.price);
+
+/** wa.me wants the number in international form without the plus sign. */
+export const whatsappLink = (phone: string, text: string) =>
+  `https://wa.me/${phone.replace(/\D/g, '').replace(/^0(?=1)/, '20')}?text=${encodeURIComponent(text)}`;
+
+export const todayIso = () => new Date().toLocaleDateString('en-CA');
+export const daysAgoIso = (days: number) => new Date(Date.now() - days * 86_400_000).toLocaleDateString('en-CA');
+
 export const sum = <T,>(items: T[], pick: (item: T) => number) => items.reduce((total, item) => total + pick(item), 0);

@@ -7,6 +7,12 @@ import { prisma, Prisma } from '../db.js';
 import { HttpError, notFound } from '../lib/http.js';
 import { requireAdmin, requireAuth } from '../lib/auth.js';
 import { createVariant, enqueueSync, moveStock } from '../lib/stock.js';
+import { audit } from '../lib/audit.js';
+import type { AuthUser } from '../lib/auth.js';
+
+/** Cost prices are the owner's business: cashiers never receive them. */
+const forRole = <T extends { costPrice: unknown }>(product: T, user: AuthUser) =>
+  user.role === 'ADMIN' ? product : { ...product, costPrice: null };
 
 export const productsRouter = Router();
 productsRouter.use(requireAuth);
@@ -23,6 +29,7 @@ const productFields = {
   description: z.string().trim().nullish(),
   category: z.string().trim().nullish(),
   price: z.number().positive(),
+  salePrice: z.number().positive().nullish(),
   costPrice: z.number().min(0).nullish(),
   images: z.array(z.string().url()).max(12).optional(),
 };
@@ -93,7 +100,7 @@ productsRouter.get('/products', async (req, res) => {
     orderBy: { updatedAt: 'desc' },
     take: 120,
   });
-  res.json(products);
+  res.json(products.map((product) => forRole(product, req.user!)));
 });
 
 /** Barcode scan: exact match on barcode or SKU. */
@@ -114,7 +121,7 @@ productsRouter.get('/products/:id', async (req, res) => {
     include: { category: true, variants: { orderBy: variantOrder } },
   });
   if (!product) throw notFound('الموديل');
-  res.json(product);
+  res.json(forRole(product, req.user!));
 });
 
 productsRouter.get('/products/:id/movements', async (req, res) => {
@@ -147,6 +154,7 @@ productsRouter.post('/products', requireAdmin, async (req, res) => {
         description: body.description || null,
         categoryId: await categoryId(tx, body.category),
         price: body.price,
+        salePrice: body.salePrice ?? null,
         costPrice: body.costPrice ?? null,
         images: body.images ?? [],
       },
@@ -173,6 +181,7 @@ productsRouter.patch('/products/:id', requireAdmin, async (req, res) => {
         name: body.name,
         description: body.description,
         price: body.price,
+        salePrice: body.salePrice,
         costPrice: body.costPrice,
         images: body.images,
         active: body.active,
@@ -180,6 +189,9 @@ productsRouter.patch('/products/:id', requireAdmin, async (req, res) => {
       },
     });
     await enqueueSync(tx, 'PUSH_PRODUCT', updated.id);
+    const was = Number(before.salePrice ?? before.price);
+    const now = Number(updated.salePrice ?? updated.price);
+    if (was !== now) await audit(tx, req.user, 'product.price', `سعر ${updated.name} (${updated.modelCode}) اتغيّر من ${was} إلى ${now} ج.م`);
     const imagesChanged = body.images && JSON.stringify(body.images) !== JSON.stringify(before.images);
     if (imagesChanged) await enqueueSync(tx, 'PUSH_IMAGES', updated.id);
     return updated;
@@ -205,6 +217,7 @@ productsRouter.put('/products/:id/matrix', requireAdmin, async (req, res) => {
 
     const colors = [...new Set(product.variants.map((variant) => variant.color))];
     let structureChanged = false;
+    let adjusted = 0;
 
     for (const cell of cells) {
       const existing = product.variants.find((v) => v.color === cell.color && v.size === cell.size);
@@ -216,6 +229,7 @@ productsRouter.put('/products/:id/matrix', requireAdmin, async (req, res) => {
           note,
           userId: req.user!.id,
         });
+        if (cell.quantity !== existing.quantity) adjusted++;
         continue;
       }
       if (!colors.includes(cell.color)) colors.push(cell.color);
@@ -225,6 +239,7 @@ productsRouter.put('/products/:id/matrix', requireAdmin, async (req, res) => {
       structureChanged = true;
     }
     if (structureChanged) await enqueueSync(tx, 'PUSH_PRODUCT', product.id);
+    if (adjusted > 0) await audit(tx, req.user, 'stock.adjust', `جرد ${product.name} (${product.modelCode}): ${adjusted} خانة اتعدّلت`);
   });
 
   const product = await prisma.product.findUnique({

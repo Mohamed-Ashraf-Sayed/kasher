@@ -17,6 +17,8 @@ interface MatrixProps {
   onChange?: (key: string, quantity: number) => void;
   /** Pick mode (POS): cells are buttons. */
   onPick?: (color: string, size: string) => void;
+  /** In edit mode, combinations that do not exist and cannot be typed into. */
+  disabledKeys?: Set<string>;
   lowAt?: number;
 }
 
@@ -24,7 +26,7 @@ interface MatrixProps {
  * The colour × size grid of one model — the way a shop actually counts a rack.
  * Read-only, editable (stock count) or pickable (cashier), depending on the handlers given.
  */
-export function VariantMatrix({ colors, sizes, values, onChange, onPick, lowAt = 2 }: MatrixProps) {
+export function VariantMatrix({ colors, sizes, values, onChange, onPick, disabledKeys, lowAt = 2 }: MatrixProps) {
   const quantity = (color: string, size: string) => values[cellKey(color, size)];
   const rowTotal = (color: string) => sizes.reduce((total, size) => total + (quantity(color, size) ?? 0), 0);
   const columnTotal = (size: string) => colors.reduce((total, color) => total + (quantity(color.name, size) ?? 0), 0);
@@ -60,6 +62,13 @@ export function VariantMatrix({ colors, sizes, values, onChange, onPick, lowAt =
               {sizes.map((size) => {
                 const value = quantity(color.name, size);
                 const key = cellKey(color.name, size);
+                if (onChange && disabledKeys?.has(key)) {
+                  return (
+                    <td key={size} className="text-line">
+                      ·
+                    </td>
+                  );
+                }
                 if (onChange) {
                   return (
                     <td key={size}>

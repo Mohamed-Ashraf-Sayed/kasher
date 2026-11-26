@@ -19,6 +19,7 @@ export default function ShippingPage() {
   const isAdmin = useUser().role === 'ADMIN';
   const { data: carriers, mutate } = useSWR<Carrier[]>('/carriers', fetcher);
   const [editing, setEditing] = useState<Carrier | 'new' | null>(null);
+  const [settling, setSettling] = useState<Carrier | null>(null);
 
   return (
     <div className="mx-auto max-w-5xl p-4 sm:p-8">
@@ -63,8 +64,24 @@ export default function ShippingPage() {
                   </>
                 )}
               </dl>
+              {carrier.due.count > 0 && (
+                <div className="mt-4 rounded-tag bg-warn-soft px-3 py-2.5 text-sm">
+                  <p className="text-warn">
+                    محصّل عند الشركة من <span className="num">{num(carrier.due.count)}</span> شحنة
+                  </p>
+                  <p className="num mt-0.5 text-xl font-semibold text-ink">{egp(carrier.due.collected)}</p>
+                  <p className="text-muted">
+                    بعد خصم شحنها (<span className="num">{egp(carrier.due.fees)}</span>): <span className="num font-medium text-ink">{egp(carrier.due.collected - carrier.due.fees)}</span>
+                  </p>
+                </div>
+              )}
               {isAdmin && (
-                <div className="mt-4 border-t border-line pt-3">
+                <div className="mt-4 flex gap-1 border-t border-line pt-3">
+                  {carrier.due.count > 0 && (
+                    <Button size="sm" variant="primary" onClick={() => setSettling(carrier)}>
+                      سجّل توريد
+                    </Button>
+                  )}
                   <Button size="sm" variant="quiet" onClick={() => setEditing(carrier)}>
                     تعديل البيانات
                   </Button>
@@ -74,6 +91,7 @@ export default function ShippingPage() {
           ))}
         </ul>
       )}
+      {settling && <SettleModal carrier={settling} onClose={() => setSettling(null)} onDone={() => (setSettling(null), mutate())} />}
       {editing && (
         <CarrierModal
           carrier={editing === 'new' ? null : editing}
@@ -183,6 +201,90 @@ function CarrierModal({ carrier, onClose, onSaved }: { carrier: Carrier | null; 
           مفعّلة — تظهر وقت تسليم الطلبات
         </label>
       </div>
+    </Modal>
+  );
+}
+
+interface Unsettled {
+  id: string;
+  trackingNumber: string | null;
+  codAmount: string;
+  fee: string;
+  order: { seq: number; customerName: string };
+}
+
+/** The carrier handed over cash: tick the shipments it covers and record what was received. */
+function SettleModal({ carrier, onClose, onDone }: { carrier: Carrier; onClose: () => void; onDone: () => void }) {
+  const { busy, run } = useAction();
+  const { data: shipments } = useSWR<Unsettled[]>(`/carriers/${carrier.id}/unsettled`, fetcher);
+  const [skipped, setSkipped] = useState<Set<string>>(new Set());
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+
+  const chosen = (shipments ?? []).filter((shipment) => !skipped.has(shipment.id));
+  const expected = chosen.reduce((total, shipment) => total + Number(shipment.codAmount) - Number(shipment.fee), 0);
+  const received = amount === '' ? expected : Number(amount);
+
+  async function settle() {
+    const done = await run(
+      () => api(`/carriers/${carrier.id}/settle`, { body: { shipmentIds: chosen.map((shipment) => shipment.id), amount: received, note: note || undefined } }),
+      'اتسجّل التوريد',
+    );
+    if (done) onDone();
+  }
+
+  return (
+    <Modal
+      title={`توريد من ${carrier.name}`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>إلغاء</Button>
+          <Button variant="primary" busy={busy} disabled={chosen.length === 0} onClick={settle}>
+            سجّل توريد {egp(received)}
+          </Button>
+        </>
+      }
+    >
+      {!shipments ? (
+        <Loading />
+      ) : (
+        <>
+          <p className="mb-2 text-muted">علّم على الشحنات اللي الشركة ورّدت فلوسها.</p>
+          <ul className="divide-y divide-line">
+            {shipments.map((shipment) => (
+              <li key={shipment.id}>
+                <label className="flex cursor-pointer items-center gap-3 py-2.5">
+                  <input
+                    type="checkbox"
+                    className="size-5 accent-denim"
+                    checked={!skipped.has(shipment.id)}
+                    onChange={(event) => {
+                      const next = new Set(skipped);
+                      if (event.target.checked) next.delete(shipment.id);
+                      else next.add(shipment.id);
+                      setSkipped(next);
+                    }}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">{shipment.order.customerName}</span>
+                    <span dir="ltr" className="num block text-end text-sm text-muted">{shipment.trackingNumber ?? `W-${String(shipment.order.seq).padStart(5, '0')}`}</span>
+                  </span>
+                  <span className="num font-semibold">{egp(shipment.codAmount)}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-4 space-y-3 border-t border-line pt-4">
+            <Field label="المبلغ اللي استلمته" hint={`المتوقع بعد خصم شحن الشركة: ${egp(expected)}`}>
+              <Input type="number" min={0} dir="ltr" placeholder={String(expected)} value={amount} onChange={(event) => setAmount(event.target.value)} />
+            </Field>
+            <Field label="ملاحظة (اختياري)">
+              <Input value={note} onChange={(event) => setNote(event.target.value)} />
+            </Field>
+          </div>
+        </>
+      )}
     </Modal>
   );
 }

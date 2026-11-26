@@ -3,9 +3,9 @@
 import { Suspense, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import useSWR, { useSWRConfig } from 'swr';
-import { ExternalLink, MapPin, Phone, Search } from 'lucide-react';
+import { ExternalLink, MapPin, MessageCircle, Phone, Search } from 'lucide-react';
 import { api, fetcher } from '@/lib/api';
-import { daysLeft, daysText, egp, formatDate, orderNumber, statusLabels } from '@/lib/format';
+import { daysLeft, daysText, egp, formatDate, num, orderNumber, statusLabels, whatsappLink } from '@/lib/format';
 import type { Carrier, OnlineOrder } from '@/lib/types';
 import { Badge, Button, Empty, Field, Input, Loading, Modal, PageHeader, Select, cx, useAction } from '@/components/ui';
 
@@ -132,6 +132,15 @@ function OrderCard({ order, onShip, onReturn, onChanged }: { order: OnlineOrder;
   const tracking = order.shipment?.trackingNumber;
   const trackingUrl = tracking && order.shipment?.carrier.trackingUrlTemplate?.replace('{tracking}', encodeURIComponent(tracking));
   const inWindow = order.status === 'DELIVERED' || order.status === 'PARTIALLY_RETURNED';
+  // A ready-written WhatsApp message for the stage the order is in. It opens in WhatsApp; staff press send.
+  const { data: messages } = useSWR<{ shipped: string; delivered: string }>('/settings/messages', fetcher);
+  const template = order.status === 'SHIPPED' ? messages?.shipped : inWindow ? messages?.delivered : undefined;
+  const message = template
+    ?.replaceAll('{name}', order.customerName)
+    .replaceAll('{number}', order.externalNumber ?? orderNumber(order.seq))
+    .replaceAll('{total}', num(order.total))
+    .replaceAll('{tracking}', tracking ?? '-')
+    .replaceAll('{carrier}', order.shipment?.carrier.name ?? '');
 
   return (
     <li className="rounded-tag border border-line bg-surface">
@@ -150,6 +159,12 @@ function OrderCard({ order, onShip, onReturn, onChanged }: { order: OnlineOrder;
               <Phone className="size-3.5" aria-hidden />
               {order.phone}
             </a>
+            {message && (
+              <a href={whatsappLink(order.phone, message)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-ok hover:underline">
+                <MessageCircle className="size-3.5" aria-hidden />
+                {order.status === 'SHIPPED' ? 'ابعتله رقم التتبع' : 'راسله واتساب'}
+              </a>
+            )}
             <span className="inline-flex items-center gap-1">
               <MapPin className="size-3.5" aria-hidden />
               {[order.city, order.address].filter(Boolean).join('، ')}

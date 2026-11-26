@@ -1,0 +1,178 @@
+'use client';
+
+import { useState } from 'react';
+import { Minus, Plus, Trash2 } from 'lucide-react';
+import { api } from '@/lib/api';
+import { egp, num, paymentLabels, priceNow, sum } from '@/lib/format';
+import type { PaymentMethod, Product, Sale, Variant } from '@/lib/types';
+import { Button, Modal, Swatch, cx, useAction, useToast } from './ui';
+import { VariantMatrix, matrixFromVariants } from './matrix';
+import { ProductPicker } from './product-picker';
+
+interface NewLine {
+  variant: Variant;
+  product: Product;
+  quantity: number;
+}
+
+interface Props {
+  sale: Sale;
+  /** Pieces coming back, already chosen on the invoice. */
+  returns: { itemId: string; quantity: number }[];
+  credit: number;
+  onClose: () => void;
+  onDone: () => void;
+}
+
+const methods: PaymentMethod[] = ['CASH', 'CARD', 'INSTAPAY', 'WALLET'];
+
+/** Swap returned pieces for other pieces. The returned value is credit on the new invoice. */
+export function ExchangeModal({ sale, returns, credit, onClose, onDone }: Props) {
+  const notify = useToast();
+  const { busy, run } = useAction();
+  const [lines, setLines] = useState<NewLine[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [choosing, setChoosing] = useState<Product | null>(null);
+  const [method, setMethod] = useState<PaymentMethod>(sale.paymentMethod);
+
+  const priceOf = (line: NewLine) => Number(line.variant.price ?? priceNow(line.product));
+  const subtotal = sum(lines, (line) => priceOf(line) * line.quantity);
+  const toPay = Math.max(0, Math.round((subtotal - credit) * 100) / 100);
+  const toRefund = Math.max(0, Math.round((credit - subtotal) * 100) / 100);
+
+  function add(product: Product, variant: Variant) {
+    setLines((current) => {
+      const existing = current.find((line) => line.variant.id === variant.id);
+      if ((existing?.quantity ?? 0) + 1 > variant.quantity) {
+        notify(`المتاح ${variant.quantity} بس`, 'error');
+        return current;
+      }
+      return existing
+        ? current.map((line) => (line === existing ? { ...line, quantity: line.quantity + 1 } : line))
+        : [...current, { variant, product, quantity: 1 }];
+    });
+    setChoosing(null);
+  }
+
+  const change = (variantId: string, delta: number) =>
+    setLines((current) =>
+      current.flatMap((line) => {
+        if (line.variant.id !== variantId) return [line];
+        const quantity = line.quantity + delta;
+        return quantity <= 0 || quantity > line.variant.quantity ? (quantity <= 0 ? [] : [line]) : [{ ...line, quantity }];
+      }),
+    );
+
+  async function confirm() {
+    const done = await run(
+      () =>
+        api(`/sales/${sale.id}/exchange`, {
+          body: { returns, items: lines.map((line) => ({ variantId: line.variant.id, quantity: line.quantity })), paymentMethod: method },
+        }),
+      'اتسجّل الاستبدال',
+    );
+    if (done) onDone();
+  }
+
+  if (searching) return <ProductPicker title="القطعة البديلة" onClose={() => setSearching(false)} onPick={(product) => (setSearching(false), setChoosing(product))} />;
+
+  if (choosing) {
+    return (
+      <Modal title={choosing.name} onClose={() => setChoosing(null)} wide>
+        <p className="mb-4 text-muted">دوس على المقاس اللي العميل هياخده.</p>
+        <VariantMatrix
+          {...matrixFromVariants(choosing.variants)}
+          onPick={(color, size) => {
+            const variant = choosing.variants.find((v) => v.color === color && v.size === size);
+            if (variant) add(choosing, variant);
+          }}
+        />
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal
+      title="استبدال"
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>إلغاء</Button>
+          <Button variant="primary" busy={busy} disabled={lines.length === 0} onClick={confirm}>
+            {toPay > 0 ? `استبدل — العميل يدفع ${egp(toPay)}` : toRefund > 0 ? `استبدل — ردّ ${egp(toRefund)}` : 'استبدل'}
+          </Button>
+        </>
+      }
+    >
+      <p className="rounded-tag bg-canvas px-3 py-2">
+        رصيد القطع المرتجعة: <span className="num font-semibold">{egp(credit)}</span>
+      </p>
+
+      <ul className="mt-3 divide-y divide-line">
+        {lines.map((line) => (
+          <li key={line.variant.id} className="flex items-center gap-3 py-3">
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-medium">{line.product.name}</p>
+              <p className="flex items-center gap-1.5 text-sm text-muted">
+                <Swatch hex={line.variant.colorHex} size={11} />
+                {line.variant.color}
+                <span className="num rounded-tag bg-canvas px-1.5 text-xs text-ink">{line.variant.size}</span>
+              </p>
+            </div>
+            <div className="flex items-center rounded-tag border border-line">
+              <button type="button" onClick={() => change(line.variant.id, -1)} aria-label={line.quantity === 1 ? 'شيل' : 'قلّل الكمية'} className="flex size-8 items-center justify-center text-muted hover:text-selvedge">
+                {line.quantity === 1 ? <Trash2 className="size-4" /> : <Minus className="size-4" />}
+              </button>
+              <span className="num w-7 text-center font-semibold">{line.quantity}</span>
+              <button type="button" onClick={() => change(line.variant.id, 1)} aria-label="زوّد الكمية" className="flex size-8 items-center justify-center text-muted hover:text-denim">
+                <Plus className="size-4" />
+              </button>
+            </div>
+            <span className="num w-20 text-end font-semibold">{num(priceOf(line) * line.quantity)}</span>
+          </li>
+        ))}
+      </ul>
+      <Button className="mt-2" onClick={() => setSearching(true)}>
+        <Plus className="size-4" aria-hidden />
+        {lines.length === 0 ? 'اختار القطعة البديلة' : 'قطعة كمان'}
+      </Button>
+
+      {lines.length > 0 && (
+        <>
+          <dl className="mt-4 space-y-1 border-t border-line pt-3">
+            <div className="flex justify-between text-muted">
+              <dt>القطع الجديدة</dt>
+              <dd className="num">{egp(subtotal)}</dd>
+            </div>
+            <div className="flex justify-between text-muted">
+              <dt>رصيد المرتجع</dt>
+              <dd className="num">− {egp(Math.min(credit, subtotal))}</dd>
+            </div>
+            <div className={cx('flex justify-between font-display text-lg font-semibold', toRefund > 0 && 'text-warn')}>
+              <dt>{toRefund > 0 ? 'يترد للعميل' : 'فرق السعر على العميل'}</dt>
+              <dd className="num">{egp(toRefund > 0 ? toRefund : toPay)}</dd>
+            </div>
+          </dl>
+          {toPay > 0 && (
+            <div className="mt-3 grid grid-cols-4 gap-1" role="group" aria-label="طريقة دفع الفرق">
+              {methods.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={method === value}
+                  onClick={() => setMethod(value)}
+                  className={cx(
+                    'h-9 rounded-tag border text-sm font-medium transition-colors',
+                    method === value ? 'border-denim bg-denim-soft text-denim' : 'border-line text-muted hover:border-denim',
+                  )}
+                >
+                  {paymentLabels[value]}
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </Modal>
+  );
+}

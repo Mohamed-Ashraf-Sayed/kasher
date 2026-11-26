@@ -27,14 +27,15 @@ const toPublicProduct = (product: any) => ({
   name: product.name,
   description: product.description,
   category: product.category?.name ?? null,
-  price: Number(product.price),
+  price: Number(product.salePrice ?? product.price),
+  regularPrice: Number(product.price),
   images: product.images,
   variants: product.variants.map((variant: any) => ({
     sku: variant.sku,
     color: variant.color,
     colorHex: variant.colorHex,
     size: variant.size,
-    price: Number(variant.price ?? product.price),
+    price: Number(variant.price ?? product.salePrice ?? product.price),
     inStock: Math.max(0, variant.quantity),
   })),
 });

@@ -48,6 +48,12 @@ const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 10
 async function main() {
   await prisma.$transaction([
     prisma.syncJob.deleteMany(),
+    prisma.auditLog.deleteMany(),
+    prisma.expense.deleteMany(),
+    prisma.purchase.deleteMany(),
+    prisma.supplier.deleteMany(),
+    prisma.coupon.deleteMany(),
+    prisma.carrierSettlement.deleteMany(),
     prisma.shipment.deleteMany(),
     prisma.onlineOrder.deleteMany(),
     prisma.sale.deleteMany(),
@@ -55,6 +61,7 @@ async function main() {
     prisma.product.deleteMany(),
     prisma.category.deleteMany(),
     prisma.carrier.deleteMany(),
+    prisma.customer.deleteMany(),
   ]);
 
   const users = [];
@@ -116,6 +123,7 @@ async function main() {
                 color: variant.color,
                 size: variant.size,
                 unitPrice: variant.product.price,
+                unitCost: variant.product.costPrice,
                 quantity: 1,
               })),
             },

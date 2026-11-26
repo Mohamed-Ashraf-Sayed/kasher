@@ -4,6 +4,7 @@ import { prisma } from '../db.js';
 import { HttpError, money } from '../lib/http.js';
 import { requireAdmin, requireAuth } from '../lib/auth.js';
 import { openShift, summarizeShift } from '../services/shifts.js';
+import { audit } from '../lib/audit.js';
 
 export const shiftsRouter = Router();
 shiftsRouter.use(requireAuth);
@@ -50,6 +51,8 @@ shiftsRouter.post('/shifts/current/close', async (req, res) => {
     where: { id: shift.id },
     data: { closedAt: new Date(), countedCash: body.countedCash, expectedCash, note: body.note || null },
   });
+  const difference = money(body.countedCash - expectedCash);
+  await audit(prisma, req.user, 'shift.close', `تقفيل وردية رقم ${shift.seq}: المعدود ${body.countedCash} ج.م، الفرق ${difference} ج.م`);
   res.json(await summarizeShift(shift.id));
 });
 

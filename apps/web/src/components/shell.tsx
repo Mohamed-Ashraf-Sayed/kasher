@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import useSWR from 'swr';
-import { Boxes, LayoutDashboard, LogOut, PackageCheck, Receipt, ScanBarcode, Settings, Truck, Wallet } from 'lucide-react';
+import { Boxes, ChartColumn, Ellipsis, Factory, LayoutDashboard, LogOut, PackageCheck, Receipt, ScanBarcode, Settings, Truck, Users, Wallet } from 'lucide-react';
 import { fetcher, session } from '@/lib/api';
 import type { User } from '@/lib/types';
 import { ToastProvider, Wordmark, cx } from './ui';
@@ -16,12 +16,15 @@ const UserContext = createContext<User>(guest);
 export const useUser = () => useContext(UserContext);
 
 const nav = [
-  { href: '/', label: 'النهارده', short: 'النهارده', icon: LayoutDashboard },
-  { href: '/pos', label: 'الكاشير', short: 'الكاشير', icon: ScanBarcode },
-  { href: '/products', label: 'الموديلات والجرد', short: 'الموديلات', icon: Boxes },
-  { href: '/orders', label: 'طلبات الأونلاين', short: 'الطلبات', icon: PackageCheck, badge: true },
+  { href: '/', label: 'النهارده', short: 'النهارده', icon: LayoutDashboard, primary: true },
+  { href: '/pos', label: 'الكاشير', short: 'الكاشير', icon: ScanBarcode, primary: true },
+  { href: '/products', label: 'الموديلات والجرد', short: 'الموديلات', icon: Boxes, primary: true },
+  { href: '/orders', label: 'طلبات الأونلاين', short: 'الطلبات', icon: PackageCheck, badge: true, primary: true },
   { href: '/sales', label: 'الفواتير', short: 'الفواتير', icon: Receipt },
-  { href: '/shift', label: 'الوردية والتقارير', short: 'الوردية', icon: Wallet },
+  { href: '/customers', label: 'العملاء', short: 'العملاء', icon: Users },
+  { href: '/shift', label: 'الوردية', short: 'الوردية', icon: Wallet },
+  { href: '/purchases', label: 'المشتريات والموردين', short: 'المشتريات', icon: Factory, adminOnly: true },
+  { href: '/reports', label: 'التقارير', short: 'التقارير', icon: ChartColumn, adminOnly: true },
   { href: '/shipping', label: 'شركات الشحن', short: 'الشحن', icon: Truck },
   { href: '/settings', label: 'الإعدادات والربط', short: 'الإعدادات', icon: Settings, adminOnly: true },
 ];
@@ -30,6 +33,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [user, setUser] = useState<User>(guest);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   useEffect(() => {
     const saved = session.user();
@@ -68,7 +72,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <Wordmark className="text-3xl" />
               <p className="mt-1 text-sm text-white/60">الكاشير والمخزون</p>
             </div>
-            <nav className="flex flex-1 flex-col gap-1 px-3" aria-label="الأقسام">
+            <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-3" aria-label="الأقسام">
               {items.map((item) => {
                 const active = isActive(item.href);
                 const pending = pendingFor(item);
@@ -78,7 +82,7 @@ export function Shell({ children }: { children: ReactNode }) {
                     href={item.href}
                     aria-current={active ? 'page' : undefined}
                     className={cx(
-                      'flex items-center gap-3 rounded-tag px-3 py-2.5 text-[15px] transition-colors',
+                      'flex items-center gap-3 rounded-tag px-3 py-2 text-[15px] transition-colors',
                       active ? 'bg-white font-medium text-denim-deep' : 'text-white/75 hover:bg-white/10 hover:text-white',
                     )}
                   >
@@ -106,34 +110,70 @@ export function Shell({ children }: { children: ReactNode }) {
 
           <main className="min-w-0 flex-1 pb-16 lg:pb-0">{children}</main>
 
-          <nav className="fixed inset-x-0 bottom-0 z-20 flex h-16 overflow-x-auto border-t border-line bg-surface lg:hidden print:hidden" aria-label="الأقسام">
-            {items.map((item) => {
-              const active = isActive(item.href);
-              const pending = pendingFor(item);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-current={active ? 'page' : undefined}
-                  className={cx(
-                    'relative flex min-w-[3.25rem] flex-1 flex-col items-center justify-center gap-1 text-[11px]',
-                    active ? 'font-semibold text-denim' : 'text-muted',
-                  )}
-                >
-                  {active && <span className="absolute inset-x-3 top-0 h-0.5 rounded-full bg-denim" aria-hidden />}
-                  <span className="relative">
-                    <item.icon className="size-5" aria-hidden />
-                    {pending > 0 && (
-                      <span className="num absolute -end-2.5 -top-1.5 rounded-full bg-selvedge px-1 text-[10px] leading-4 font-semibold text-white" aria-label={`${pending} طلب جديد`}>
-                        {pending}
-                      </span>
-                    )}
-                  </span>
-                  <span className="max-w-full truncate">{item.short}</span>
-                </Link>
-              );
-            })}
+          {/* Phone: the four everyday sections, and everything else one tap away. */}
+          <nav className="fixed inset-x-0 bottom-0 z-20 flex h-16 border-t border-line bg-surface lg:hidden print:hidden" aria-label="الأقسام">
+            {items
+              .filter((item) => item.primary)
+              .map((item) => {
+                const active = isActive(item.href);
+                const pending = pendingFor(item);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => setMoreOpen(false)}
+                    className={cx('relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[11px]', active && !moreOpen ? 'font-semibold text-denim' : 'text-muted')}
+                  >
+                    {active && !moreOpen && <span className="absolute inset-x-3 top-0 h-0.5 rounded-full bg-denim" aria-hidden />}
+                    <span className="relative">
+                      <item.icon className="size-5" aria-hidden />
+                      {pending > 0 && (
+                        <span className="num absolute -end-2.5 -top-1.5 rounded-full bg-selvedge px-1 text-[10px] leading-4 font-semibold text-white" aria-label={`${pending} طلب جديد`}>
+                          {pending}
+                        </span>
+                      )}
+                    </span>
+                    <span className="max-w-full truncate">{item.short}</span>
+                  </Link>
+                );
+              })}
+            <button
+              type="button"
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen(!moreOpen)}
+              className={cx(
+                'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[11px]',
+                moreOpen || items.some((item) => !item.primary && isActive(item.href)) ? 'font-semibold text-denim' : 'text-muted',
+              )}
+            >
+              {(moreOpen || items.some((item) => !item.primary && isActive(item.href))) && <span className="absolute inset-x-3 top-0 h-0.5 rounded-full bg-denim" aria-hidden />}
+              <Ellipsis className="size-5" aria-hidden />
+              المزيد
+            </button>
           </nav>
+
+          {moreOpen && (
+            <div className="animate-fade fixed inset-0 z-10 bg-denim-deep/45 lg:hidden" onClick={() => setMoreOpen(false)}>
+              <ul className="animate-rise absolute inset-x-0 bottom-16 grid grid-cols-3 gap-1 rounded-t-lg bg-surface p-3" onClick={(event) => event.stopPropagation()}>
+                {items
+                  .filter((item) => !item.primary)
+                  .map((item) => (
+                    <li key={item.href}>
+                      <Link
+                        href={item.href}
+                        onClick={() => setMoreOpen(false)}
+                        aria-current={isActive(item.href) ? 'page' : undefined}
+                        className={cx('flex flex-col items-center gap-1.5 rounded-tag px-2 py-3 text-sm', isActive(item.href) ? 'bg-denim-soft font-medium text-denim' : 'text-ink hover:bg-canvas')}
+                      >
+                        <item.icon className="size-5" aria-hidden />
+                        {item.short}
+                      </Link>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          )}
         </div>
       </ToastProvider>
     </UserContext.Provider>

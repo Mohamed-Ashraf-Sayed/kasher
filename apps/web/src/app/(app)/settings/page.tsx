@@ -5,7 +5,7 @@ import useSWR from 'swr';
 import { Copy } from 'lucide-react';
 import { api, fetcher } from '@/lib/api';
 import { formatDateTime, num } from '@/lib/format';
-import type { StoreSettings } from '@/lib/types';
+import type { PermissionSettings, StoreSettings } from '@/lib/types';
 import { Badge, Button, Empty, ErrorNote, Field, Input, Loading, PageHeader, Panel, Select, useAction, useToast } from '@/components/ui';
 import { useUser } from '@/components/shell';
 
@@ -22,11 +22,15 @@ export default function SettingsPage() {
   }
   return (
     <div className="mx-auto max-w-3xl space-y-6 p-4 sm:p-8">
-      <PageHeader title="الإعدادات والربط" description="سياسة المرتجع، ربط موقع WordPress، مفاتيح الـ API، وحسابات الموظفين." />
+      <PageHeader title="الإعدادات والربط" description="سياسة المرتجع، الصلاحيات والكوبونات، ربط موقع WordPress، الحسابات، والنسخ الاحتياطي." />
       <StoreSection />
+      <PermissionsSection />
+      <CouponsSection />
       <WooSection />
+      <MessagesSection />
       <ApiKeysSection />
       <UsersSection />
+      <BackupsSection />
     </div>
   );
 }
@@ -335,6 +339,200 @@ function UsersSection() {
       <Button busy={busy} className="mt-4" disabled={form.name.trim().length < 2 || form.password.length < 8 || !form.email.includes('@')} onClick={create}>
         أضف الحساب
       </Button>
+    </Section>
+  );
+}
+
+function PermissionsSection() {
+  const { busy, run } = useAction();
+  const { data, mutate } = useSWR<PermissionSettings>('/settings/permissions', fetcher);
+  const [form, setForm] = useState<PermissionSettings | null>(null);
+  useEffect(() => {
+    if (data) setForm(data);
+  }, [data]);
+  if (!form) return <Loading />;
+
+  return (
+    <Section title="صلاحيات الكاشير" description="المدير مش عليه أي حدود. الكاشير عمره ما بيشوف تكلفة البضاعة.">
+      <div className="space-y-4">
+        <div className="max-w-xs">
+          <Field label="أقصى خصم يدوي (%)" hint="أكتر من كده الفاتورة بتترفض ومحتاجة حساب المدير.">
+            <Input type="number" min={0} max={100} dir="ltr" value={form.cashierMaxDiscountPercent} onChange={(event) => setForm({ ...form, cashierMaxDiscountPercent: Number(event.target.value) })} />
+          </Field>
+        </div>
+        <label className="flex cursor-pointer items-center gap-2">
+          <input type="checkbox" className="size-5 accent-denim" checked={form.cashierCanRefund} onChange={(event) => setForm({ ...form, cashierCanRefund: event.target.checked })} />
+          يقدر يعمل مرتجع واستبدال لفواتير المحل
+        </label>
+        <label className="flex cursor-pointer items-center gap-2">
+          <input type="checkbox" className="size-5 accent-denim" checked={form.cashierCanCancelOrders} onChange={(event) => setForm({ ...form, cashierCanCancelOrders: event.target.checked })} />
+          يقدر يلغي طلبات الأونلاين
+        </label>
+        <Button variant="primary" busy={busy} onClick={async () => (await run(() => api('/settings/permissions', { method: 'PUT', body: form }), 'اتحفظت الصلاحيات')) && mutate()}>
+          حفظ الصلاحيات
+        </Button>
+      </div>
+    </Section>
+  );
+}
+
+interface Coupon {
+  id: string;
+  code: string;
+  type: 'PERCENT' | 'AMOUNT';
+  value: string;
+  minTotal: string;
+  maxUses: number | null;
+  usedCount: number;
+  expiresAt: string | null;
+  active: boolean;
+}
+
+function CouponsSection() {
+  const { busy, run } = useAction();
+  const { data: coupons, mutate } = useSWR<Coupon[]>('/coupons', fetcher);
+  const [form, setForm] = useState({ code: '', type: 'PERCENT', value: '', minTotal: '', maxUses: '', expiresAt: '' });
+
+  async function create() {
+    const created = await run(
+      () =>
+        api('/coupons', {
+          body: {
+            code: form.code,
+            type: form.type,
+            value: Number(form.value),
+            minTotal: Number(form.minTotal) || 0,
+            maxUses: form.maxUses ? Number(form.maxUses) : null,
+            expiresAt: form.expiresAt || null,
+          },
+        }),
+      'اتعمل الكوبون',
+    );
+    if (created) {
+      setForm({ code: '', type: 'PERCENT', value: '', minTotal: '', maxUses: '', expiresAt: '' });
+      mutate();
+    }
+  }
+
+  return (
+    <Section title="الكوبونات" description="كود خصم الكاشير بيكتبه في الفاتورة. للتخفيض على موديل بعينه استخدم «سعر العرض» في بيانات الموديل.">
+      {!coupons ? (
+        <Loading />
+      ) : coupons.length === 0 ? (
+        <p className="text-muted">لسه مفيش كوبونات.</p>
+      ) : (
+        <ul className="divide-y divide-line">
+          {coupons.map((coupon) => (
+            <li key={coupon.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
+              <code dir="ltr" className="font-display font-semibold">{coupon.code}</code>
+              <span className="flex-1 text-sm text-muted">
+                خصم <span className="num text-ink">{coupon.type === 'PERCENT' ? `${Number(coupon.value)}%` : `${num(coupon.value)} ج.م`}</span>
+                {Number(coupon.minTotal) > 0 && <> على فاتورة <span className="num">{num(coupon.minTotal)}</span> أو أكتر</>}
+                {coupon.expiresAt && <> — لحد <span className="num">{formatDateTime(coupon.expiresAt)}</span></>}
+              </span>
+              <span className="text-sm text-muted">
+                اتستخدم <span className="num">{num(coupon.usedCount)}</span>
+                {coupon.maxUses !== null && <> من <span className="num">{num(coupon.maxUses)}</span></>}
+              </span>
+              <Button size="sm" variant={coupon.active ? 'danger' : 'secondary'} onClick={async () => (await run(() => api(`/coupons/${coupon.id}`, { method: 'PATCH', body: { active: !coupon.active } }), coupon.active ? 'اتوقف الكوبون' : 'اتفعّل الكوبون')) && mutate()}>
+                {coupon.active ? 'إيقاف' : 'تفعيل'}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-5 grid gap-3 border-t border-line pt-5 sm:grid-cols-3">
+        <Field label="الكود">
+          <Input dir="ltr" placeholder="SUMMER15" value={form.code} onChange={(event) => setForm({ ...form, code: event.target.value })} />
+        </Field>
+        <Field label="نوع الخصم">
+          <Select value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value })}>
+            <option value="PERCENT">نسبة %</option>
+            <option value="AMOUNT">مبلغ ثابت</option>
+          </Select>
+        </Field>
+        <Field label={form.type === 'PERCENT' ? 'النسبة' : 'المبلغ'}>
+          <Input type="number" min={0} dir="ltr" value={form.value} onChange={(event) => setForm({ ...form, value: event.target.value })} />
+        </Field>
+        <Field label="أقل فاتورة">
+          <Input type="number" min={0} dir="ltr" placeholder="0" value={form.minTotal} onChange={(event) => setForm({ ...form, minTotal: event.target.value })} />
+        </Field>
+        <Field label="أقصى عدد مرات" hint="فاضي = من غير حد.">
+          <Input type="number" min={1} dir="ltr" value={form.maxUses} onChange={(event) => setForm({ ...form, maxUses: event.target.value })} />
+        </Field>
+        <Field label="آخر يوم" hint="فاضي = مفتوح.">
+          <Input type="date" dir="ltr" value={form.expiresAt} onChange={(event) => setForm({ ...form, expiresAt: event.target.value })} />
+        </Field>
+      </div>
+      <Button busy={busy} className="mt-4" disabled={form.code.trim().length < 3 || !(Number(form.value) > 0)} onClick={create}>
+        أنشئ الكوبون
+      </Button>
+    </Section>
+  );
+}
+
+function MessagesSection() {
+  const { busy, run } = useAction();
+  const { data, mutate } = useSWR<{ shipped: string; delivered: string }>('/settings/messages', fetcher);
+  const [form, setForm] = useState<{ shipped: string; delivered: string } | null>(null);
+  useEffect(() => {
+    if (data) setForm(data);
+  }, [data]);
+  if (!form) return <Loading />;
+  const box = 'w-full rounded-tag border border-line bg-surface px-3 py-2 focus:border-denim focus:outline-none focus:ring-2 focus:ring-denim/20';
+
+  return (
+    <Section title="رسائل واتساب للعملاء" description="من صفحة الطلب بتفتح واتساب والرسالة مكتوبة جاهزة، والموظف بيدوس إرسال. مفيش إرسال تلقائي.">
+      <div className="space-y-4">
+        <Field label="لما الطلب يخرج للشحن">
+          <textarea rows={3} className={box} value={form.shipped} onChange={(event) => setForm({ ...form, shipped: event.target.value })} />
+        </Field>
+        <Field label="بعد التسليم (في فترة المرتجع)">
+          <textarea rows={3} className={box} value={form.delivered} onChange={(event) => setForm({ ...form, delivered: event.target.value })} />
+        </Field>
+        <p className="text-sm text-muted">
+          بتتبدّل لوحدها: <code dir="ltr">{'{name}'}</code> اسم العميل، <code dir="ltr">{'{number}'}</code> رقم الطلب، <code dir="ltr">{'{total}'}</code> الإجمالي، <code dir="ltr">{'{carrier}'}</code> شركة الشحن، <code dir="ltr">{'{tracking}'}</code> رقم التتبع.
+        </p>
+        <Button variant="primary" busy={busy} onClick={async () => (await run(() => api('/settings/messages', { method: 'PUT', body: form }), 'اتحفظت الرسائل')) && mutate()}>
+          حفظ الرسائل
+        </Button>
+      </div>
+    </Section>
+  );
+}
+
+interface Backup {
+  name: string;
+  size: number;
+  createdAt: string;
+}
+
+function BackupsSection() {
+  const { busy, run } = useAction();
+  const { data: backups, mutate } = useSWR<Backup[]>('/backups', fetcher);
+  return (
+    <Section title="النسخ الاحتياطي" description="نسخة من قاعدة البيانات والصور على السيرفر. آخر 14 نسخة بيتحفظوا.">
+      {!backups ? (
+        <Loading />
+      ) : backups.length === 0 ? (
+        <p className="text-muted">لسه مفيش نسخ احتياطية.</p>
+      ) : (
+        <ul className="divide-y divide-line">
+          {backups.slice(0, 5).map((backup) => (
+            <li key={backup.name} className="flex items-center gap-4 py-2.5">
+              <span className="num flex-1">{formatDateTime(backup.createdAt)}</span>
+              <code dir="ltr" className="hidden truncate text-sm text-muted sm:block">{backup.name}</code>
+              <span dir="ltr" className="num text-sm text-muted">{(backup.size / 1024 / 1024).toFixed(1)} MB</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Button busy={busy} className="mt-4" onClick={async () => (await run(() => api('/backups', { method: 'POST' }), 'اتاخدت نسخة احتياطية')) && mutate()}>
+        خد نسخة دلوقتي
+      </Button>
+      <p className="mt-3 text-sm text-muted">
+        النسخ اليومي التلقائي بيشتغل لما <code dir="ltr">BACKUP_DIR</code> يتحدد في إعدادات السيرفر. النسخ دي على نفس السيرفر — انقلها لمكان تاني كل فترة.
+      </p>
     </Section>
   );
 }

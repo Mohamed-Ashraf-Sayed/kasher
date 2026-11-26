@@ -8,6 +8,19 @@ export interface StoreSettings {
   lowStockThreshold: number;
 }
 
+/** What a cashier may do. Admins are never limited. */
+export interface PermissionSettings {
+  cashierMaxDiscountPercent: number;
+  cashierCanRefund: boolean;
+  cashierCanCancelOrders: boolean;
+}
+
+/** WhatsApp message texts. {name} {number} {total} {tracking} {carrier} are filled in per order. */
+export interface MessageSettings {
+  shipped: string;
+  delivered: string;
+}
+
 export interface WooSettings {
   enabled: boolean;
   url: string;
@@ -18,6 +31,11 @@ export interface WooSettings {
 
 const defaults = {
   store: { name: 'VERO', phone: '', address: '', returnDays: 14, lowStockThreshold: 2 } as StoreSettings,
+  permissions: { cashierMaxDiscountPercent: 10, cashierCanRefund: true, cashierCanCancelOrders: false } as PermissionSettings,
+  messages: {
+    shipped: 'أهلاً {name}، طلبك رقم {number} من VERO خرج مع {carrier}. رقم التتبع: {tracking}. الإجمالي {total} ج.م.',
+    delivered: 'أهلاً {name}، نتمنى طلبك من VERO يكون عجبك. لو محتاج استبدال أو استرجاع كلّمنا خلال فترة المرتجع.',
+  } as MessageSettings,
   woo: { enabled: false, url: '', consumerKey: '', consumerSecret: '', webhookSecret: '' } as WooSettings,
 };
 

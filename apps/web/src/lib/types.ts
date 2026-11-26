@@ -26,6 +26,7 @@ export interface Product {
   description: string | null;
   category: { id: string; name: string } | null;
   price: string;
+  salePrice: string | null;
   costPrice: string | null;
   images: string[];
   wooId: number | null;
@@ -54,6 +55,9 @@ export interface Sale {
   total: string;
   paid: string;
   paymentMethod: PaymentMethod;
+  couponCode: string | null;
+  exchangeCredit: string;
+  exchangeOfId: string | null;
   customerName: string | null;
   customerPhone: string | null;
   createdAt: string;
@@ -124,6 +128,7 @@ export interface Carrier {
   credentials: Record<string, string> | null;
   notes: string | null;
   _count: { shipments: number };
+  due: { count: number; collected: number; fees: number };
 }
 
 export interface StoreSettings {
@@ -132,4 +137,17 @@ export interface StoreSettings {
   address: string;
   returnDays: number;
   lowStockThreshold: number;
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  phone: string;
+  notes: string | null;
+}
+
+export interface PermissionSettings {
+  cashierMaxDiscountPercent: number;
+  cashierCanRefund: boolean;
+  cashierCanCancelOrders: boolean;
 }

@@ -44,9 +44,15 @@ export async function testConnection() {
   return { version: status?.environment?.version ?? null, siteUrl: status?.environment?.site_url ?? settings.url };
 }
 
-const variationPayload = (variant: { sku: string; color: string; size: string; quantity: number; price: unknown }, basePrice: unknown) => ({
+const variationPayload = (
+  variant: { sku: string; color: string; size: string; quantity: number; price: unknown },
+  basePrice: unknown,
+  salePrice: unknown,
+) => ({
   sku: variant.sku,
   regular_price: String(variant.price ?? basePrice),
+  // An empty string clears a promotion that has ended.
+  sale_price: variant.price === null && salePrice !== null ? String(salePrice) : '',
   manage_stock: true,
   stock_quantity: Math.max(0, variant.quantity),
   attributes: [
@@ -103,8 +109,8 @@ export async function pushProduct(productId: string, options: { withImages?: boo
   for (let start = 0; start < product.variants.length; start += 50) {
     const chunk = product.variants.slice(start, start + 50);
     const result = await wooFetch<{ create?: any[] }>(settings, 'POST', `/products/${wooId}/variations/batch`, {
-      create: chunk.filter((v) => !v.wooId).map((v) => variationPayload(v, product.price)),
-      update: chunk.filter((v) => v.wooId).map((v) => ({ id: v.wooId, ...variationPayload(v, product.price) })),
+      create: chunk.filter((v) => !v.wooId).map((v) => variationPayload(v, product.price, product.salePrice)),
+      update: chunk.filter((v) => v.wooId).map((v) => ({ id: v.wooId, ...variationPayload(v, product.price, product.salePrice) })),
     });
     for (const created of result.create ?? []) {
       if (created.error) throw new Error(`WooCommerce: ${created.error.message}`);

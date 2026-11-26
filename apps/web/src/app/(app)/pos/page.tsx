@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
-import { ArrowRight, Minus, Plus, Printer, ScanBarcode, Store, Trash2, Truck } from 'lucide-react';
-import { api, fetcher } from '@/lib/api';
-import { egp, num, paymentLabels, saleNumber, orderNumber, formatDateTime, sum } from '@/lib/format';
-import type { OnlineOrder, PaymentMethod, Product, Sale, Variant } from '@/lib/types';
+import { ArrowRight, CloudOff, Minus, Plus, Printer, ScanBarcode, Store, Trash2, Truck } from 'lucide-react';
+import { ApiError, api, fetcher } from '@/lib/api';
+import { flushQueue, offlineQueue, type QueuedSale } from '@/lib/offline';
+import { egp, num, paymentLabels, priceNow, saleNumber, orderNumber, formatDateTime, sum } from '@/lib/format';
+import type { Customer, OnlineOrder, PaymentMethod, Product, Sale, Variant } from '@/lib/types';
 import { Button, Empty, Field, Input, Loading, Modal, Swatch, cx, useAction, useToast } from '@/components/ui';
 import { VariantMatrix, matrixFromVariants } from '@/components/matrix';
 import { ProductVisual } from '@/components/product-tile';
@@ -26,6 +27,7 @@ interface CartLine {
 type Mode = 'store' | 'online';
 
 const methods: PaymentMethod[] = ['CASH', 'CARD', 'INSTAPAY', 'WALLET'];
+const CATALOGUE_KEY = 'vero.products';
 
 export default function PosPage() {
   const notify = useToast();
@@ -44,12 +46,53 @@ export default function PosPage() {
   // Below desktop width the invoice is a full-screen sheet opened from a bar at the bottom.
   const [cartOpen, setCartOpen] = useState(false);
 
-  const { data: products, mutate } = useSWR<Product[]>('/products', fetcher);
+  const [discountMode, setDiscountMode] = useState<'amount' | 'percent'>('amount');
+  const [couponCode, setCouponCode] = useState('');
+  const [coupon, setCoupon] = useState<{ code: string; amount: number } | null>(null);
+  const [buyer, setBuyer] = useState({ name: '', phone: '' });
+  const [extra, setExtra] = useState<'coupon' | 'buyer' | null>(null);
+  const [charging, setCharging] = useState(false);
+  const [queue, setQueue] = useState<QueuedSale[]>([]);
+  // Last catalogue seen on this device, so the cashier can keep selling through an outage.
+  const [cached, setCached] = useState<Product[] | undefined>(undefined);
+
+  const { data: fresh, mutate } = useSWR<Product[]>('/products', fetcher, {
+    onSuccess: (list) => {
+      try {
+        window.localStorage.setItem(CATALOGUE_KEY, JSON.stringify(list));
+      } catch {}
+    },
+  });
+  const products = fresh ?? cached;
   // Selling needs an open shift so the cash lands in a till count.
   const { data: shift, mutate: reloadShift } = useSWR<ShiftSummary | null>('/shifts/current', fetcher);
   const needsShift = mode === 'store' && shift === null;
 
   useEffect(() => scanner.current?.focus(), []);
+
+  useEffect(() => {
+    try {
+      setCached(JSON.parse(window.localStorage.getItem(CATALOGUE_KEY) ?? 'null') ?? undefined);
+    } catch {}
+    setQueue(offlineQueue.read());
+    // Send anything rung up offline: now, whenever the connection returns, and every 20 seconds.
+    const flush = async () => {
+      if (offlineQueue.read().every((entry) => entry.error)) return;
+      const result = await flushQueue();
+      setQueue(result.queue);
+      if (result.sent > 0) {
+        notify(`اتبعت ${result.sent} فاتورة كانت محفوظة على الجهاز`);
+        mutate();
+      }
+    };
+    flush();
+    const timer = window.setInterval(flush, 20_000);
+    window.addEventListener('online', flush);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('online', flush);
+    };
+  }, [mutate, notify]);
 
   const categories = useMemo(
     () => [...new Set((products ?? []).map((product) => product.category?.name).filter(Boolean))] as string[],
@@ -83,7 +126,7 @@ export default function PosPage() {
           color: variant.color,
           colorHex: variant.colorHex,
           size: variant.size,
-          unitPrice: Number(variant.price ?? product.price),
+          unitPrice: Number(variant.price ?? priceNow(product)),
           quantity: 1,
           available: variant.quantity,
         },
@@ -122,15 +165,51 @@ export default function PosPage() {
     );
 
   const subtotal = sum(cart, (line) => line.unitPrice * line.quantity);
-  const discountValue = mode === 'store' ? Math.min(Number(discount) || 0, subtotal) : 0;
+  const typedDiscount = Number(discount) || 0;
+  const discountValue =
+    mode === 'store' ? Math.min(subtotal, Math.round((discountMode === 'percent' ? (subtotal * typedDiscount) / 100 : typedDiscount) * 100) / 100) : 0;
+  const couponValue = mode === 'store' ? Math.min(coupon?.amount ?? 0, subtotal - discountValue) : 0;
   const shippingFee = mode === 'online' ? Number(customer.shippingFee) || 0 : 0;
-  const total = subtotal - discountValue + shippingFee;
+  const total = subtotal - discountValue - couponValue + shippingFee;
   const paidValue = paid === '' ? total : Number(paid);
   const change = method === 'CASH' ? paidValue - total : 0;
   const pieces = sum(cart, (line) => line.quantity);
 
+  // A coupon's value depends on the invoice total, so it is re-checked whenever the cart changes.
+  const appliedCode = coupon?.code;
+  useEffect(() => {
+    if (!appliedCode) return;
+    if (subtotal === 0) return setCoupon(null);
+    let current = true;
+    api<{ code: string; amount: number }>('/coupons/check', { body: { code: appliedCode, subtotal } })
+      .then((checked) => current && setCoupon(checked))
+      .catch(() => current && setCoupon(null));
+    return () => {
+      current = false;
+    };
+  }, [appliedCode, subtotal]);
+
+  async function applyCoupon() {
+    try {
+      setCoupon(await api('/coupons/check', { body: { code: couponCode, subtotal } }));
+      setCouponCode('');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'الكوبون مش شغال', 'error');
+    }
+  }
+
+  /** Known customer? Fill the name in from the phone number. */
+  async function findBuyer() {
+    if (buyer.phone.trim().length < 8 || buyer.name) return;
+    const found = await api<Customer | null>(`/customers/lookup?phone=${encodeURIComponent(buyer.phone)}`).catch(() => null);
+    if (found) setBuyer({ name: found.name, phone: found.phone });
+  }
+
   function reset() {
     setCart([]);
+    setCoupon(null);
+    setBuyer({ name: '', phone: '' });
+    setExtra(null);
     setDiscount('');
     setPaid('');
     setCustomer({ customerName: '', phone: '', address: '', city: '', shippingFee: '' });
@@ -153,14 +232,32 @@ export default function PosPage() {
       }
       return;
     }
-    const sale = await run(() =>
-      api<Sale>('/sales', {
-        body: { items, discount: discountValue, paymentMethod: method, paid: method === 'CASH' ? paidValue : total },
-      }),
-    );
-    if (sale) {
-      setReceipt(sale);
+    const body = {
+      items,
+      discount: discountValue,
+      couponCode: coupon?.code,
+      paymentMethod: method,
+      paid: method === 'CASH' ? paidValue : total,
+      customerName: buyer.name || undefined,
+      customerPhone: buyer.phone || undefined,
+      // Lets the server recognise this sale if it has to be sent again after an outage.
+      clientRef: crypto.randomUUID(),
+    };
+    setCharging(true);
+    try {
+      setReceipt(await api<Sale>('/sales', { body }));
       reset();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 0) {
+        offlineQueue.add({ clientRef: body.clientRef, body, total, queuedAt: new Date().toISOString() });
+        setQueue(offlineQueue.read());
+        notify('السيرفر مش بيرد — الفاتورة اتحفظت على الجهاز وهتتبعت لوحدها');
+        reset();
+      } else {
+        notify(error instanceof Error ? error.message : 'حصل خطأ غير متوقع', 'error');
+      }
+    } finally {
+      setCharging(false);
     }
   }
 
@@ -185,6 +282,31 @@ export default function PosPage() {
             className="h-14 w-full rounded-tag border border-line bg-surface ps-12 pe-4 text-lg placeholder:text-muted/70 focus:border-denim focus:outline-none focus:ring-2 focus:ring-denim/20"
           />
         </div>
+
+        {queue.length > 0 && (
+          <div className="mt-3 rounded-tag border border-warn/40 bg-warn-soft px-4 py-2.5 text-sm text-warn" role="status">
+            <p className="flex items-center gap-2 font-medium">
+              <CloudOff className="size-4" aria-hidden />
+              {num(queue.length)} فاتورة محفوظة على الجهاز ومستنية تتبعت للسيرفر
+            </p>
+            {queue.filter((entry) => entry.error).map((entry) => (
+              <p key={entry.clientRef} className="mt-1.5 flex flex-wrap items-center gap-2 text-selvedge">
+                فاتورة بـ <span className="num">{egp(entry.total)}</span> اترفضت: {entry.error}
+                <button
+                  type="button"
+                  className="underline"
+                  onClick={() => {
+                    if (!window.confirm('تمسح الفاتورة دي من الجهاز؟ لازم تتسجّل يدوي بعد كده.')) return;
+                    offlineQueue.remove(entry.clientRef);
+                    setQueue(offlineQueue.read());
+                  }}
+                >
+                  امسحها
+                </button>
+              </p>
+            ))}
+          </div>
+        )}
 
         {categories.length > 0 && (
           <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label="الأقسام">
@@ -227,7 +349,10 @@ export default function PosPage() {
                         <p className="num text-xs text-muted">{product.modelCode}</p>
                         <p className="mt-0.5 truncate font-medium">{product.name}</p>
                         <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2">
-                          <span className="num text-lg font-semibold whitespace-nowrap">{egp(product.price)}</span>
+                          <span className="num text-lg font-semibold whitespace-nowrap">
+                            {egp(priceNow(product))}
+                            {product.salePrice && <s className="ms-1.5 text-sm font-normal text-muted">{num(product.price)}</s>}
+                          </span>
                           <span className={cx('text-sm whitespace-nowrap', stock === 0 ? 'text-selvedge' : 'text-muted')}>
                             {stock === 0 ? 'خلص' : `${num(stock)} قطعة`}
                           </span>
@@ -369,7 +494,17 @@ export default function PosPage() {
               </div>
               <div className="mb-3 grid grid-cols-2 gap-3">
                 <Field label="خصم">
-                  <Input type="number" min={0} dir="ltr" placeholder="0" value={discount} onChange={(event) => setDiscount(event.target.value)} />
+                  <div className="flex">
+                    <Input type="number" min={0} dir="ltr" placeholder="0" value={discount} onChange={(event) => setDiscount(event.target.value)} className="rounded-e-none" />
+                    <button
+                      type="button"
+                      onClick={() => setDiscountMode(discountMode === 'amount' ? 'percent' : 'amount')}
+                      aria-label={discountMode === 'amount' ? 'الخصم بالجنيه — دوس للتحويل لنسبة' : 'الخصم بالنسبة — دوس للتحويل لجنيه'}
+                      className="num w-12 shrink-0 rounded-e-tag border border-s-0 border-line bg-surface text-sm font-medium text-denim hover:bg-denim-soft"
+                    >
+                      {discountMode === 'amount' ? 'ج.م' : '%'}
+                    </button>
+                  </div>
                 </Field>
                 {method === 'CASH' && (
                   <Field label="استلمت من العميل">
@@ -378,6 +513,54 @@ export default function PosPage() {
                 )}
               </div>
             </>
+          )}
+
+          {mode === 'store' && (
+            <div className="mb-3">
+              <div className="flex gap-1">
+                {([
+                  ['coupon', coupon ? `كوبون ${coupon.code}` : 'كوبون'],
+                  ['buyer', buyer.phone ? buyer.name || buyer.phone : 'عميل'],
+                ] as const).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-expanded={extra === key}
+                    onClick={() => setExtra(extra === key ? null : key)}
+                    className={cx(
+                      'h-8 max-w-[50%] truncate rounded-tag px-3 text-sm font-medium transition-colors',
+                      (key === 'coupon' ? coupon : buyer.phone) ? 'bg-denim-soft text-denim' : 'text-denim hover:bg-denim-soft',
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {extra === 'coupon' &&
+                (coupon ? (
+                  <p className="mt-2 flex items-center justify-between rounded-tag bg-surface px-3 py-2 text-sm">
+                    <span>
+                      <span className="num font-medium">{coupon.code}</span> بيخصم <span className="num">{egp(coupon.amount)}</span>
+                    </span>
+                    <button type="button" className="text-selvedge hover:underline" onClick={() => setCoupon(null)}>
+                      شيل الكوبون
+                    </button>
+                  </p>
+                ) : (
+                  <div className="mt-2 flex gap-2">
+                    <Input dir="ltr" aria-label="كود الكوبون" placeholder="كود الكوبون" value={couponCode} onChange={(event) => setCouponCode(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && applyCoupon()} />
+                    <Button disabled={couponCode.trim().length < 3 || cart.length === 0} onClick={applyCoupon}>
+                      طبّق
+                    </Button>
+                  </div>
+                ))}
+              {extra === 'buyer' && (
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <Input dir="ltr" inputMode="tel" aria-label="موبايل العميل" placeholder="موبايل العميل" value={buyer.phone} onChange={(event) => setBuyer({ ...buyer, phone: event.target.value })} onBlur={findBuyer} />
+                  <Input aria-label="اسم العميل" placeholder="الاسم" value={buyer.name} onChange={(event) => setBuyer({ ...buyer, name: event.target.value })} />
+                </div>
+              )}
+            </div>
           )}
 
           <dl className="space-y-1 text-sm">
@@ -389,6 +572,12 @@ export default function PosPage() {
               <div className="flex justify-between text-muted">
                 <dt>خصم</dt>
                 <dd className="num">− {egp(discountValue)}</dd>
+              </div>
+            )}
+            {couponValue > 0 && (
+              <div className="flex justify-between text-muted">
+                <dt>كوبون {coupon?.code}</dt>
+                <dd className="num">− {egp(couponValue)}</dd>
               </div>
             )}
             {shippingFee > 0 && (
@@ -411,7 +600,7 @@ export default function PosPage() {
             )}
           </dl>
 
-          <Button variant="primary" size="lg" busy={busy} disabled={!canCheckout} onClick={checkout} className="mt-3 w-full justify-between">
+          <Button variant="primary" size="lg" busy={busy || charging} disabled={!canCheckout} onClick={checkout} className="mt-3 w-full justify-between">
             <span>{mode === 'store' ? 'تحصيل' : 'تسجيل طلب الشحن'}</span>
             <span className="num">{egp(total)}</span>
           </Button>
@@ -460,7 +649,8 @@ function VariantPicker({ product, inCart, onPick, onClose }: { product: Product;
     >
       <p className="mb-4 flex items-baseline gap-3">
         <span className="num text-sm text-muted">{product.modelCode}</span>
-        <span className="num text-xl font-semibold">{egp(product.price)}</span>
+        <span className="num text-xl font-semibold">{egp(priceNow(product))}</span>
+        {product.salePrice && <s className="num text-muted">{num(product.price)}</s>}
       </p>
       <VariantMatrix
         {...matrix}
@@ -513,8 +703,14 @@ export function ReceiptModal({ sale, onClose }: { sale: Sale; onClose: () => voi
         <dl className="space-y-1 py-3">
           {Number(sale.discount) > 0 && (
             <div className="flex justify-between">
-              <dt>خصم</dt>
+              <dt>خصم{sale.couponCode ? ` (${sale.couponCode})` : ''}</dt>
               <dd className="num">− {num(sale.discount)}</dd>
+            </div>
+          )}
+          {Number(sale.exchangeCredit) > 0 && (
+            <div className="flex justify-between">
+              <dt>رصيد استبدال</dt>
+              <dd className="num">− {num(sale.exchangeCredit)}</dd>
             </div>
           )}
           <div className="flex justify-between font-display text-lg font-semibold">

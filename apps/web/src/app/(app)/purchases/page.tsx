@@ -1,0 +1,329 @@
+'use client';
+
+import { useState } from 'react';
+import useSWR from 'swr';
+import { Plus, Trash2 } from 'lucide-react';
+import { api, fetcher } from '@/lib/api';
+import { egp, formatDate, num, sum } from '@/lib/format';
+import type { Product } from '@/lib/types';
+import { Button, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Panel, Select, cx, useAction } from '@/components/ui';
+import { VariantMatrix, cellKey, matrixFromVariants } from '@/components/matrix';
+import { ProductPicker } from '@/components/product-picker';
+import { useUser } from '@/components/shell';
+
+interface Supplier {
+  id: string;
+  name: string;
+  phone: string | null;
+  invoices: number;
+  bought: number;
+  balance: number;
+}
+
+interface Purchase {
+  id: string;
+  seq: number;
+  invoiceNo: string | null;
+  total: string;
+  paid: string;
+  createdAt: string;
+  supplier: { name: string };
+  items: { id: string; quantity: number; unitCost: string; variant: { color: string; size: string; product: { name: string } } }[];
+}
+
+export default function PurchasesPage() {
+  const user = useUser();
+  const isAdmin = user.role === 'ADMIN';
+  const { data: suppliers, mutate: reloadSuppliers } = useSWR<Supplier[]>(isAdmin ? '/suppliers' : null, fetcher);
+  const { data: purchases, mutate: reloadPurchases } = useSWR<Purchase[]>(isAdmin ? '/purchases' : null, fetcher);
+  const [adding, setAdding] = useState(false);
+  const [receiving, setReceiving] = useState(false);
+  const [paying, setPaying] = useState<Supplier | null>(null);
+  const reload = () => (reloadSuppliers(), reloadPurchases());
+
+  if (user.id && !isAdmin) {
+    return (
+      <div className="mx-auto max-w-3xl p-8">
+        <ErrorNote message="المشتريات والموردين للمدير فقط." />
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-5xl p-4 sm:p-8">
+      <PageHeader
+        title="المشتريات والموردين"
+        description="سجّل فاتورة المورد: البضاعة بتدخل المخزن، والتكلفة بتتحسب بالمتوسط، والباقي بيتسجّل عليك."
+        actions={
+          <>
+            <Button onClick={() => setAdding(true)}>مورد جديد</Button>
+            <Button variant="primary" disabled={!suppliers?.length} onClick={() => setReceiving(true)}>
+              <Plus className="size-4" aria-hidden />
+              فاتورة شراء
+            </Button>
+          </>
+        }
+      />
+
+      <Panel>
+        <h2 className="border-b border-line px-5 py-3.5 font-semibold">الموردين</h2>
+        {!suppliers ? (
+          <Loading />
+        ) : suppliers.length === 0 ? (
+          <Empty title="لسه مفيش موردين" hint="ضيف المورد الأول وبعدها سجّل فواتير الشراء منه." action={<Button variant="primary" onClick={() => setAdding(true)}>مورد جديد</Button>} />
+        ) : (
+          <ul className="divide-y divide-line">
+            {suppliers.map((supplier) => (
+              <li key={supplier.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{supplier.name}</p>
+                  <p className="text-sm text-muted">
+                    <span className="num">{num(supplier.invoices)}</span> فاتورة بإجمالي <span className="num">{egp(supplier.bought)}</span>
+                  </p>
+                </div>
+                <div className="text-end">
+                  <p className={cx('num text-lg font-semibold', supplier.balance > 0 && 'text-selvedge')}>{egp(supplier.balance)}</p>
+                  <p className="text-xs text-muted">{supplier.balance > 0 ? 'باقي عليك' : 'مفيش مديونية'}</p>
+                </div>
+                <Button size="sm" disabled={supplier.balance <= 0} onClick={() => setPaying(supplier)}>
+                  سداد
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+
+      <Panel className="mt-4">
+        <h2 className="border-b border-line px-5 py-3.5 font-semibold">فواتير الشراء</h2>
+        {!purchases ? (
+          <Loading />
+        ) : purchases.length === 0 ? (
+          <Empty title="لسه مفيش فواتير شراء" />
+        ) : (
+          <ul className="divide-y divide-line">
+            {purchases.map((purchase) => {
+              const owed = Number(purchase.total) - Number(purchase.paid);
+              return (
+                <li key={purchase.id} className="px-5 py-3">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <span dir="ltr" className="num font-medium">P-{String(purchase.seq).padStart(4, '0')}</span>
+                    <span className="flex-1">{purchase.supplier.name}</span>
+                    <span className="num text-sm text-muted">{formatDate(purchase.createdAt)}</span>
+                    {owed > 0 && <span className="text-sm text-selvedge">آجل <span className="num">{egp(owed)}</span></span>}
+                    <span className="num w-28 text-end font-semibold">{egp(purchase.total)}</span>
+                  </div>
+                  <p className="mt-0.5 truncate text-sm text-muted">
+                    <span className="num">{num(sum(purchase.items, (item) => item.quantity))}</span> قطعة — {[...new Set(purchase.items.map((item) => item.variant.product.name))].join('، ')}
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Panel>
+
+      {adding && <SupplierModal onClose={() => setAdding(false)} onDone={() => (setAdding(false), reload())} />}
+      {paying && <PaymentModal supplier={paying} onClose={() => setPaying(null)} onDone={() => (setPaying(null), reload())} />}
+      {receiving && suppliers && <PurchaseModal suppliers={suppliers} onClose={() => setReceiving(false)} onDone={() => (setReceiving(false), reload())} />}
+    </div>
+  );
+}
+
+function SupplierModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const { busy, run } = useAction();
+  const [form, setForm] = useState({ name: '', phone: '', notes: '' });
+  return (
+    <Modal
+      title="مورد جديد"
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>إلغاء</Button>
+          <Button variant="primary" busy={busy} disabled={form.name.trim().length < 2} onClick={async () => (await run(() => api('/suppliers', { body: form }), 'اتضاف المورد')) && onDone()}>
+            أضف المورد
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Field label="اسم المورد أو المصنع">
+          <Input autoFocus value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+        </Field>
+        <Field label="الموبايل">
+          <Input dir="ltr" inputMode="tel" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
+        </Field>
+        <Field label="ملاحظات">
+          <Input value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
+function PaymentModal({ supplier, onClose, onDone }: { supplier: Supplier; onClose: () => void; onDone: () => void }) {
+  const { busy, run } = useAction();
+  const [amount, setAmount] = useState(String(supplier.balance));
+  const [note, setNote] = useState('');
+  const value = Number(amount);
+  return (
+    <Modal
+      title={`سداد لـ ${supplier.name}`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>إلغاء</Button>
+          <Button
+            variant="primary"
+            busy={busy}
+            disabled={!(value > 0) || value > supplier.balance}
+            onClick={async () => (await run(() => api(`/suppliers/${supplier.id}/payments`, { body: { amount: value, note: note || undefined } }), 'اتسجّل السداد')) && onDone()}
+          >
+            سجّل السداد
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <p className="rounded-tag bg-canvas px-3 py-2">
+          الباقي عليك: <span className="num font-semibold">{egp(supplier.balance)}</span>
+        </p>
+        <Field label="المبلغ المدفوع">
+          <Input type="number" min={0} max={supplier.balance} dir="ltr" value={amount} onChange={(event) => setAmount(event.target.value)} />
+        </Field>
+        <Field label="ملاحظة (اختياري)">
+          <Input placeholder="مثلاً: تحويل بنكي" value={note} onChange={(event) => setNote(event.target.value)} />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
+interface Batch {
+  product: Product;
+  unitCost: string;
+  quantities: Record<string, number | undefined>;
+}
+
+function PurchaseModal({ suppliers, onClose, onDone }: { suppliers: Supplier[]; onClose: () => void; onDone: () => void }) {
+  const { busy, run } = useAction();
+  const [supplierId, setSupplierId] = useState(suppliers[0].id);
+  const [invoiceNo, setInvoiceNo] = useState('');
+  const [batches, setBatches] = useState<Batch[]>([]);
+  const [paid, setPaid] = useState('');
+  const [searching, setSearching] = useState(false);
+
+  const update = (productId: string, patch: Partial<Batch>) =>
+    setBatches((current) => current.map((batch) => (batch.product.id === productId ? { ...batch, ...patch } : batch)));
+
+  const items = batches.flatMap((batch) =>
+    batch.product.variants.flatMap((variant) => {
+      const quantity = batch.quantities[cellKey(variant.color, variant.size)] ?? 0;
+      return quantity > 0 ? [{ variantId: variant.id, quantity, unitCost: Number(batch.unitCost) || 0 }] : [];
+    }),
+  );
+  const total = sum(items, (item) => item.quantity * item.unitCost);
+  const paidValue = paid === '' ? total : Number(paid);
+  const valid = items.length > 0 && batches.every((batch) => Number(batch.unitCost) > 0) && paidValue <= total;
+
+  async function save() {
+    const saved = await run(
+      () => api('/purchases', { body: { supplierId, invoiceNo: invoiceNo || undefined, paid: paidValue, items } }),
+      'اتسجّلت فاتورة الشراء ودخلت البضاعة المخزن',
+    );
+    if (saved) onDone();
+  }
+
+  if (searching) {
+    return (
+      <ProductPicker
+        title="الموديل اللي وصل"
+        onClose={() => setSearching(false)}
+        onPick={(product) => {
+          setSearching(false);
+          if (!batches.some((batch) => batch.product.id === product.id)) {
+            setBatches([...batches, { product, unitCost: product.costPrice ? String(Number(product.costPrice)) : '', quantities: {} }]);
+          }
+        }}
+      />
+    );
+  }
+
+  return (
+    <Modal
+      title="فاتورة شراء"
+      onClose={onClose}
+      wide
+      footer={
+        <>
+          <span className="me-auto self-center text-sm text-muted">
+            {items.length > 0 && (
+              <>
+                <span className="num">{num(sum(items, (item) => item.quantity))}</span> قطعة — الإجمالي <span className="num font-semibold text-ink">{egp(total)}</span>
+              </>
+            )}
+          </span>
+          <Button onClick={onClose}>إلغاء</Button>
+          <Button variant="primary" busy={busy} disabled={!valid} onClick={save}>
+            سجّل الفاتورة
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Field label="المورد">
+          <Select value={supplierId} onChange={(event) => setSupplierId(event.target.value)}>
+            {suppliers.map((supplier) => (
+              <option key={supplier.id} value={supplier.id}>
+                {supplier.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="رقم فاتورة المورد">
+          <Input dir="ltr" value={invoiceNo} onChange={(event) => setInvoiceNo(event.target.value)} />
+        </Field>
+        <Field label="دفعت دلوقتي" hint="سيبها فاضية لو دفعت الفاتورة كلها.">
+          <Input type="number" min={0} dir="ltr" placeholder={String(total)} value={paid} onChange={(event) => setPaid(event.target.value)} />
+        </Field>
+      </div>
+
+      {batches.map((batch) => {
+        const matrix = matrixFromVariants(batch.product.variants);
+        const missing = new Set(
+          matrix.colors.flatMap((color) => matrix.sizes.map((size) => cellKey(color.name, size))).filter((key) => matrix.values[key] === undefined),
+        );
+        return (
+          <section key={batch.product.id} className="mt-5 rounded-tag border border-line p-4">
+            <div className="mb-3 flex flex-wrap items-end gap-3">
+              <div className="min-w-0 flex-1">
+                <h3 className="truncate font-semibold">{batch.product.name}</h3>
+                <p className="num text-sm text-muted">{batch.product.modelCode}</p>
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                تكلفة القطعة
+                <Input type="number" min={0} dir="ltr" value={batch.unitCost} onChange={(event) => update(batch.product.id, { unitCost: event.target.value })} className="w-24" />
+              </label>
+              <button type="button" aria-label={`شيل ${batch.product.name}`} onClick={() => setBatches(batches.filter((other) => other !== batch))} className="p-2 text-muted hover:text-selvedge">
+                <Trash2 className="size-4" />
+              </button>
+            </div>
+            <VariantMatrix
+              colors={matrix.colors}
+              sizes={matrix.sizes}
+              values={batch.quantities}
+              disabledKeys={missing}
+              onChange={(key, quantity) => update(batch.product.id, { quantities: { ...batch.quantities, [key]: quantity } })}
+            />
+          </section>
+        );
+      })}
+
+      <Button className="mt-4" onClick={() => setSearching(true)}>
+        <Plus className="size-4" aria-hidden />
+        {batches.length === 0 ? 'اختار الموديل اللي وصل' : 'موديل كمان'}
+      </Button>
+      {batches.length === 0 && <p className="mt-2 text-sm text-muted">لو الموديل جديد خالص، ضيفه الأول من «الموديلات والجرد» بكميات صفر.</p>}
+    </Modal>
+  );
+}

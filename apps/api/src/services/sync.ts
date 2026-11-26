@@ -2,6 +2,7 @@ import { prisma } from '../db.js';
 import { getSetting } from '../lib/settings.js';
 import { pushProduct, pushStock } from './woo.js';
 import { closeExpiredOrders } from './orders.js';
+import { backupIfDue } from './backup.js';
 
 const MAX_ATTEMPTS = 5;
 let running = false;
@@ -48,4 +49,9 @@ export function startBackgroundJobs() {
   setInterval(() => runSyncQueue().catch(console.error), 15_000);
   setInterval(() => closeExpiredOrders().catch(console.error), 10 * 60_000);
   closeExpiredOrders().catch(console.error);
+  // Daily backups are opt-in: they need pg_dump on the server and a place to keep the files.
+  if (process.env.BACKUP_DIR) {
+    setInterval(() => backupIfDue().catch(console.error), 60 * 60_000);
+    backupIfDue().catch(console.error);
+  }
 }

@@ -2,6 +2,15 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.js';
 import { requireAdmin, requireAuth } from '../lib/auth.js';
+import { HttpError, money, notFound } from '../lib/http.js';
+import { audit } from '../lib/audit.js';
+
+/** Shipments a carrier has delivered and collected cash for, but not yet handed over. */
+const unsettledWhere = {
+  settlementId: null,
+  codAmount: { gt: 0 },
+  order: { status: { in: ['DELIVERED', 'PARTIALLY_RETURNED', 'CLOSED'] as ('DELIVERED' | 'PARTIALLY_RETURNED' | 'CLOSED')[] } },
+};
 
 export const carriersRouter = Router();
 carriersRouter.use(requireAuth);
@@ -22,11 +31,21 @@ const carrierSchema = z.object({
 carriersRouter.get('/carriers', async (req, res) => {
   const carriers = await prisma.carrier.findMany({
     orderBy: { createdAt: 'asc' },
-    include: { _count: { select: { shipments: true } } },
+    include: { _count: { select: { shipments: true } }, shipments: { where: unsettledWhere, select: { codAmount: true, fee: true } } },
   });
   // API credentials are only ever sent to admins.
   const isAdmin = req.user!.role === 'ADMIN';
-  res.json(carriers.map((carrier) => (isAdmin ? carrier : { ...carrier, credentials: null, apiBaseUrl: null })));
+  res.json(
+    carriers.map(({ shipments, ...carrier }) => ({
+      ...(isAdmin ? carrier : { ...carrier, credentials: null, apiBaseUrl: null }),
+      // Cash the carrier is holding, and what is left after its own fees.
+      due: {
+        count: shipments.length,
+        collected: money(shipments.reduce((sum, shipment) => sum + Number(shipment.codAmount), 0)),
+        fees: money(shipments.reduce((sum, shipment) => sum + Number(shipment.fee), 0)),
+      },
+    })),
+  );
 });
 
 const toData = (body: Partial<z.infer<typeof carrierSchema>>) => ({
@@ -46,4 +65,34 @@ carriersRouter.post('/carriers', requireAdmin, async (req, res) => {
 carriersRouter.patch('/carriers/:id', requireAdmin, async (req, res) => {
   const body = carrierSchema.partial().parse(req.body);
   res.json(await prisma.carrier.update({ where: { id: String(req.params.id) }, data: toData(body) }));
+});
+
+carriersRouter.get('/carriers/:id/unsettled', requireAdmin, async (req, res) => {
+  const shipments = await prisma.shipment.findMany({
+    where: { ...unsettledWhere, carrierId: String(req.params.id) },
+    include: { order: { select: { seq: true, customerName: true, deliveredAt: true } } },
+    orderBy: { createdAt: 'asc' },
+  });
+  res.json(shipments);
+});
+
+/** The carrier handed over cash: mark the shipments it covers as settled. */
+carriersRouter.post('/carriers/:id/settle', requireAdmin, async (req, res) => {
+  const body = z
+    .object({ shipmentIds: z.array(z.string()).min(1), amount: z.number().min(0), note: z.string().trim().max(200).optional() })
+    .parse(req.body);
+  const carrier = await prisma.carrier.findUnique({ where: { id: String(req.params.id) } });
+  if (!carrier) throw notFound('شركة الشحن');
+
+  const settlement = await prisma.$transaction(async (tx) => {
+    const created = await tx.carrierSettlement.create({ data: { carrierId: carrier.id, amount: body.amount, note: body.note || null } });
+    const updated = await tx.shipment.updateMany({
+      where: { ...unsettledWhere, carrierId: carrier.id, id: { in: body.shipmentIds } },
+      data: { settlementId: created.id },
+    });
+    if (updated.count !== body.shipmentIds.length) throw new HttpError(409, 'فيه شحنات اتسوّت قبل كده — حدّث الصفحة');
+    await audit(tx, req.user, 'carrier.settle', `توريد ${body.amount} ج.م من ${carrier.name} عن ${updated.count} شحنة`);
+    return created;
+  });
+  res.status(201).json(settlement);
 });

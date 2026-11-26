@@ -12,6 +12,8 @@ import {
   returnOrderItems,
 } from '../services/orders.js';
 import { createShipment } from '../services/carriers.js';
+import { audit } from '../lib/audit.js';
+import { getSetting } from '../lib/settings.js';
 
 export const ordersRouter = Router();
 ordersRouter.use(requireAuth);
@@ -132,11 +134,24 @@ ordersRouter.post('/orders/:id/return', async (req, res) => {
   const { items } = z
     .object({ items: z.array(z.object({ itemId: z.string(), quantity: z.number().int().positive() })).min(1) })
     .parse(req.body);
-  res.json(await prisma.$transaction((tx) => returnOrderItems(tx, String(req.params.id), items, req.user!.id)));
+  const order = await prisma.$transaction(async (tx) => {
+    const returned = await returnOrderItems(tx, String(req.params.id), items, req.user!.id);
+    await audit(tx, req.user, 'order.return', `استلام مرتجع من طلب أونلاين رقم ${returned.seq} (${returned.customerName})`);
+    return returned;
+  });
+  res.json(order);
 });
 
 ordersRouter.post('/orders/:id/cancel', async (req, res) => {
-  res.json(await prisma.$transaction((tx) => cancelOnlineOrder(tx, String(req.params.id), req.user!.id)));
+  if (req.user!.role !== 'ADMIN' && !(await getSetting('permissions')).cashierCanCancelOrders) {
+    throw new HttpError(403, 'إلغاء الطلبات محتاج المدير');
+  }
+  const order = await prisma.$transaction(async (tx) => {
+    const cancelled = await cancelOnlineOrder(tx, String(req.params.id), req.user!.id);
+    await audit(tx, req.user, 'order.cancel', `إلغاء طلب أونلاين رقم ${cancelled.seq} (${cancelled.customerName})`);
+    return cancelled;
+  });
+  res.json(order);
 });
 
 /** Close early, before the window ends (customer confirmed they are keeping it). */

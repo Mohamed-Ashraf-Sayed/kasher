@@ -7,6 +7,7 @@ import { api, fetcher } from '@/lib/api';
 import { egp, formatDateTime, num, paymentLabels, saleNumber, sum } from '@/lib/format';
 import type { Sale } from '@/lib/types';
 import { Badge, Button, Empty, Input, Loading, Modal, PageHeader, Panel, useAction } from '@/components/ui';
+import { ExchangeModal } from '@/components/exchange';
 
 export default function SalesPage() {
   const [query, setQuery] = useState('');
@@ -16,7 +17,7 @@ export default function SalesPage() {
 
   return (
     <div className="mx-auto max-w-5xl p-4 sm:p-8">
-      <PageHeader title="الفواتير" description="فواتير المحل. افتح أي فاتورة عشان تشوف تفاصيلها أو تسجّل مرتجع منها." />
+      <PageHeader title="الفواتير" description="فواتير المحل. افتح أي فاتورة عشان تسجّل مرتجع أو استبدال منها." />
       <div className="relative mb-4 max-w-md">
         <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
         <Input aria-label="ابحث في الفواتير" placeholder="رقم الفاتورة أو موبايل العميل" value={query} onChange={(event) => setQuery(event.target.value)} className="ps-9" />
@@ -58,7 +59,8 @@ function SaleModal({ sale, onClose, onChanged }: { sale: Sale; onClose: () => vo
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const items = Object.entries(quantities).filter(([, quantity]) => quantity > 0).map(([itemId, quantity]) => ({ itemId, quantity }));
   // A discounted invoice refunds what was actually paid for each piece.
-  const paidRatio = Number(sale.subtotal) > 0 ? Number(sale.total) / Number(sale.subtotal) : 1;
+  const paidRatio = Number(sale.subtotal) > 0 ? (Number(sale.subtotal) - Number(sale.discount)) / Number(sale.subtotal) : 1;
+  const [exchanging, setExchanging] = useState(false);
   const refund =
     Math.round(sum(items, (entry) => entry.quantity * Number(sale.items.find((item) => item.id === entry.itemId)?.unitPrice ?? 0)) * paidRatio * 100) / 100;
 
@@ -69,6 +71,23 @@ function SaleModal({ sale, onClose, onChanged }: { sale: Sale; onClose: () => vo
     }
   }
 
+  if (exchanging) {
+    return (
+      <ExchangeModal
+        sale={sale}
+        returns={items}
+        credit={refund}
+        onClose={() => setExchanging(false)}
+        onDone={() => {
+          setExchanging(false);
+          setQuantities({});
+          onChanged();
+          onClose();
+        }}
+      />
+    );
+  }
+
   return (
     <Modal
       title={`فاتورة ${saleNumber(sale.seq)}`}
@@ -76,8 +95,11 @@ function SaleModal({ sale, onClose, onChanged }: { sale: Sale; onClose: () => vo
       footer={
         <>
           <Button onClick={onClose}>إغلاق</Button>
-          <Button variant="primary" busy={busy} disabled={items.length === 0} onClick={returnItems}>
-            {refund > 0 ? `سجّل مرتجع — ردّ ${egp(refund)}` : 'سجّل مرتجع'}
+          <Button busy={busy} disabled={items.length === 0} onClick={returnItems}>
+            {refund > 0 ? `مرتجع — ردّ ${egp(refund)}` : 'مرتجع بفلوس'}
+          </Button>
+          <Button variant="primary" disabled={items.length === 0} onClick={() => setExchanging(true)}>
+            استبدال بقطعة تانية
           </Button>
         </>
       }
@@ -85,6 +107,8 @@ function SaleModal({ sale, onClose, onChanged }: { sale: Sale; onClose: () => vo
       <p className="mb-4 text-sm text-muted">
         {formatDateTime(sale.createdAt)} — {sale.cashier.name} — {paymentLabels[sale.paymentMethod]}
       </p>
+      {Number(sale.exchangeCredit) > 0 && <p className="mb-2 text-sm text-muted">فاتورة استبدال — رصيد المرتجع <span className="num">{egp(sale.exchangeCredit)}</span></p>}
+      <p className="mb-1 text-sm text-muted">حدّد عدد القطع اللي راجعة، وبعدها اختار مرتجع أو استبدال.</p>
       <ul className="divide-y divide-line">
         {sale.items.map((item) => {
           const max = item.quantity - item.returnedQty;
@@ -100,7 +124,7 @@ function SaleModal({ sale, onClose, onChanged }: { sale: Sale; onClose: () => vo
               <span className="num w-20 text-end">{num(Number(item.unitPrice) * item.quantity)}</span>
               {max > 0 && (
                 <label className="flex items-center gap-2 text-sm text-muted">
-                  مرتجع
+                  راجع
                   <Input
                     type="number"
                     min={0}

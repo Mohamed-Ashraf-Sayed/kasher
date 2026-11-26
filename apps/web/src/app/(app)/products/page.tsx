@@ -4,7 +4,7 @@ import { useState } from 'react';
 import useSWR from 'swr';
 import { Globe, Plus, Search } from 'lucide-react';
 import { api, fetcher } from '@/lib/api';
-import { egp, formatDateTime, num, sum } from '@/lib/format';
+import { egp, formatDateTime, num, priceNow, sum } from '@/lib/format';
 import type { Product } from '@/lib/types';
 import { Badge, Button, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Panel, Swatch, cx, useAction } from '@/components/ui';
 import { matrixFromVariants } from '@/components/matrix';
@@ -87,7 +87,10 @@ export default function ProductsPage() {
                       <p className={cx('num text-lg font-semibold', stock === 0 && 'text-selvedge')}>{num(stock)}</p>
                       <p className="text-xs text-muted">{soldOut > 0 ? `${soldOut} مقاس خلص` : 'قطعة'}</p>
                     </div>
-                    <p className="num w-24 text-end font-semibold">{egp(product.price)}</p>
+                    <p className="num w-24 text-end font-semibold">
+                      {egp(priceNow(product))}
+                      {product.salePrice && <s className="block text-xs font-normal text-muted">{num(product.price)}</s>}
+                    </p>
                   </button>
                 </li>
               );
@@ -247,7 +250,8 @@ function ModelModal({ product, canEdit, onClose, onSaved }: { product: Product; 
     >
       <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2">
         <span className="num text-sm text-muted">{product.modelCode}</span>
-        <span className="num text-xl font-semibold">{egp(product.price)}</span>
+        <span className="num text-xl font-semibold">{egp(priceNow(product))}</span>
+        {product.salePrice && <Badge tone="alert">عرض — كان {num(product.price)}</Badge>}
         {product.category && <Badge>{product.category.name}</Badge>}
         {product.wooId ? (
           <Badge tone="ok">على الموقع{product.wooSyncedAt ? ` — آخر مزامنة ${formatDateTime(product.wooSyncedAt)}` : ''}</Badge>
@@ -319,11 +323,12 @@ function ModelDetails({ product, onSaved }: { product: Product; onSaved: () => v
     name: product.name,
     category: product.category?.name ?? '',
     price: String(Number(product.price)),
+    salePrice: product.salePrice ? String(Number(product.salePrice)) : '',
     costPrice: product.costPrice ? String(Number(product.costPrice)) : '',
     description: product.description ?? '',
   });
   const [images, setImages] = useState(product.images);
-  const valid = form.name.trim().length >= 2 && Number(form.price) > 0;
+  const valid = form.name.trim().length >= 2 && Number(form.price) > 0 && (form.salePrice === '' || (Number(form.salePrice) > 0 && Number(form.salePrice) < Number(form.price)));
 
   async function save() {
     const saved = await run(
@@ -334,6 +339,7 @@ function ModelDetails({ product, onSaved }: { product: Product; onSaved: () => v
             name: form.name,
             category: form.category || null,
             price: Number(form.price),
+            salePrice: form.salePrice ? Number(form.salePrice) : null,
             costPrice: form.costPrice ? Number(form.costPrice) : null,
             description: form.description || null,
             images,
@@ -357,7 +363,10 @@ function ModelDetails({ product, onSaved }: { product: Product; onSaved: () => v
         <Field label="سعر البيع" hint="السعر الجديد بيتبعت للموقع مع الحفظ.">
           <Input type="number" min={0} dir="ltr" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} />
         </Field>
-        <Field label="التكلفة">
+        <Field label="سعر العرض" hint="سيبه فاضي لو مفيش عرض. لازم يكون أقل من سعر البيع، والسعر القديم بيظهر مشطوب.">
+          <Input type="number" min={0} dir="ltr" value={form.salePrice} onChange={(event) => setForm({ ...form, salePrice: event.target.value })} />
+        </Field>
+        <Field label="التكلفة" hint="بتتحدّث لوحدها بالمتوسط مع كل فاتورة شراء.">
           <Input type="number" min={0} dir="ltr" value={form.costPrice} onChange={(event) => setForm({ ...form, costPrice: event.target.value })} />
         </Field>
       </div>
