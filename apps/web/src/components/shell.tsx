@@ -141,8 +141,8 @@ export function Shell({ children }: { children: ReactNode }) {
         <ToastProvider>
           <div className="flex min-h-dvh flex-col lg:flex-row">
             {/* Desktop: sections down the side. */}
-            <aside className="hidden w-[15.5rem] shrink-0 border-e border-line bg-surface lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col print:hidden">
-              <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-line px-4">
+            <aside className="hidden w-[15.5rem] shrink-0 border-e border-line bg-canvas lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col print:hidden">
+              <div className="flex h-14 shrink-0 items-center gap-2.5 px-4">
                 <BrandMark className="size-8" />
                 <div className="leading-tight">
                   <Wordmark className="text-[15px] text-ink" />
@@ -153,7 +153,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <nav className="flex-1 overflow-y-auto px-3 py-3" aria-label="الأقسام">
                 {groups.map((group) => (
                   <div key={group.title ?? 'home'} className="mb-4 last:mb-0">
-                    {group.title && <p className="mb-1 px-2.5 text-[11px] font-semibold text-faint">{group.title}</p>}
+                    {group.title && <p className="mb-1 px-2.5 text-[11px] font-medium text-faint">{group.title}</p>}
                     <ul className="space-y-0.5">
                       {group.items.map((item) => {
                         const active = isActive(item.href);
@@ -164,8 +164,8 @@ export function Shell({ children }: { children: ReactNode }) {
                               href={item.href}
                               aria-current={active ? 'page' : undefined}
                               className={cx(
-                                'group flex h-9 items-center gap-2.5 rounded-tag px-2.5 text-[13.5px] transition-colors',
-                                active ? 'bg-denim-soft font-semibold text-denim-strong' : 'font-medium text-body hover:bg-subtle hover:text-ink',
+                                'group flex h-[34px] items-center gap-2.5 rounded-tag px-2.5 text-[13px] transition-colors',
+                                active ? 'bg-surface font-medium text-ink shadow-control' : 'text-muted hover:bg-hover hover:text-ink',
                               )}
                             >
                               <item.icon className={cx('size-[17px] shrink-0', active ? 'text-denim' : 'text-faint group-hover:text-muted')} strokeWidth={active ? 2.2 : 1.9} aria-hidden />
@@ -185,7 +185,7 @@ export function Shell({ children }: { children: ReactNode }) {
               </nav>
 
               <div className="flex items-center gap-2.5 border-t border-line p-3">
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-denim-soft text-sm font-semibold text-denim-strong" aria-hidden>
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-denim to-[#22d3ee] text-[13px] font-semibold text-white" aria-hidden>
                   {initials(user.name)}
                 </span>
                 <div className="min-w-0 flex-1 leading-tight">
@@ -200,7 +200,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
             <div className="flex min-w-0 flex-1 flex-col">
               {/* Top bar: search, the state of the till, and the one action staff reach for most. */}
-              <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface/85 px-4 backdrop-blur lg:px-6 print:hidden">
+              <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-3 border-b border-line bg-canvas/85 px-4 backdrop-blur lg:px-6 print:hidden">
                 <span className="flex items-center gap-2 lg:hidden">
                   <BrandMark className="size-7" />
                   <Wordmark className="text-sm text-ink" />
@@ -208,7 +208,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 <button
                   type="button"
                   onClick={() => setSearching(true)}
-                  className="ms-auto flex h-9 items-center gap-2 rounded-tag border border-line bg-subtle px-3 text-[13px] text-muted transition-colors hover:border-line-strong hover:text-ink lg:ms-0 lg:w-80"
+                  className="ms-auto flex h-8 items-center gap-2 rounded-tag bg-surface px-3 text-[12.5px] text-faint shadow-control transition-colors hover:text-ink lg:ms-0 lg:w-80"
                 >
                   <Search className="size-4 shrink-0" aria-hidden />
                   <span className="hidden flex-1 text-start sm:block">ابحث عن شاشة أو موديل</span>
@@ -220,14 +220,17 @@ export function Shell({ children }: { children: ReactNode }) {
                 {canSell && shift !== undefined && (
                   <Link
                     href="/shift"
-                    className="hidden items-center gap-2 rounded-full border border-line px-3 py-1 text-[13px] font-medium text-body hover:bg-subtle sm:flex"
+                    className="hidden h-8 items-center gap-2 rounded-full bg-surface px-3 text-[12px] font-medium text-body shadow-control hover:text-ink sm:flex"
                   >
-                    <span className={cx('size-2 rounded-full', shift ? 'bg-ok' : 'bg-faint')} aria-hidden />
+                    <span className="relative flex size-2" aria-hidden>
+                      {shift && <span className="animate-ping-soft absolute inset-0 rounded-full bg-ok" />}
+                      <span className={cx('relative size-2 rounded-full', shift ? 'bg-ok' : 'bg-faint')} />
+                    </span>
                     {shift ? 'الوردية مفتوحة' : 'مفيش وردية مفتوحة'}
                   </Link>
                 )}
                 {canSell && !pathname.startsWith('/pos') && (
-                  <Link href="/pos" className="hidden h-9 items-center gap-1.5 rounded-tag bg-denim px-3.5 text-sm font-medium text-white shadow-xs transition-colors hover:bg-denim-strong sm:inline-flex">
+                  <Link href="/pos" className="hidden h-8 items-center gap-1.5 rounded-tag bg-denim px-3 text-[12.5px] font-medium text-white shadow-[0_1px_2px_rgb(0_0_0/0.16),inset_0_1px_0_rgb(255_255_255/0.16)] transition-colors hover:bg-denim-strong sm:inline-flex">
                     <Plus className="size-4" aria-hidden />
                     بيع جديد
                   </Link>

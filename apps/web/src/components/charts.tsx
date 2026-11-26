@@ -175,22 +175,270 @@ export function ChartLegend() {
   );
 }
 
-/** A week at a glance beside a headline number. Oldest at the right, like the main chart. */
-export function Sparkline({ values, className }: { values: number[]; className?: string }) {
-  const width = 96;
-  const height = 32;
-  const max = Math.max(...values, 1);
-  const points = values.map((value, index) => {
-    const x = width - 3 - (index / Math.max(1, values.length - 1)) * (width - 6);
-    return [x, height - 3 - (value / max) * (height - 8)] as const;
-  });
-  const line = points.map(([x, yValue], index) => `${index ? 'L' : 'M'}${x.toFixed(1)},${yValue.toFixed(1)}`).join(' ');
-  const [lastX, lastY] = points[points.length - 1];
+/** A pale trend under a headline number: line with a fading fill. Oldest value at the right. */
+export function Sparkline({ values, width = 96, height = 34, className }: { values: number[]; width?: number; height?: number; className?: string }) {
+  const id = useId().replace(/[^a-zA-Z0-9]/g, '');
+  if (values.length < 2) return <svg width={width} height={height} className={className} aria-hidden />;
+  const max = Math.max(...values) || 1;
+  const points = values.map((value, index) => [width - (index / (values.length - 1)) * width, height - 3 - (value / max) * (height - 6)] as const);
+  const line = points.map(([x, y], index) => `${index ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} className={className} aria-hidden>
-      <path d={`${line} L${lastX},${height} L${points[0][0]},${height} Z`} className="fill-denim/[0.08]" />
-      <path d={line} fill="none" className="stroke-denim" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-      <circle cx={lastX} cy={lastY} r={3} className="fill-denim stroke-surface" strokeWidth={2} />
+    <svg width={width} height={height} className={`overflow-visible ${className ?? ''}`} aria-hidden>
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="var(--color-denim)" stopOpacity={0.28} />
+          <stop offset="1" stopColor="var(--color-denim)" stopOpacity={0} />
+        </linearGradient>
+      </defs>
+      <path d={`${line} L0 ${height} L${width} ${height}Z`} fill={`url(#${id})`} />
+      <path d={line} fill="none" strokeWidth={1.6} strokeLinejoin="round" strokeLinecap="round" className="stroke-denim" />
     </svg>
+  );
+}
+
+/** A share of a whole as a ring. */
+export function Ring({ value, size = 42 }: { value: number; size?: number }) {
+  const radius = 16;
+  const length = 2 * Math.PI * radius;
+  return (
+    <svg width={size} height={size} viewBox="0 0 42 42" className="-rotate-90" aria-hidden>
+      <circle cx="21" cy="21" r={radius} fill="none" strokeWidth="5" className="stroke-hover" />
+      <circle cx="21" cy="21" r={radius} fill="none" strokeWidth="5" strokeLinecap="round" strokeDasharray={length} strokeDashoffset={length * (1 - Math.min(1, Math.max(0, value)))} className="stroke-denim transition-[stroke-dashoffset] duration-700" />
+    </svg>
+  );
+}
+
+const AREA_HEIGHT = 264;
+const PAD = { axis: 46, far: 16, top: 18, bottom: 28 };
+
+interface AreaChartProps {
+  /** Values for the period, oldest first. */
+  current: number[];
+  /** Same length, the period before; drawn dashed when given. */
+  previous: number[] | null;
+  dates: string[];
+  format: (value: number) => string;
+  /** Changing it replays the draw-in. */
+  replayKey: string;
+}
+
+/**
+ * The period as a smooth line over a fading fill, with the previous period dashed behind it
+ * and a crosshair that reads out both. Time runs right to left; today is at the far end.
+ */
+export function AreaChart({ current, previous, dates, format, replayKey }: AreaChartProps) {
+  const frame = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  const [hover, setHover] = useState(-1);
+  const gradient = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const tableId = useId();
+
+  useEffect(() => {
+    if (!frame.current) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
+    observer.observe(frame.current);
+    return () => observer.disconnect();
+  }, []);
+
+  const count = current.length;
+  const innerWidth = Math.max(10, width - PAD.axis - PAD.far);
+  const innerHeight = AREA_HEIGHT - PAD.top - PAD.bottom;
+  const rawMax = Math.max(1, ...current, ...(previous ?? []));
+  const magnitude = 10 ** Math.floor(Math.log10(rawMax));
+  const max = Math.ceil(rawMax / (magnitude / 2)) * (magnitude / 2);
+  // Index 0 (oldest) sits beside the axis on the right; the last point is at the left edge.
+  const x = (index: number) => width - PAD.axis - (count === 1 ? innerWidth / 2 : (index / (count - 1)) * innerWidth);
+  const y = (value: number) => PAD.top + innerHeight - (value / max) * innerHeight;
+  const smooth = (values: number[]) => {
+    const points = values.map((value, index) => [x(index), y(value)]);
+    let path = `M${points[0][0]},${points[0][1]}`;
+    for (let index = 1; index < points.length; index++) {
+      const [x0, y0] = points[index - 1];
+      const [x1, y1] = points[index];
+      const mid = (x0 + x1) / 2;
+      path += ` C${mid},${y0} ${mid},${y1} ${x1},${y1}`;
+    }
+    return path;
+  };
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((share) => share * max);
+  const xTickCount = Math.min(width < 520 ? 3 : 6, count);
+  const short = (value: number) => (value >= 1000 ? `${(value / 1000).toFixed(value >= 10_000 ? 0 : 1)}k` : value.toFixed(0));
+  const baseline = PAD.top + innerHeight;
+
+  return (
+    <div ref={frame} className="relative" style={{ height: AREA_HEIGHT }}>
+      {width > 0 && count > 0 && (
+        <svg
+          width={width}
+          height={AREA_HEIGHT}
+          role="img"
+          aria-describedby={tableId}
+          className="block touch-none select-none"
+          onPointerMove={(event) => {
+            const box = event.currentTarget.getBoundingClientRect();
+            const fromRight = box.right - event.clientX - PAD.axis;
+            setHover(Math.max(0, Math.min(count - 1, Math.round((fromRight / innerWidth) * (count - 1)))));
+          }}
+          onPointerLeave={() => setHover(-1)}
+        >
+          <defs>
+            <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="var(--color-denim)" stopOpacity={0.3} />
+              <stop offset="1" stopColor="var(--color-denim)" stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          {ticks.map((tick, index) => (
+            <g key={tick}>
+              <line x1={PAD.far} x2={width - PAD.axis} y1={y(tick)} y2={y(tick)} stroke="rgb(0 0 0 / 0.06)" strokeDasharray={index ? '2 4' : undefined} />
+              <text x={width - PAD.axis + 8} y={y(tick) + 3.5} textAnchor="start" direction="ltr" fontSize="10.5" className="num fill-faint">
+                {short(tick)}
+              </text>
+            </g>
+          ))}
+          {Array.from({ length: xTickCount }, (_, tick) => {
+            const index = Math.round((tick / Math.max(1, xTickCount - 1)) * (count - 1));
+            return (
+              <text key={tick} x={x(index)} y={AREA_HEIGHT - 8} textAnchor={tick === 0 ? 'end' : tick === xTickCount - 1 ? 'start' : 'middle'} fontSize="10.5" className="num fill-faint">
+                {index === count - 1 ? 'النهارده' : dayLabel(dates[index])}
+              </text>
+            );
+          })}
+          <g key={replayKey}>
+            {previous && <path d={smooth(previous)} fill="none" strokeWidth={1.5} strokeDasharray="4 4" className="stroke-faint" />}
+            <path d={`${smooth(current)} L${x(count - 1)},${baseline} L${x(0)},${baseline}Z`} fill={`url(#${gradient})`} className="animate-settle" />
+            <path d={smooth(current)} fill="none" strokeWidth={2.2} strokeLinecap="round" pathLength={1} className="animate-draw stroke-denim" />
+            <circle cx={x(count - 1)} cy={y(current[count - 1])} r={4} className="fill-denim" />
+            <circle cx={x(count - 1)} cy={y(current[count - 1])} r={4} className="animate-ping-soft fill-denim" style={{ transformOrigin: `${x(count - 1)}px ${y(current[count - 1])}px` }} />
+          </g>
+          {hover >= 0 && (
+            <g>
+              <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={baseline} className="stroke-line-strong" />
+              {previous && <circle cx={x(hover)} cy={y(previous[hover])} r={3.5} strokeWidth={2} className="fill-surface stroke-faint" />}
+              <circle cx={x(hover)} cy={y(current[hover])} r={5} strokeWidth={2.5} className="fill-surface stroke-denim" />
+            </g>
+          )}
+        </svg>
+      )}
+
+      {hover >= 0 && width > 0 && (
+        <div
+          className="pointer-events-none absolute top-3 z-10 w-[188px] rounded-[10px] border border-line-strong bg-surface p-2.5 text-[12px] shadow-[0_12px_30px_-10px_rgb(0_0_0/0.35)]"
+          style={{ left: x(hover) > 210 ? x(hover) - 200 : x(hover) + 12 }}
+        >
+          <p className="text-[11px] text-faint">
+            {weekdayLabel(dates[hover])} <span className="num">{dayLabel(dates[hover])}</span>
+          </p>
+          <p className="mt-1 flex items-baseline justify-between gap-3">
+            <span className="flex items-center gap-1.5">
+              <span className="size-2 rounded-full bg-denim" aria-hidden />
+              الفترة دي
+            </span>
+            <span className="num font-semibold">{format(current[hover])}</span>
+          </p>
+          {previous && (
+            <>
+              <p className="mt-0.5 flex items-baseline justify-between gap-3 text-muted">
+                <span className="flex items-center gap-1.5">
+                  <span className="h-0.5 w-2 bg-faint" aria-hidden />
+                  الفترة السابقة
+                </span>
+                <span className="num">{format(previous[hover])}</span>
+              </p>
+              {previous[hover] > 0 && (
+                <p className={`num mt-1 text-[11px] font-medium ${current[hover] >= previous[hover] ? 'text-ok' : 'text-selvedge'}`} dir="ltr">
+                  {current[hover] >= previous[hover] ? '▲' : '▼'} {Math.abs(Math.round(((current[hover] - previous[hover]) / previous[hover]) * 100))}%
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      <table id={tableId} className="sr-only">
+        <caption>القيم اليومية</caption>
+        <tbody>
+          {dates.map((date, index) => (
+            <tr key={date}>
+              <th scope="row">{dayLabel(date)}</th>
+              <td>{current[index]}</td>
+              {previous && <td>{previous[index]}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const seriesFill = ['var(--color-series-1)', 'var(--color-series-2)', 'var(--color-series-3)', 'var(--color-series-4)'];
+export const seriesColor = (index: number) => seriesFill[index % seriesFill.length];
+
+/** Shares of a total as a ring with the total in the middle. Segments are separated by a surface gap. */
+export function Donut({ values, label, total }: { values: number[]; label: string; total: string }) {
+  const radius = 44;
+  const length = 2 * Math.PI * radius;
+  const sum = values.reduce((all, value) => all + value, 0) || 1;
+  let offset = 0;
+  return (
+    <div className="relative size-[132px] shrink-0">
+      <svg viewBox="0 0 120 120" className="size-full -rotate-90" aria-hidden>
+        <circle cx="60" cy="60" r={radius} fill="none" strokeWidth="14" className="stroke-hover" />
+        {values.map((value, index) => {
+          const share = value / sum;
+          const dash = Math.max(0, share * length - 3);
+          const segment = <circle key={index} cx="60" cy="60" r={radius} fill="none" strokeWidth="14" strokeLinecap="butt" stroke={seriesColor(index)} strokeDasharray={`${dash} ${length - dash}`} strokeDashoffset={-offset * length} />;
+          offset += share;
+          return segment;
+        })}
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="num text-[15px] font-semibold tracking-tight text-ink">{total}</span>
+        <span className="text-[10.5px] text-faint">{label}</span>
+      </div>
+    </div>
+  );
+}
+
+const weekdays = [6, 0, 1, 2, 3, 4, 5]; // Saturday first, as the working week runs.
+const weekdayNames = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+export const hourLabel = (hour: number) => `${hour % 12 || 12}${hour < 12 ? 'ص' : 'م'}`;
+
+/** When the shop is busy: weekdays down, hours across, darker where more invoices were rung up. */
+export function BusyHours({ heat }: { heat: number[][] }) {
+  const active = heat.flatMap((row) => row.map((value, hour) => (value > 0 ? hour : -1))).filter((hour) => hour >= 0);
+  const first = Math.min(10, ...active);
+  const last = Math.max(22, ...active);
+  const hours = Array.from({ length: last - first + 1 }, (_, index) => first + index);
+  const max = Math.max(1, ...heat.flat());
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-separate border-spacing-[3px]" aria-label="عدد الفواتير حسب اليوم والساعة">
+        <tbody>
+          {weekdays.map((weekday) => (
+            <tr key={weekday}>
+              <th scope="row" className="pe-1.5 text-start text-[10.5px] font-normal whitespace-nowrap text-faint">{weekdayNames[weekday]}</th>
+              {hours.map((hour) => {
+                const value = heat[weekday][hour];
+                return (
+                  <td key={hour} title={`${weekdayNames[weekday]} ${hourLabel(hour)}: ${value} فاتورة`} className="h-[15px] min-w-[13px] rounded-[3px]" style={{ background: value ? `color-mix(in srgb, var(--color-denim) ${Math.round(18 + (value / max) * 82)}%, transparent)` : 'var(--color-hover)' }}>
+                    <span className="sr-only">{value}</span>
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td />
+            {hours.map((hour, index) => (
+              <td key={hour} className="num pt-0.5 text-center text-[9.5px] text-faint">
+                {index % 3 === 0 ? hourLabel(hour) : ''}
+              </td>
+            ))}
+          </tr>
+        </tfoot>
+      </table>
+    </div>
   );
 }

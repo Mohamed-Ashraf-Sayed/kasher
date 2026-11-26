@@ -44,7 +44,7 @@ export default function ShippingPage() {
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2">
           {carriers.map((carrier) => (
-            <li key={carrier.id} className="flex flex-col rounded-xl border border-line bg-surface p-5 shadow-xs">
+            <li key={carrier.id} className="flex flex-col rounded-card border border-line bg-surface p-5 shadow-xs">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 className="text-xl font-semibold">{carrier.name}</h2>

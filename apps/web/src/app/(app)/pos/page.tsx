@@ -409,7 +409,7 @@ export default function PosPage() {
                       type="button"
                       disabled={stock === 0}
                       onClick={() => setPicking(product)}
-                      className="group block w-full overflow-hidden rounded-xl border border-line bg-surface text-start shadow-xs transition-[border-color,box-shadow] hover:border-denim hover:shadow-card disabled:opacity-55"
+                      className="group block w-full overflow-hidden rounded-card border border-line bg-surface text-start shadow-xs transition-[border-color,box-shadow] hover:border-denim hover:shadow-card disabled:opacity-55"
                     >
                       <ProductVisual product={product} className="h-20 w-full" />
                       <div className="p-3">
@@ -471,7 +471,7 @@ export default function PosPage() {
               onClick={() => setMode(value)}
               className={cx(
                 'flex h-8 items-center justify-center gap-2 rounded-tag text-[13px] font-medium transition-colors',
-                mode === value ? 'bg-surface text-ink shadow-xs ring-1 ring-line' : 'text-muted hover:bg-black/[0.04] hover:text-ink',
+                mode === value ? 'bg-surface text-ink shadow-control' : 'text-faint hover:text-ink',
               )}
             >
               <Icon className="size-4" aria-hidden />

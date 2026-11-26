@@ -24,7 +24,7 @@ export default function ShiftPage() {
   return (
     <div className="mx-auto max-w-5xl p-4 sm:p-8">
       <PageHeader title="الوردية والتقارير" description="افتح الوردية برصيد الدرج، واقفلها بعدّ الفلوس آخر اليوم." />
-      <div className="mb-5 flex gap-1 overflow-x-auto" role="tablist">
+      <div className="mb-5 inline-flex max-w-full gap-0.5 overflow-x-auto rounded-[10px] border border-line bg-subtle p-0.5" role="tablist">
         {tabs.map(([value, label]) => (
           <button
             key={value}
@@ -33,8 +33,8 @@ export default function ShiftPage() {
             aria-selected={tab === value}
             onClick={() => setTab(value)}
             className={cx(
-              'flex h-8 shrink-0 items-center rounded-tag px-3 text-[13px] font-medium whitespace-nowrap transition-colors',
-              tab === value ? 'bg-surface text-ink shadow-xs ring-1 ring-line' : 'text-muted hover:bg-black/[0.04] hover:text-ink',
+              'flex h-7 shrink-0 items-center rounded-[8px] px-3 text-[12.5px] font-medium whitespace-nowrap transition-colors',
+              tab === value ? 'bg-surface text-ink shadow-control' : 'text-faint hover:text-ink',
             )}
           >
             {label}

@@ -215,7 +215,7 @@ function Counting({ id, onClosed }: { id: string; onClosed: () => void }) {
             type="button"
             aria-pressed={view === value}
             onClick={() => setView(value)}
-            className={cx('rounded-tag px-3 py-1.5 text-sm font-medium', view === value ? 'bg-surface text-ink shadow-xs ring-1 ring-line' : 'text-muted hover:bg-black/[0.04] hover:text-ink')}
+            className={cx('rounded-tag px-3 py-1.5 text-sm font-medium', view === value ? 'bg-surface text-ink shadow-control' : 'text-faint hover:text-ink')}
           >
             {label}
           </button>

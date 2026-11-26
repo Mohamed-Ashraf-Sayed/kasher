@@ -10,10 +10,10 @@ export { cx };
 type ButtonVariant = 'primary' | 'secondary' | 'quiet' | 'danger';
 
 const buttonStyles: Record<ButtonVariant, string> = {
-  primary: 'bg-denim text-white shadow-xs hover:bg-denim-strong',
-  secondary: 'bg-surface text-body border border-line-strong shadow-xs hover:bg-subtle hover:text-ink',
+  primary: 'bg-denim text-white shadow-[0_1px_2px_rgb(0_0_0/0.16),inset_0_1px_0_rgb(255_255_255/0.16)] hover:bg-denim-strong',
+  secondary: 'bg-surface text-ink shadow-control hover:bg-subtle',
   quiet: 'text-denim hover:bg-denim-soft',
-  danger: 'bg-surface text-selvedge border border-selvedge/30 shadow-xs hover:bg-selvedge-soft',
+  danger: 'bg-surface text-selvedge shadow-control hover:bg-selvedge-soft',
 };
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -45,7 +45,7 @@ export function Button({ variant = 'secondary', size = 'md', busy, className, ch
 }
 
 const fieldBox =
-  'h-9 w-full rounded-tag border border-line-strong bg-surface px-3 text-sm text-ink shadow-xs placeholder:text-faint focus:border-denim focus:outline-none focus:ring-4 focus:ring-denim/10 disabled:bg-subtle disabled:text-muted';
+  'h-9 w-full rounded-tag border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-faint focus:border-denim focus:outline-none focus:ring-[3px] focus:ring-denim-soft disabled:bg-subtle disabled:text-muted';
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -110,16 +110,16 @@ export function PageHeader({ title, description, actions }: { title: string; des
 }
 
 export function Panel({ className, children }: { className?: string; children: ReactNode }) {
-  return <section className={cx('overflow-hidden rounded-xl border border-line bg-surface shadow-xs', className)}>{children}</section>;
+  return <section className={cx('overflow-hidden rounded-card border border-line bg-surface shadow-xs', className)}>{children}</section>;
 }
 
 /** Title row of a panel, with an optional action on the far side. */
 export function PanelHeader({ title, hint, action }: { title: string; hint?: string; action?: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+    <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3">
       <div className="min-w-0">
-        <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
-        {hint && <p className="text-xs text-muted">{hint}</p>}
+        <h2 className="text-[13px] font-semibold text-ink">{title}</h2>
+        {hint && <p className="text-[11.5px] text-faint">{hint}</p>}
       </div>
       {action}
     </div>
@@ -288,7 +288,7 @@ export function BrandMark({ className }: { className?: string }) {
 /** Filter/section switch: a row of quiet pills, one selected. */
 export function Tabs<T extends string>({ value, onChange, items, label }: { value: T; onChange: (value: T) => void; items: { value: T; label: string; count?: number }[]; label?: string }) {
   return (
-    <div className="flex gap-1 overflow-x-auto" role="tablist" aria-label={label}>
+    <div className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-[10px] border border-line bg-subtle p-0.5" role="tablist" aria-label={label}>
       {items.map((item) => {
         const active = item.value === value;
         return (
@@ -299,8 +299,8 @@ export function Tabs<T extends string>({ value, onChange, items, label }: { valu
             aria-selected={active}
             onClick={() => onChange(item.value)}
             className={cx(
-              'flex h-8 shrink-0 items-center gap-2 rounded-tag px-3 text-[13px] font-medium whitespace-nowrap transition-colors',
-              active ? 'bg-surface text-ink shadow-xs ring-1 ring-line' : 'text-muted hover:bg-black/[0.04] hover:text-ink',
+              'flex h-7 shrink-0 items-center gap-2 rounded-[8px] px-3 text-[12.5px] font-medium whitespace-nowrap transition-colors',
+              active ? 'bg-surface text-ink shadow-control' : 'text-faint hover:text-ink',
             )}
           >
             {item.label}
