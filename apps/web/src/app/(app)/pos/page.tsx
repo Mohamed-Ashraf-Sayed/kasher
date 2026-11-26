@@ -1,0 +1,503 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import useSWR from 'swr';
+import { Minus, Plus, Printer, ScanBarcode, Store, Trash2, Truck } from 'lucide-react';
+import { api, fetcher } from '@/lib/api';
+import { egp, num, paymentLabels, saleNumber, orderNumber, formatDateTime, sum } from '@/lib/format';
+import type { OnlineOrder, PaymentMethod, Product, Sale, Variant } from '@/lib/types';
+import { Button, Empty, Field, Input, Loading, Modal, Swatch, cx, useAction, useToast } from '@/components/ui';
+import { VariantMatrix, matrixFromVariants } from '@/components/matrix';
+import { ProductVisual } from '@/components/product-tile';
+
+interface CartLine {
+  variantId: string;
+  name: string;
+  sku: string;
+  color: string;
+  colorHex: string | null;
+  size: string;
+  unitPrice: number;
+  quantity: number;
+  available: number;
+}
+
+type Mode = 'store' | 'online';
+
+const methods: PaymentMethod[] = ['CASH', 'CARD', 'INSTAPAY', 'WALLET'];
+
+export default function PosPage() {
+  const notify = useToast();
+  const { busy, run } = useAction();
+  const scanner = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('');
+  const [picking, setPicking] = useState<Product | null>(null);
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [mode, setMode] = useState<Mode>('store');
+  const [discount, setDiscount] = useState('');
+  const [method, setMethod] = useState<PaymentMethod>('CASH');
+  const [paid, setPaid] = useState('');
+  const [customer, setCustomer] = useState({ customerName: '', phone: '', address: '', city: '', shippingFee: '' });
+  const [receipt, setReceipt] = useState<Sale | null>(null);
+
+  const { data: products, mutate } = useSWR<Product[]>('/products', fetcher);
+
+  useEffect(() => scanner.current?.focus(), []);
+
+  const categories = useMemo(
+    () => [...new Set((products ?? []).map((product) => product.category?.name).filter(Boolean))] as string[],
+    [products],
+  );
+
+  const visible = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    return (products ?? []).filter(
+      (product) =>
+        (!category || product.category?.name === category) &&
+        (!term || product.name.toLowerCase().includes(term) || product.modelCode.toLowerCase().includes(term)),
+    );
+  }, [products, query, category]);
+
+  function addVariant(product: Product, variant: Variant) {
+    setCart((lines) => {
+      const existing = lines.find((line) => line.variantId === variant.id);
+      const wanted = (existing?.quantity ?? 0) + 1;
+      if (wanted > variant.quantity) {
+        notify(`المتاح من ${product.name} (${variant.color} / ${variant.size}) ${variant.quantity} بس`, 'error');
+        return lines;
+      }
+      if (existing) return lines.map((line) => (line === existing ? { ...line, quantity: wanted } : line));
+      return [
+        ...lines,
+        {
+          variantId: variant.id,
+          name: product.name,
+          sku: variant.sku,
+          color: variant.color,
+          colorHex: variant.colorHex,
+          size: variant.size,
+          unitPrice: Number(variant.price ?? product.price),
+          quantity: 1,
+          available: variant.quantity,
+        },
+      ];
+    });
+  }
+
+  /** Enter in the search box: an exact barcode or SKU goes straight to the cart. */
+  function scan() {
+    const code = query.trim().toLowerCase();
+    if (!code) return;
+    for (const product of products ?? []) {
+      const variant = product.variants.find((v) => v.sku.toLowerCase() === code || v.barcode?.toLowerCase() === code);
+      if (variant) {
+        addVariant(product, variant);
+        setQuery('');
+        return;
+      }
+    }
+    if (visible.length === 1) setPicking(visible[0]);
+    else if (visible.length === 0) notify('مفيش صنف بالكود ده', 'error');
+  }
+
+  const changeQuantity = (variantId: string, delta: number) =>
+    setCart((lines) =>
+      lines.flatMap((line) => {
+        if (line.variantId !== variantId) return [line];
+        const quantity = line.quantity + delta;
+        if (quantity <= 0) return [];
+        if (quantity > line.available) {
+          notify(`المتاح ${line.available} بس`, 'error');
+          return [line];
+        }
+        return [{ ...line, quantity }];
+      }),
+    );
+
+  const subtotal = sum(cart, (line) => line.unitPrice * line.quantity);
+  const discountValue = mode === 'store' ? Math.min(Number(discount) || 0, subtotal) : 0;
+  const shippingFee = mode === 'online' ? Number(customer.shippingFee) || 0 : 0;
+  const total = subtotal - discountValue + shippingFee;
+  const paidValue = paid === '' ? total : Number(paid);
+  const change = method === 'CASH' ? paidValue - total : 0;
+  const pieces = sum(cart, (line) => line.quantity);
+
+  function reset() {
+    setCart([]);
+    setDiscount('');
+    setPaid('');
+    setCustomer({ customerName: '', phone: '', address: '', city: '', shippingFee: '' });
+    mutate();
+    scanner.current?.focus();
+  }
+
+  async function checkout() {
+    const items = cart.map((line) => ({ variantId: line.variantId, quantity: line.quantity }));
+    if (mode === 'online') {
+      const order = await run(() =>
+        api<OnlineOrder>('/orders', {
+          body: { ...customer, shippingFee, items, city: customer.city || undefined },
+        }),
+      );
+      if (order) {
+        notify(`اتسجّل طلب الشحن ${orderNumber(order.seq)}`);
+        reset();
+      }
+      return;
+    }
+    const sale = await run(() =>
+      api<Sale>('/sales', {
+        body: { items, discount: discountValue, paymentMethod: method, paid: method === 'CASH' ? paidValue : total },
+      }),
+    );
+    if (sale) {
+      setReceipt(sale);
+      reset();
+    }
+  }
+
+  const canCheckout =
+    cart.length > 0 &&
+    (mode === 'store'
+      ? change >= 0
+      : customer.customerName.trim().length > 1 && customer.phone.trim().length >= 8 && customer.address.trim().length > 2);
+
+  return (
+    <div className="flex min-h-dvh flex-col xl:h-dvh xl:flex-row">
+      <section className="flex min-w-0 flex-1 flex-col p-4 sm:p-6 xl:overflow-hidden">
+        <div className="relative">
+          <ScanBarcode className="pointer-events-none absolute start-4 top-1/2 size-5 -translate-y-1/2 text-muted" aria-hidden />
+          <input
+            ref={scanner}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => event.key === 'Enter' && scan()}
+            aria-label="امسح الباركود أو ابحث عن موديل"
+            placeholder="امسح الباركود، أو اكتب اسم الموديل أو كوده"
+            className="h-14 w-full rounded-tag border border-line bg-surface ps-12 pe-4 text-lg placeholder:text-muted/70 focus:border-denim focus:outline-none focus:ring-2 focus:ring-denim/20"
+          />
+        </div>
+
+        {categories.length > 0 && (
+          <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label="الأقسام">
+            {['', ...categories].map((name) => (
+              <button
+                key={name || 'all'}
+                type="button"
+                aria-pressed={category === name}
+                onClick={() => setCategory(name)}
+                className={cx(
+                  'shrink-0 rounded-full border px-3.5 py-1 text-sm transition-colors',
+                  category === name ? 'border-denim bg-denim text-white' : 'border-line bg-surface text-muted hover:border-denim hover:text-ink',
+                )}
+              >
+                {name || 'كل الأقسام'}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-4 flex-1 xl:overflow-y-auto">
+          {!products ? (
+            <Loading />
+          ) : visible.length === 0 ? (
+            <Empty title="مفيش موديل بالاسم ده" hint="جرّب كود الموديل، أو امسح الباركود اللي على التيكت." />
+          ) : (
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-4">
+              {visible.map((product) => {
+                const stock = sum(product.variants, (variant) => variant.quantity);
+                return (
+                  <li key={product.id}>
+                    <button
+                      type="button"
+                      disabled={stock === 0}
+                      onClick={() => setPicking(product)}
+                      className="group block w-full overflow-hidden rounded-tag border border-line bg-surface text-start transition-shadow hover:border-denim hover:shadow-lift disabled:opacity-55"
+                    >
+                      <ProductVisual product={product} className="h-24 w-full" />
+                      <div className="p-3">
+                        <p className="num text-xs text-muted">{product.modelCode}</p>
+                        <p className="mt-0.5 truncate font-medium">{product.name}</p>
+                        <div className="mt-2 flex items-baseline justify-between gap-2">
+                          <span className="num text-lg font-semibold">{egp(product.price)}</span>
+                          <span className={cx('text-sm', stock === 0 ? 'text-selvedge' : 'text-muted')}>
+                            {stock === 0 ? 'خلص' : `${num(stock)} قطعة`}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </section>
+
+      <aside className="flex w-full shrink-0 flex-col border-line bg-surface xl:w-[400px] xl:border-s" aria-label="الفاتورة">
+        <div className="grid grid-cols-2 gap-1 border-b border-line p-2" role="group" aria-label="نوع العملية">
+          {([
+            ['store', 'بيع في المحل', Store],
+            ['online', 'طلب شحن', Truck],
+          ] as const).map(([value, label, Icon]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={mode === value}
+              onClick={() => setMode(value)}
+              className={cx(
+                'flex h-10 items-center justify-center gap-2 rounded-tag font-medium transition-colors',
+                mode === value ? 'bg-denim-deep text-white' : 'text-muted hover:bg-canvas',
+              )}
+            >
+              <Icon className="size-4" aria-hidden />
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex-1 overflow-y-auto">
+          {cart.length === 0 ? (
+            <Empty title="الفاتورة فاضية" hint="امسح باركود أول قطعة، أو اختار الموديل ومقاسه من القايمة." />
+          ) : (
+            <ul className="divide-y divide-line">
+              {cart.map((line) => (
+                <li key={line.variantId} className="flex items-center gap-3 px-4 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium">{line.name}</p>
+                    <p className="flex items-center gap-1.5 text-sm text-muted">
+                      <Swatch hex={line.colorHex} size={11} />
+                      {line.color}
+                      <span className="num rounded-tag bg-canvas px-1.5 text-xs text-ink">{line.size}</span>
+                    </p>
+                  </div>
+                  <div className="flex items-center rounded-tag border border-line">
+                    <button type="button" onClick={() => changeQuantity(line.variantId, -1)} aria-label={line.quantity === 1 ? 'شيل من الفاتورة' : 'قلّل الكمية'} className="flex size-8 items-center justify-center text-muted hover:text-selvedge">
+                      {line.quantity === 1 ? <Trash2 className="size-4" /> : <Minus className="size-4" />}
+                    </button>
+                    <span className="num w-7 text-center font-semibold">{line.quantity}</span>
+                    <button type="button" onClick={() => changeQuantity(line.variantId, 1)} aria-label="زوّد الكمية" className="flex size-8 items-center justify-center text-muted hover:text-denim">
+                      <Plus className="size-4" />
+                    </button>
+                  </div>
+                  <span className="num w-20 text-end font-semibold">{num(line.unitPrice * line.quantity)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {mode === 'online' && cart.length > 0 && (
+            <div className="space-y-3 border-t border-line p-4">
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="اسم العميل">
+                  <Input value={customer.customerName} onChange={(event) => setCustomer({ ...customer, customerName: event.target.value })} />
+                </Field>
+                <Field label="الموبايل">
+                  <Input dir="ltr" inputMode="tel" value={customer.phone} onChange={(event) => setCustomer({ ...customer, phone: event.target.value })} />
+                </Field>
+              </div>
+              <Field label="العنوان">
+                <Input value={customer.address} onChange={(event) => setCustomer({ ...customer, address: event.target.value })} />
+              </Field>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="المحافظة">
+                  <Input value={customer.city} onChange={(event) => setCustomer({ ...customer, city: event.target.value })} />
+                </Field>
+                <Field label="مصاريف الشحن">
+                  <Input type="number" min={0} dir="ltr" value={customer.shippingFee} onChange={(event) => setCustomer({ ...customer, shippingFee: event.target.value })} />
+                </Field>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="border-t border-line bg-canvas/50 p-4">
+          {mode === 'store' && (
+            <>
+              <div className="mb-3 grid grid-cols-4 gap-1" role="group" aria-label="طريقة الدفع">
+                {methods.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={method === value}
+                    onClick={() => setMethod(value)}
+                    className={cx(
+                      'h-9 rounded-tag border text-sm font-medium transition-colors',
+                      method === value ? 'border-denim bg-denim-soft text-denim' : 'border-line bg-surface text-muted hover:border-denim',
+                    )}
+                  >
+                    {paymentLabels[value]}
+                  </button>
+                ))}
+              </div>
+              <div className="mb-3 grid grid-cols-2 gap-3">
+                <Field label="خصم">
+                  <Input type="number" min={0} dir="ltr" placeholder="0" value={discount} onChange={(event) => setDiscount(event.target.value)} />
+                </Field>
+                {method === 'CASH' && (
+                  <Field label="استلمت من العميل">
+                    <Input type="number" min={0} dir="ltr" placeholder={String(total)} value={paid} onChange={(event) => setPaid(event.target.value)} />
+                  </Field>
+                )}
+              </div>
+            </>
+          )}
+
+          <dl className="space-y-1 text-sm">
+            <div className="flex justify-between text-muted">
+              <dt>{num(pieces)} قطعة</dt>
+              <dd className="num">{egp(subtotal)}</dd>
+            </div>
+            {discountValue > 0 && (
+              <div className="flex justify-between text-muted">
+                <dt>خصم</dt>
+                <dd className="num">− {egp(discountValue)}</dd>
+              </div>
+            )}
+            {shippingFee > 0 && (
+              <div className="flex justify-between text-muted">
+                <dt>شحن</dt>
+                <dd className="num">{egp(shippingFee)}</dd>
+              </div>
+            )}
+            {mode === 'store' && method === 'CASH' && paid !== '' && change >= 0 && (
+              <div className="flex justify-between font-medium text-ok">
+                <dt>الباقي للعميل</dt>
+                <dd className="num">{egp(change)}</dd>
+              </div>
+            )}
+            {mode === 'store' && change < 0 && (
+              <div className="flex justify-between font-medium text-selvedge">
+                <dt>ناقص</dt>
+                <dd className="num">{egp(-change)}</dd>
+              </div>
+            )}
+          </dl>
+
+          <Button variant="primary" size="lg" busy={busy} disabled={!canCheckout} onClick={checkout} className="mt-3 w-full justify-between">
+            <span>{mode === 'store' ? 'تحصيل' : 'تسجيل طلب الشحن'}</span>
+            <span className="num">{egp(total)}</span>
+          </Button>
+        </div>
+      </aside>
+
+      {picking && (
+        <VariantPicker
+          product={products?.find((product) => product.id === picking.id) ?? picking}
+          inCart={cart}
+          onPick={(variant) => addVariant(picking, variant)}
+          onClose={() => {
+            setPicking(null);
+            scanner.current?.focus();
+          }}
+        />
+      )}
+      {receipt && <ReceiptModal sale={receipt} onClose={() => setReceipt(null)} />}
+    </div>
+  );
+}
+
+function VariantPicker({ product, inCart, onPick, onClose }: { product: Product; inCart: CartLine[]; onPick: (variant: Variant) => void; onClose: () => void }) {
+  // Show what is still free after what is already in the cart.
+  const remaining = product.variants.map((variant) => ({
+    ...variant,
+    quantity: variant.quantity - (inCart.find((line) => line.variantId === variant.id)?.quantity ?? 0),
+  }));
+  const matrix = matrixFromVariants(remaining);
+  const picked = sum(inCart.filter((line) => product.variants.some((variant) => variant.id === line.variantId)), (line) => line.quantity);
+
+  return (
+    <Modal
+      title={product.name}
+      onClose={onClose}
+      wide
+      footer={
+        <>
+          <span className="me-auto self-center text-muted">{picked > 0 ? `اتضاف ${num(picked)} للفاتورة` : 'دوس على المقاس عشان يتضاف'}</span>
+          <Button variant="primary" onClick={onClose}>
+            تمام
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-4 flex items-baseline gap-3">
+        <span className="num text-sm text-muted">{product.modelCode}</span>
+        <span className="num text-xl font-semibold">{egp(product.price)}</span>
+      </p>
+      <VariantMatrix
+        {...matrix}
+        onPick={(color, size) => {
+          const variant = product.variants.find((v) => v.color === color && v.size === size);
+          if (variant) onPick(variant);
+        }}
+      />
+    </Modal>
+  );
+}
+
+export function ReceiptModal({ sale, onClose }: { sale: Sale; onClose: () => void }) {
+  const change = Number(sale.paid) - Number(sale.total);
+  return (
+    <Modal
+      title="اتحصّلت"
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={() => window.print()}>
+            <Printer className="size-4" aria-hidden />
+            اطبع الفاتورة
+          </Button>
+          <Button variant="primary" onClick={onClose}>
+            فاتورة جديدة
+          </Button>
+        </>
+      }
+    >
+      <div id="receipt" className="mx-auto max-w-xs bg-canvas px-5 pt-5 text-sm shadow-lift">
+        <p className="text-center font-display text-2xl font-bold tracking-[0.18em]">VERO</p>
+        <p className="mt-1 flex justify-center gap-3 text-muted">
+          <span dir="ltr" className="num">{saleNumber(sale.seq)}</span>
+          <span className="num">{formatDateTime(sale.createdAt)}</span>
+        </p>
+        <ul className="mt-4 space-y-2 border-y border-dashed border-ink/30 py-3">
+          {sale.items.map((item) => (
+            <li key={item.id} className="flex justify-between gap-3">
+              <span>
+                {item.name}
+                <span className="block text-xs text-muted">
+                  {item.color} / {item.size} × {item.quantity}
+                </span>
+              </span>
+              <span className="num">{num(Number(item.unitPrice) * item.quantity)}</span>
+            </li>
+          ))}
+        </ul>
+        <dl className="space-y-1 py-3">
+          {Number(sale.discount) > 0 && (
+            <div className="flex justify-between">
+              <dt>خصم</dt>
+              <dd className="num">− {num(sale.discount)}</dd>
+            </div>
+          )}
+          <div className="flex justify-between font-display text-lg font-semibold">
+            <dt>الإجمالي</dt>
+            <dd className="num">{egp(sale.total)}</dd>
+          </div>
+          <div className="flex justify-between text-muted">
+            <dt>{paymentLabels[sale.paymentMethod]}</dt>
+            <dd className="num">{num(sale.paid)}</dd>
+          </div>
+          {change > 0 && (
+            <div className="flex justify-between text-muted">
+              <dt>الباقي</dt>
+              <dd className="num">{num(change)}</dd>
+            </div>
+          )}
+        </dl>
+        <p className="pb-3 text-center text-xs text-muted">الكاشير: {sale.cashier.name}</p>
+        <div className="receipt-edge -mx-5" aria-hidden />
+      </div>
+    </Modal>
+  );
+}

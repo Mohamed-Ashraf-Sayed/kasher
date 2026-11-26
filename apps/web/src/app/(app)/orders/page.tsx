@@ -1,0 +1,375 @@
+'use client';
+
+import { Suspense, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import useSWR, { useSWRConfig } from 'swr';
+import { ExternalLink, MapPin, Phone, Search } from 'lucide-react';
+import { api, fetcher } from '@/lib/api';
+import { daysLeft, daysText, egp, formatDate, orderNumber, statusLabels } from '@/lib/format';
+import type { Carrier, OnlineOrder } from '@/lib/types';
+import { Badge, Button, Empty, Field, Input, Loading, Modal, PageHeader, Select, cx, useAction } from '@/components/ui';
+
+const tabs = [
+  { key: 'new', label: 'مستنية تتجهّز' },
+  { key: 'shipping', label: 'مع شركة الشحن' },
+  { key: 'window', label: 'في فترة المرتجع' },
+  { key: 'closed', label: 'مقفولة' },
+  { key: 'returned', label: 'مرتجعات وملغية' },
+] as const;
+
+type TabKey = (typeof tabs)[number]['key'];
+
+const emptyText: Record<TabKey, [string, string]> = {
+  new: ['مفيش طلبات مستنية', 'أي طلب جديد من الموقع هيظهر هنا، وقطعه بتتخصم من المخزون في ساعتها.'],
+  shipping: ['مفيش شحنات في الطريق', 'لما تسلّم طلب لشركة الشحن هيتنقل هنا.'],
+  window: ['مفيش طلبات في فترة المرتجع', 'الطلب بيفضل هنا من يوم التسليم لحد ما فترة المرتجع تخلص.'],
+  closed: ['مفيش طلبات مقفولة', 'الطلبات اللي فترة مرتجعها خلصت بتتقفل لوحدها.'],
+  returned: ['مفيش مرتجعات', 'الطلبات اللي رجعت كلها أو اتلغت بتظهر هنا.'],
+};
+
+export default function OrdersPage() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <Orders />
+    </Suspense>
+  );
+}
+
+function Orders() {
+  const params = useSearchParams();
+  const requested = params.get('tab') as TabKey | null;
+  const [tab, setTab] = useState<TabKey>(tabs.some((item) => item.key === requested) ? requested! : 'new');
+  const [query, setQuery] = useState('');
+  const { mutate: mutateAll } = useSWRConfig();
+  const { data: counts } = useSWR<Record<TabKey, number>>('/orders/counts', fetcher);
+  const { data: orders } = useSWR<OnlineOrder[]>(`/orders?group=${tab}&q=${encodeURIComponent(query.trim())}`, fetcher, {
+    keepPreviousData: true,
+    refreshInterval: 30_000,
+  });
+  const [shipping, setShipping] = useState<OnlineOrder | null>(null);
+  const [returning, setReturning] = useState<OnlineOrder | null>(null);
+
+  const refresh = () => mutateAll((key) => typeof key === 'string' && key.startsWith('/orders'));
+
+  return (
+    <div className="mx-auto max-w-6xl p-4 sm:p-8">
+      <PageHeader
+        title="طلبات الأونلاين"
+        description="كل طلب بيمشي من التجهيز للشحن، وبعد التسليم بيفضل معلّق طول فترة المرتجع قبل ما يتقفل."
+      />
+
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex gap-1 overflow-x-auto" role="tablist" aria-label="حالة الطلب">
+          {tabs.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.key}
+              onClick={() => setTab(item.key)}
+              className={cx(
+                'flex shrink-0 items-center gap-2 rounded-tag px-3.5 py-2 font-medium whitespace-nowrap transition-colors',
+                tab === item.key ? 'bg-denim-deep text-white' : 'text-muted hover:bg-surface hover:text-ink',
+              )}
+            >
+              {item.label}
+              <span className={cx('num rounded-full px-1.5 text-xs leading-5', tab === item.key ? 'bg-white/20' : 'bg-line/70')}>{counts?.[item.key] ?? 0}</span>
+            </button>
+          ))}
+        </div>
+        <div className="relative w-full max-w-xs">
+          <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
+          <Input aria-label="ابحث في الطلبات" placeholder="اسم العميل، الموبايل، أو رقم التتبع" value={query} onChange={(event) => setQuery(event.target.value)} className="ps-9" />
+        </div>
+      </div>
+
+      {!orders ? (
+        <Loading />
+      ) : orders.length === 0 ? (
+        <div className="rounded-tag border border-dashed border-line">
+          <Empty title={query ? 'مفيش طلب بالبيانات دي' : emptyText[tab][0]} hint={query ? undefined : emptyText[tab][1]} />
+        </div>
+      ) : (
+        <ul className="space-y-3">
+          {orders.map((order) => (
+            <OrderCard key={order.id} order={order} onShip={() => setShipping(order)} onReturn={() => setReturning(order)} onChanged={refresh} />
+          ))}
+        </ul>
+      )}
+
+      {shipping && <ShipModal order={shipping} onClose={() => setShipping(null)} onDone={() => (setShipping(null), refresh())} />}
+      {returning && <ReturnModal order={returning} onClose={() => setReturning(null)} onDone={() => (setReturning(null), refresh())} />}
+    </div>
+  );
+}
+
+/** How far through the return window an order is. The bar fills as the deadline approaches. */
+function ReturnWindow({ order }: { order: OnlineOrder }) {
+  if (!order.deliveredAt || !order.returnDeadline) return null;
+  const start = new Date(order.deliveredAt).getTime();
+  const end = new Date(order.returnDeadline).getTime();
+  const progress = Math.min(1, Math.max(0, (Date.now() - start) / (end - start)));
+  const left = daysLeft(order.returnDeadline);
+  const urgent = left <= 2;
+  return (
+    <div className="w-full sm:w-56">
+      <div className="flex items-baseline justify-between text-sm">
+        <span className={cx('font-medium', urgent ? 'text-warn' : 'text-ink')}>{left === 0 ? 'آخر يوم للمرتجع' : `فاضل ${daysText(left)}`}</span>
+        <span className="text-muted">لحد {formatDate(order.returnDeadline)}</span>
+      </div>
+      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-line" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="المنقضي من فترة المرتجع">
+        <div className={cx('h-full rounded-full', urgent ? 'bg-warn' : 'bg-denim')} style={{ width: `${progress * 100}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function OrderCard({ order, onShip, onReturn, onChanged }: { order: OnlineOrder; onShip: () => void; onReturn: () => void; onChanged: () => void }) {
+  const { busy, run } = useAction();
+  const act = async (path: string, message: string) => {
+    if (await run(() => api(`/orders/${order.id}/${path}`, { method: 'POST' }), message)) onChanged();
+  };
+  const tracking = order.shipment?.trackingNumber;
+  const trackingUrl = tracking && order.shipment?.carrier.trackingUrlTemplate?.replace('{tracking}', encodeURIComponent(tracking));
+  const inWindow = order.status === 'DELIVERED' || order.status === 'PARTIALLY_RETURNED';
+
+  return (
+    <li className="rounded-tag border border-line bg-surface">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-5 pt-4">
+        <div className="min-w-0">
+          <p className="flex flex-wrap items-center gap-2">
+            <span className="font-display text-lg font-semibold">{order.customerName}</span>
+            <span className="num text-sm text-muted">{orderNumber(order.seq)}</span>
+            {order.externalNumber && order.source === 'WOOCOMMERCE' && <span className="num text-sm text-muted">موقع #{order.externalNumber}</span>}
+            {order.status === 'PREPARING' && <Badge tone="denim">{statusLabels.PREPARING}</Badge>}
+            {order.status === 'PARTIALLY_RETURNED' && <Badge tone="warn">{statusLabels.PARTIALLY_RETURNED}</Badge>}
+            {(order.status === 'RETURNED' || order.status === 'CANCELLED') && <Badge tone="alert">{statusLabels[order.status]}</Badge>}
+          </p>
+          <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
+            <a href={`tel:${order.phone}`} className="num inline-flex items-center gap-1 hover:text-denim">
+              <Phone className="size-3.5" aria-hidden />
+              {order.phone}
+            </a>
+            <span className="inline-flex items-center gap-1">
+              <MapPin className="size-3.5" aria-hidden />
+              {[order.city, order.address].filter(Boolean).join('، ')}
+            </span>
+          </p>
+        </div>
+        {inWindow ? (
+          <ReturnWindow order={order} />
+        ) : (
+          <div className="text-end">
+            <p className="num text-lg font-semibold">{egp(order.total)}</p>
+            <p className="text-sm text-muted">{order.prepaid ? 'مدفوع أونلاين' : 'الدفع عند الاستلام'}</p>
+          </div>
+        )}
+      </div>
+
+      <ul className="mt-3 flex flex-wrap gap-2 px-5">
+        {order.items.map((item) => {
+          const back = item.returnedQty >= item.quantity;
+          return (
+            <li key={item.id} className={cx('flex items-center gap-2 rounded-tag border border-line px-2.5 py-1.5 text-sm', back && 'bg-canvas text-muted line-through')}>
+              <span>{item.name}</span>
+              <span className="text-muted">{item.color}</span>
+              <span className="num rounded-tag bg-canvas px-1.5 text-xs text-ink">{item.size}</span>
+              {item.quantity > 1 && <span className="num text-muted">× {item.quantity}</span>}
+              {item.returnedQty > 0 && !back && <span className="text-warn no-underline">رجع {item.returnedQty}</span>}
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3">
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+          {order.shipment ? (
+            <>
+              <span className="font-medium text-ink">{order.shipment.carrier.name}</span>
+              {tracking &&
+                (trackingUrl ? (
+                  <a href={trackingUrl} target="_blank" rel="noreferrer" dir="ltr" className="num inline-flex items-center gap-1 text-denim hover:underline">
+                    {tracking}
+                    <ExternalLink className="size-3.5" aria-hidden />
+                  </a>
+                ) : (
+                  <span dir="ltr" className="num rounded-tag bg-canvas px-2 py-0.5 text-ink">{tracking}</span>
+                ))}
+              {inWindow && <span className="num">{egp(order.total)}</span>}
+            </>
+          ) : (
+            <span>اتطلب {formatDate(order.createdAt)}</span>
+          )}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {order.status === 'NEW' && (
+            <Button size="sm" variant="quiet" busy={busy} onClick={() => act('prepare', 'الطلب بيتجهّز')}>
+              ابدأ التجهيز
+            </Button>
+          )}
+          {(order.status === 'NEW' || order.status === 'PREPARING') && (
+            <>
+              <Button size="sm" variant="danger" busy={busy} onClick={() => window.confirm('تلغي الطلب وترجّع قطعه للمخزون؟') && act('cancel', 'اتلغى الطلب ورجعت القطع للمخزون')}>
+                إلغاء الطلب
+              </Button>
+              <Button size="sm" variant="primary" onClick={onShip}>
+                سلّم لشركة الشحن
+              </Button>
+            </>
+          )}
+          {order.status === 'SHIPPED' && (
+            <>
+              <Button size="sm" variant="danger" onClick={onReturn}>
+                رجع من غير استلام
+              </Button>
+              <Button size="sm" variant="primary" busy={busy} onClick={() => act('deliver', 'اتسلّم — بدأت فترة المرتجع')}>
+                اتسلّم للعميل
+              </Button>
+            </>
+          )}
+          {inWindow && (
+            <>
+              <Button size="sm" busy={busy} onClick={() => window.confirm('تقفل الطلب نهائيًا قبل ما فترة المرتجع تخلص؟') && act('close', 'اتقفل الطلب')}>
+                إغلاق نهائي
+              </Button>
+              <Button size="sm" variant="primary" onClick={onReturn}>
+                استلام مرتجع
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function ShipModal({ order, onClose, onDone }: { order: OnlineOrder; onClose: () => void; onDone: () => void }) {
+  const { busy, run } = useAction();
+  const { data: carriers } = useSWR<Carrier[]>('/carriers', fetcher);
+  const active = carriers?.filter((carrier) => carrier.active) ?? [];
+  const [carrierId, setCarrierId] = useState('');
+  const [trackingNumber, setTrackingNumber] = useState('');
+  const [fee, setFee] = useState('');
+  const selected = active.find((carrier) => carrier.id === carrierId) ?? active[0];
+
+  async function ship() {
+    if (!selected) return;
+    const done = await run(
+      () =>
+        api(`/orders/${order.id}/ship`, {
+          body: { carrierId: selected.id, trackingNumber: trackingNumber.trim() || undefined, fee: fee === '' ? undefined : Number(fee) },
+        }),
+      `اتسلّم الطلب لـ ${selected.name}`,
+    );
+    if (done) onDone();
+  }
+
+  return (
+    <Modal
+      title={`شحن طلب ${order.customerName}`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>إلغاء</Button>
+          <Button variant="primary" busy={busy} disabled={!selected} onClick={ship}>
+            سلّم لشركة الشحن
+          </Button>
+        </>
+      }
+    >
+      {!carriers ? (
+        <Loading />
+      ) : active.length === 0 ? (
+        <Empty title="مفيش شركة شحن مفعّلة" hint="ضيف شركة شحن أو فعّل واحدة من صفحة شركات الشحن." />
+      ) : (
+        <div className="space-y-4">
+          <Field label="شركة الشحن">
+            <Select value={selected?.id} onChange={(event) => setCarrierId(event.target.value)}>
+              {active.map((carrier) => (
+                <option key={carrier.id} value={carrier.id}>
+                  {carrier.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="رقم التتبع (البوليصة)" hint="اكتبه من بوليصة الشركة. ممكن تسيبه فاضي وتضيفه بعدين.">
+            <Input dir="ltr" value={trackingNumber} onChange={(event) => setTrackingNumber(event.target.value)} />
+          </Field>
+          <Field label="تكلفة الشحن عليك">
+            <Input type="number" min={0} dir="ltr" placeholder={selected ? String(Number(selected.defaultFee)) : '0'} value={fee} onChange={(event) => setFee(event.target.value)} />
+          </Field>
+          <p className="rounded-tag bg-canvas px-3 py-2 text-sm">
+            {order.prepaid ? 'الطلب مدفوع أونلاين — مفيش تحصيل.' : <>المطلوب تحصيله من العميل: <span className="num font-semibold">{egp(order.total)}</span></>}
+          </p>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function ReturnModal({ order, onClose, onDone }: { order: OnlineOrder; onClose: () => void; onDone: () => void }) {
+  const { busy, run } = useAction();
+  const returnable = order.items.filter((item) => item.quantity > item.returnedQty);
+  const [quantities, setQuantities] = useState<Record<string, number>>(
+    Object.fromEntries(returnable.map((item) => [item.id, order.status === 'SHIPPED' ? item.quantity - item.returnedQty : 0])),
+  );
+  const items = Object.entries(quantities).filter(([, quantity]) => quantity > 0).map(([itemId, quantity]) => ({ itemId, quantity }));
+  const pieces = items.reduce((total, item) => total + item.quantity, 0);
+
+  async function confirm() {
+    if (await run(() => api(`/orders/${order.id}/return`, { body: { items } }), 'رجعت القطع للمخزون')) onDone();
+  }
+
+  return (
+    <Modal
+      title={`مرتجع من ${order.customerName}`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>إلغاء</Button>
+          <Button variant="primary" busy={busy} disabled={pieces === 0} onClick={confirm}>
+            {pieces === 0 ? 'رجّع للمخزون' : `رجّع ${pieces} للمخزون`}
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-4 text-muted">حدّد القطع اللي رجعت فعلاً. هترجع للمخزون وتتحدّث على الموقع فورًا.</p>
+      <ul className="divide-y divide-line">
+        {returnable.map((item) => {
+          const max = item.quantity - item.returnedQty;
+          const value = quantities[item.id] ?? 0;
+          return (
+            <li key={item.id} className="flex items-center gap-3 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="font-medium">{item.name}</p>
+                <p className="text-sm text-muted">
+                  {item.color} / <span className="num">{item.size}</span>
+                </p>
+              </div>
+              {max === 1 ? (
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input type="checkbox" checked={value === 1} onChange={(event) => setQuantities({ ...quantities, [item.id]: event.target.checked ? 1 : 0 })} className="size-5 accent-denim" />
+                  رجعت
+                </label>
+              ) : (
+                <label className="flex items-center gap-2 text-sm text-muted">
+                  رجع
+                  <Input
+                    type="number"
+                    min={0}
+                    max={max}
+                    dir="ltr"
+                    value={value}
+                    onChange={(event) => setQuantities({ ...quantities, [item.id]: Math.min(max, Math.max(0, Number(event.target.value) || 0)) })}
+                    className="w-16 text-center"
+                  />
+                  من <span className="num">{max}</span>
+                </label>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </Modal>
+  );
+}

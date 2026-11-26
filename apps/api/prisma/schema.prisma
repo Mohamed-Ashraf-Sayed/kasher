@@ -1,0 +1,269 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  CASHIER
+}
+
+enum MovementReason {
+  INITIAL
+  ADJUSTMENT
+  SALE
+  SALE_RETURN
+  ONLINE_ORDER
+  ONLINE_RETURN
+  ONLINE_CANCEL
+  WOO_IMPORT
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  WALLET
+  INSTAPAY
+}
+
+enum OrderSource {
+  WOOCOMMERCE
+  API
+  MANUAL
+}
+
+// NEW -> PREPARING -> SHIPPED -> DELIVERED (return window open) -> CLOSED
+// A delivered order can become RETURNED / PARTIALLY_RETURNED while the window is open.
+enum OrderStatus {
+  NEW
+  PREPARING
+  SHIPPED
+  DELIVERED
+  CLOSED
+  PARTIALLY_RETURNED
+  RETURNED
+  CANCELLED
+}
+
+enum CarrierAdapter {
+  MANUAL
+  URGENT
+  JNT
+}
+
+enum SyncStatus {
+  PENDING
+  DONE
+  FAILED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(CASHIER)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  sales        Sale[]
+}
+
+model Category {
+  id       String    @id @default(cuid())
+  name     String    @unique
+  products Product[]
+}
+
+// A model (parent). One code, many colour/size variants.
+model Product {
+  id          String    @id @default(cuid())
+  modelCode   String    @unique
+  name        String
+  description String?
+  categoryId  String?
+  category    Category? @relation(fields: [categoryId], references: [id])
+  price       Decimal   @db.Decimal(10, 2)
+  costPrice   Decimal?  @db.Decimal(10, 2)
+  images      String[]
+  active      Boolean   @default(true)
+  wooId       Int?      @unique
+  wooSyncedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  variants    Variant[]
+}
+
+model Variant {
+  id         String          @id @default(cuid())
+  productId  String
+  product    Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sku        String          @unique
+  barcode    String?         @unique
+  color      String
+  colorHex   String?
+  size       String
+  price      Decimal?        @db.Decimal(10, 2)
+  quantity   Int             @default(0)
+  wooId      Int?            @unique
+  createdAt  DateTime        @default(now())
+  movements  StockMovement[]
+  saleItems  SaleItem[]
+  orderItems OnlineOrderItem[]
+
+  @@unique([productId, color, size])
+  @@index([productId])
+}
+
+model StockMovement {
+  id        String         @id @default(cuid())
+  variantId String
+  variant   Variant        @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  delta     Int
+  balance   Int
+  reason    MovementReason
+  refId     String?
+  note      String?
+  userId    String?
+  createdAt DateTime       @default(now())
+
+  @@index([variantId, createdAt])
+}
+
+model Sale {
+  id            String        @id @default(cuid())
+  seq           Int           @unique @default(autoincrement())
+  cashierId     String
+  cashier       User          @relation(fields: [cashierId], references: [id])
+  subtotal      Decimal       @db.Decimal(10, 2)
+  discount      Decimal       @default(0) @db.Decimal(10, 2)
+  total         Decimal       @db.Decimal(10, 2)
+  paid          Decimal       @db.Decimal(10, 2)
+  paymentMethod PaymentMethod
+  customerName  String?
+  customerPhone String?
+  createdAt     DateTime      @default(now())
+  items         SaleItem[]
+
+  @@index([createdAt])
+}
+
+model SaleItem {
+  id          String  @id @default(cuid())
+  saleId      String
+  sale        Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  variantId   String
+  variant     Variant @relation(fields: [variantId], references: [id])
+  name        String
+  sku         String
+  color       String
+  size        String
+  unitPrice   Decimal @db.Decimal(10, 2)
+  quantity    Int
+  returnedQty Int     @default(0)
+}
+
+model OnlineOrder {
+  id             String            @id @default(cuid())
+  seq            Int               @unique @default(autoincrement())
+  source         OrderSource       @default(MANUAL)
+  externalId     String?           @unique
+  externalNumber String?
+  customerName   String
+  phone          String
+  address        String
+  city           String?
+  notes          String?
+  subtotal       Decimal           @db.Decimal(10, 2)
+  shippingFee    Decimal           @default(0) @db.Decimal(10, 2)
+  total          Decimal           @db.Decimal(10, 2)
+  prepaid        Boolean           @default(false)
+  status         OrderStatus       @default(NEW)
+  shippedAt      DateTime?
+  deliveredAt    DateTime?
+  returnDeadline DateTime?
+  closedAt       DateTime?
+  createdAt      DateTime          @default(now())
+  items          OnlineOrderItem[]
+  shipment       Shipment?
+
+  @@index([status])
+  @@index([returnDeadline])
+}
+
+model OnlineOrderItem {
+  id          String      @id @default(cuid())
+  orderId     String
+  order       OnlineOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variantId   String?
+  variant     Variant?    @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  name        String
+  sku         String
+  color       String
+  size        String
+  unitPrice   Decimal     @db.Decimal(10, 2)
+  quantity    Int
+  returnedQty Int         @default(0)
+}
+
+// Shipping companies are data, not code: the owner adds new ones from the UI.
+model Carrier {
+  id                  String         @id @default(cuid())
+  name                String
+  code                String         @unique
+  adapter             CarrierAdapter @default(MANUAL)
+  active              Boolean        @default(true)
+  defaultFee          Decimal        @default(0) @db.Decimal(10, 2)
+  phone               String?
+  trackingUrlTemplate String?
+  apiBaseUrl          String?
+  credentials         Json?
+  notes               String?
+  createdAt           DateTime       @default(now())
+  shipments           Shipment[]
+}
+
+model Shipment {
+  id             String      @id @default(cuid())
+  orderId        String      @unique
+  order          OnlineOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  carrierId      String
+  carrier        Carrier     @relation(fields: [carrierId], references: [id])
+  trackingNumber String?
+  fee            Decimal     @default(0) @db.Decimal(10, 2)
+  codAmount      Decimal     @default(0) @db.Decimal(10, 2)
+  createdAt      DateTime    @default(now())
+}
+
+// Outbox of changes waiting to be pushed to the WordPress store.
+model SyncJob {
+  id        String     @id @default(cuid())
+  type      String
+  targetId  String
+  status    SyncStatus @default(PENDING)
+  attempts  Int        @default(0)
+  lastError String?
+  runAt     DateTime   @default(now())
+  createdAt DateTime   @default(now())
+  doneAt    DateTime?
+
+  @@index([status, runAt])
+}
+
+model Setting {
+  key   String @id
+  value Json
+}
+
+model ApiKey {
+  id         String    @id @default(cuid())
+  name       String
+  prefix     String
+  keyHash    String    @unique
+  active     Boolean   @default(true)
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+}

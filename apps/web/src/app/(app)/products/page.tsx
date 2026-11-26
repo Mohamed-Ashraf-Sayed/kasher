@@ -1,0 +1,312 @@
+'use client';
+
+import { useState } from 'react';
+import useSWR from 'swr';
+import { Globe, Plus, Search } from 'lucide-react';
+import { api, fetcher } from '@/lib/api';
+import { egp, formatDateTime, num, sum } from '@/lib/format';
+import type { Product } from '@/lib/types';
+import { Badge, Button, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Panel, Swatch, cx, useAction } from '@/components/ui';
+import { matrixFromVariants } from '@/components/matrix';
+import { MatrixEditor, matrixCells, type MatrixState } from '@/components/matrix-editor';
+import { ProductVisual } from '@/components/product-tile';
+import { useUser } from '@/components/shell';
+
+export default function ProductsPage() {
+  const user = useUser();
+  const isAdmin = user.role === 'ADMIN';
+  const [query, setQuery] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const { data: products, mutate } = useSWR<Product[]>(`/products?q=${encodeURIComponent(query.trim())}`, fetcher, {
+    keepPreviousData: true,
+  });
+  const open = products?.find((product) => product.id === openId);
+
+  return (
+    <div className="mx-auto max-w-6xl p-4 sm:p-8">
+      <PageHeader
+        title="الموديلات والجرد"
+        description="كل موديل له كود واحد، وتحته ألوانه ومقاساته وكمية كل قطعة."
+        actions={
+          isAdmin && (
+            <Button variant="primary" onClick={() => setCreating(true)}>
+              <Plus className="size-4" aria-hidden />
+              موديل جديد
+            </Button>
+          )
+        }
+      />
+
+      <div className="relative mb-4 max-w-md">
+        <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
+        <Input aria-label="ابحث في الموديلات" placeholder="اسم الموديل أو الكود" value={query} onChange={(event) => setQuery(event.target.value)} className="ps-9" />
+      </div>
+
+      <Panel>
+        {!products ? (
+          <Loading />
+        ) : products.length === 0 ? (
+          <Empty
+            title={query ? 'مفيش موديل بالاسم ده' : 'لسه مفيش موديلات'}
+            hint={query ? undefined : 'ضيف أول موديل بكوده، وبعدها حدّد ألوانه ومقاساته وكمياته في جدول واحد.'}
+            action={!query && isAdmin && <Button variant="primary" onClick={() => setCreating(true)}>موديل جديد</Button>}
+          />
+        ) : (
+          <ul className="divide-y divide-line">
+            {products.map((product) => {
+              const matrix = matrixFromVariants(product.variants);
+              const stock = sum(product.variants, (variant) => variant.quantity);
+              const soldOut = product.variants.filter((variant) => variant.quantity <= 0).length;
+              return (
+                <li key={product.id}>
+                  <button type="button" onClick={() => setOpenId(product.id)} className="flex w-full items-center gap-4 px-4 py-3 text-start hover:bg-canvas/60 sm:px-5">
+                    <ProductVisual product={product} className="size-14 shrink-0 overflow-hidden rounded-tag" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium">{product.name}</p>
+                      <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted">
+                        <span className="num">{product.modelCode}</span>
+                        {product.category && <span>{product.category.name}</span>}
+                        {product.wooId && (
+                          <span className="inline-flex items-center gap-1 text-ok">
+                            <Globe className="size-3.5" aria-hidden />
+                            على الموقع
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    <div className="hidden items-center gap-1 md:flex" aria-label={`${matrix.colors.length} ألوان`}>
+                      {matrix.colors.map((color) => (
+                        <Swatch key={color.name} hex={color.hex} size={16} />
+                      ))}
+                    </div>
+                    <p dir="ltr" className="num hidden w-36 text-end text-sm text-muted lg:block">{matrix.sizes.join('  ')}</p>
+                    <div className="w-24 text-end">
+                      <p className={cx('num text-lg font-semibold', stock === 0 && 'text-selvedge')}>{num(stock)}</p>
+                      <p className="text-xs text-muted">{soldOut > 0 ? `${soldOut} مقاس خلص` : 'قطعة'}</p>
+                    </div>
+                    <p className="num w-24 text-end font-semibold">{egp(product.price)}</p>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Panel>
+
+      {creating && (
+        <NewModelModal
+          onClose={() => setCreating(false)}
+          onSaved={() => {
+            setCreating(false);
+            mutate();
+          }}
+        />
+      )}
+      {open && <ModelModal product={open} canEdit={isAdmin} onClose={() => setOpenId(null)} onSaved={() => mutate()} />}
+    </div>
+  );
+}
+
+function NewModelModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const { busy, run } = useAction();
+  const { data: categories } = useSWR<{ id: string; name: string }[]>('/categories', fetcher);
+  const [form, setForm] = useState({ modelCode: '', name: '', category: '', price: '', costPrice: '', images: '' });
+  const [matrix, setMatrix] = useState<MatrixState>({ colors: [], sizes: [], values: {} });
+  const cells = matrixCells(matrix);
+  const ready = form.modelCode.trim().length >= 2 && form.name.trim().length >= 2 && Number(form.price) > 0 && cells.length > 0;
+
+  async function save() {
+    const saved = await run(
+      () =>
+        api('/products', {
+          body: {
+            modelCode: form.modelCode.trim(),
+            name: form.name,
+            category: form.category || null,
+            price: Number(form.price),
+            costPrice: form.costPrice ? Number(form.costPrice) : null,
+            images: form.images.split('\n').map((line) => line.trim()).filter(Boolean),
+            cells,
+          },
+        }),
+      'اتحفظ الموديل',
+    );
+    if (saved) onSaved();
+  }
+
+  return (
+    <Modal
+      title="موديل جديد"
+      onClose={onClose}
+      wide
+      footer={
+        <>
+          <span className="me-auto self-center text-sm text-muted">
+            {cells.length > 0 && `${cells.length} قطعة مختلفة — ${num(sum(cells, (cell) => cell.quantity))} في المخزن`}
+          </span>
+          <Button onClick={onClose}>إلغاء</Button>
+          <Button variant="primary" busy={busy} disabled={!ready} onClick={save}>
+            حفظ الموديل
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="كود الموديل" hint="كود واحد للموديل كله. كود كل لون ومقاس بيتولّد منه.">
+          <Input dir="ltr" placeholder="VR-1011" value={form.modelCode} onChange={(event) => setForm({ ...form, modelCode: event.target.value })} />
+        </Field>
+        <Field label="اسم الموديل">
+          <Input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+        </Field>
+        <Field label="القسم">
+          <Input list="categories" value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} />
+          <datalist id="categories">{categories?.map((category) => <option key={category.id} value={category.name} />)}</datalist>
+        </Field>
+        <div className="grid grid-cols-2 gap-4">
+          <Field label="سعر البيع">
+            <Input type="number" min={0} dir="ltr" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} />
+          </Field>
+          <Field label="التكلفة">
+            <Input type="number" min={0} dir="ltr" value={form.costPrice} onChange={(event) => setForm({ ...form, costPrice: event.target.value })} />
+          </Field>
+        </div>
+        <div className="sm:col-span-2">
+          <Field label="روابط الصور" hint="رابط في كل سطر. بتتبعت للموقع مع الموديل.">
+            <textarea
+              dir="ltr"
+              rows={2}
+              value={form.images}
+              onChange={(event) => setForm({ ...form, images: event.target.value })}
+              className="w-full rounded-tag border border-line bg-surface px-3 py-2 focus:border-denim focus:outline-none focus:ring-2 focus:ring-denim/20"
+            />
+          </Field>
+        </div>
+      </div>
+      <hr className="my-5 border-line" />
+      <MatrixEditor state={matrix} onChange={setMatrix} />
+    </Modal>
+  );
+}
+
+interface Movement {
+  id: string;
+  delta: number;
+  balance: number;
+  reason: string;
+  note: string | null;
+  createdAt: string;
+  variant: { color: string; size: string };
+}
+
+const reasonLabels: Record<string, string> = {
+  INITIAL: 'رصيد أول المدة',
+  ADJUSTMENT: 'جرد',
+  SALE: 'بيع في المحل',
+  SALE_RETURN: 'مرتجع محل',
+  ONLINE_ORDER: 'طلب أونلاين',
+  ONLINE_RETURN: 'مرتجع أونلاين',
+  ONLINE_CANCEL: 'إلغاء طلب',
+  WOO_IMPORT: 'استيراد من الموقع',
+};
+
+function ModelModal({ product, canEdit, onClose, onSaved }: { product: Product; canEdit: boolean; onClose: () => void; onSaved: () => void }) {
+  const { busy, run } = useAction();
+  const initial = matrixFromVariants(product.variants);
+  const [matrix, setMatrix] = useState<MatrixState>(initial);
+  const [tab, setTab] = useState<'stock' | 'log'>('stock');
+  const { data: movements, mutate: reloadLog } = useSWR<Movement[]>(tab === 'log' ? `/products/${product.id}/movements` : null, fetcher);
+
+  const cells = matrixCells(matrix);
+  const changed = cells.filter((cell) => {
+    const existing = product.variants.find((variant) => variant.color === cell.color && variant.size === cell.size);
+    return !existing || existing.quantity !== cell.quantity;
+  });
+
+  async function save() {
+    const saved = await run(() => api(`/products/${product.id}/matrix`, { method: 'PUT', body: { cells: changed } }), 'اتحفظ الجرد');
+    if (saved) {
+      onSaved();
+      reloadLog();
+    }
+  }
+
+  return (
+    <Modal
+      title={product.name}
+      onClose={onClose}
+      wide
+      footer={
+        canEdit && tab === 'stock' ? (
+          <>
+            <span className="me-auto self-center text-sm text-muted">{changed.length > 0 ? `${changed.length} خانة اتغيّرت` : 'مفيش تغييرات'}</span>
+            <Button onClick={onClose}>إغلاق</Button>
+            <Button variant="primary" busy={busy} disabled={changed.length === 0} onClick={save}>
+              حفظ الجرد
+            </Button>
+          </>
+        ) : (
+          <Button onClick={onClose}>إغلاق</Button>
+        )
+      }
+    >
+      <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span className="num text-sm text-muted">{product.modelCode}</span>
+        <span className="num text-xl font-semibold">{egp(product.price)}</span>
+        {product.category && <Badge>{product.category.name}</Badge>}
+        {product.wooId ? (
+          <Badge tone="ok">على الموقع{product.wooSyncedAt ? ` — آخر مزامنة ${formatDateTime(product.wooSyncedAt)}` : ''}</Badge>
+        ) : (
+          <Badge>مش على الموقع لسه</Badge>
+        )}
+        <div className="ms-auto flex gap-1" role="tablist">
+          {([
+            ['stock', 'الجرد'],
+            ['log', 'حركة المخزون'],
+          ] as const).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={tab === value}
+              onClick={() => setTab(value)}
+              className={cx('rounded-tag px-3 py-1.5 text-sm font-medium', tab === value ? 'bg-denim-deep text-white' : 'text-muted hover:bg-canvas')}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {tab === 'stock' ? (
+        canEdit ? (
+          <MatrixEditor state={matrix} onChange={setMatrix} locked={{ colors: initial.colors.map((color) => color.name), sizes: initial.sizes }} />
+        ) : (
+          <ErrorNote message="تعديل الجرد للمدير فقط." />
+        )
+      ) : !movements ? (
+        <Loading />
+      ) : movements.length === 0 ? (
+        <Empty title="مفيش حركة على الموديل ده" />
+      ) : (
+        <ul className="divide-y divide-line">
+          {movements.map((movement) => (
+            <li key={movement.id} className="flex items-center gap-4 py-2.5">
+              <span className={cx('num w-12 text-lg font-semibold', movement.delta > 0 ? 'text-ok' : 'text-selvedge')}>
+                {movement.delta > 0 ? `+${movement.delta}` : movement.delta}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p>{reasonLabels[movement.reason] ?? movement.reason}</p>
+                <p className="text-sm text-muted">
+                  {movement.variant.color} / <span className="num">{movement.variant.size}</span>
+                </p>
+              </div>
+              <span className="text-sm text-muted">الرصيد <span className="num text-ink">{movement.balance}</span></span>
+              <span className="num w-32 text-end text-sm text-muted">{formatDateTime(movement.createdAt)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Modal>
+  );
+}

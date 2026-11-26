@@ -1,0 +1,205 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { prisma, Prisma } from '../db.js';
+import { HttpError, notFound } from '../lib/http.js';
+import { requireAdmin, requireAuth } from '../lib/auth.js';
+import { enqueueSync, moveStock } from '../lib/stock.js';
+
+export const productsRouter = Router();
+productsRouter.use(requireAuth);
+
+const cellSchema = z.object({
+  color: z.string().trim().min(1),
+  colorHex: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullish(),
+  size: z.string().trim().min(1),
+  quantity: z.number().int().min(0),
+});
+
+const productFields = {
+  name: z.string().trim().min(2),
+  description: z.string().trim().nullish(),
+  category: z.string().trim().nullish(),
+  price: z.number().positive(),
+  costPrice: z.number().min(0).nullish(),
+  images: z.array(z.string().url()).max(12).optional(),
+};
+
+const variantOrder: Prisma.VariantOrderByWithRelationInput[] = [{ color: 'asc' }, { createdAt: 'asc' }];
+
+async function categoryId(tx: Prisma.TransactionClient, name?: string | null) {
+  if (!name) return null;
+  const category = await tx.category.upsert({ where: { name }, create: { name }, update: {} });
+  return category.id;
+}
+
+/** SKU = model code + colour number + size, e.g. VR-1042-02-XL. Stays ASCII for barcode printers. */
+function buildSku(modelCode: string, colorIndex: number, size: string) {
+  const sizePart = size.toUpperCase().replace(/[^A-Z0-9]/g, '') || 'OS';
+  return `${modelCode}-${String(colorIndex).padStart(2, '0')}-${sizePart}`;
+}
+
+productsRouter.get('/categories', async (_req, res) => {
+  res.json(await prisma.category.findMany({ orderBy: { name: 'asc' } }));
+});
+
+productsRouter.get('/products', async (req, res) => {
+  const q = String(req.query.q ?? '').trim();
+  const category = String(req.query.category ?? '').trim();
+  const products = await prisma.product.findMany({
+    where: {
+      active: true,
+      ...(category ? { category: { name: category } } : {}),
+      ...(q
+        ? {
+            OR: [
+              { name: { contains: q, mode: 'insensitive' } },
+              { modelCode: { contains: q, mode: 'insensitive' } },
+              { variants: { some: { OR: [{ sku: { equals: q, mode: 'insensitive' } }, { barcode: q }] } } },
+            ],
+          }
+        : {}),
+    },
+    include: { category: true, variants: { orderBy: variantOrder } },
+    orderBy: { updatedAt: 'desc' },
+    take: 120,
+  });
+  res.json(products);
+});
+
+/** Barcode scan: exact match on barcode or SKU. */
+productsRouter.get('/variants/lookup', async (req, res) => {
+  const code = String(req.query.code ?? '').trim();
+  if (!code) throw new HttpError(400, 'اكتب الكود');
+  const variant = await prisma.variant.findFirst({
+    where: { OR: [{ barcode: code }, { sku: { equals: code, mode: 'insensitive' } }], product: { active: true } },
+    include: { product: true },
+  });
+  if (!variant) throw notFound('الكود');
+  res.json(variant);
+});
+
+productsRouter.get('/products/:id', async (req, res) => {
+  const product = await prisma.product.findUnique({
+    where: { id: String(req.params.id) },
+    include: { category: true, variants: { orderBy: variantOrder } },
+  });
+  if (!product) throw notFound('الموديل');
+  res.json(product);
+});
+
+productsRouter.get('/products/:id/movements', async (req, res) => {
+  const movements = await prisma.stockMovement.findMany({
+    where: { variant: { productId: String(req.params.id) } },
+    include: { variant: { select: { color: true, size: true, sku: true } } },
+    orderBy: { createdAt: 'desc' },
+    take: 60,
+  });
+  res.json(movements);
+});
+
+/** Create a whole model in one go: one code, then every colour/size cell with its quantity. */
+productsRouter.post('/products', requireAdmin, async (req, res) => {
+  const body = z
+    .object({
+      modelCode: z.string().trim().min(2).regex(/^[A-Za-z0-9-]+$/, 'حروف إنجليزية وأرقام وشرطة فقط'),
+      ...productFields,
+      cells: z.array(cellSchema).min(1),
+    })
+    .parse(req.body);
+  const modelCode = body.modelCode.toUpperCase();
+  const colors = [...new Set(body.cells.map((cell) => cell.color))];
+
+  const product = await prisma.$transaction(async (tx) => {
+    const created = await tx.product.create({
+      data: {
+        modelCode,
+        name: body.name,
+        description: body.description || null,
+        categoryId: await categoryId(tx, body.category),
+        price: body.price,
+        costPrice: body.costPrice ?? null,
+        images: body.images ?? [],
+      },
+    });
+    for (const cell of body.cells) {
+      const sku = buildSku(modelCode, colors.indexOf(cell.color) + 1, cell.size);
+      const variant = await tx.variant.create({
+        data: { productId: created.id, sku, barcode: sku, color: cell.color, colorHex: cell.colorHex ?? null, size: cell.size },
+      });
+      await moveStock(tx, { variantId: variant.id, delta: cell.quantity, reason: 'INITIAL', userId: req.user!.id });
+    }
+    await enqueueSync(tx, 'PUSH_PRODUCT', created.id);
+    return created;
+  });
+  res.status(201).json(product);
+});
+
+productsRouter.patch('/products/:id', requireAdmin, async (req, res) => {
+  const body = z.object(productFields).partial().extend({ active: z.boolean().optional() }).parse(req.body);
+  const product = await prisma.$transaction(async (tx) => {
+    const updated = await tx.product.update({
+      where: { id: String(req.params.id) },
+      data: {
+        name: body.name,
+        description: body.description,
+        price: body.price,
+        costPrice: body.costPrice,
+        images: body.images,
+        active: body.active,
+        ...(body.category !== undefined ? { categoryId: await categoryId(tx, body.category) } : {}),
+      },
+    });
+    await enqueueSync(tx, 'PUSH_PRODUCT', updated.id);
+    return updated;
+  });
+  res.json(product);
+});
+
+/**
+ * Save the colour/size grid of a model. New cells become variants;
+ * existing cells are set to the counted quantity (logged as a stock adjustment).
+ */
+productsRouter.put('/products/:id/matrix', requireAdmin, async (req, res) => {
+  const { cells, note } = z
+    .object({ cells: z.array(cellSchema).min(1), note: z.string().trim().max(200).optional() })
+    .parse(req.body);
+
+  await prisma.$transaction(async (tx) => {
+    const product = await tx.product.findUnique({
+      where: { id: String(req.params.id) },
+      include: { variants: { orderBy: { createdAt: 'asc' } } },
+    });
+    if (!product) throw notFound('الموديل');
+
+    const colors = [...new Set(product.variants.map((variant) => variant.color))];
+    let structureChanged = false;
+
+    for (const cell of cells) {
+      const existing = product.variants.find((v) => v.color === cell.color && v.size === cell.size);
+      if (existing) {
+        await moveStock(tx, {
+          variantId: existing.id,
+          delta: cell.quantity - existing.quantity,
+          reason: 'ADJUSTMENT',
+          note,
+          userId: req.user!.id,
+        });
+        continue;
+      }
+      if (!colors.includes(cell.color)) colors.push(cell.color);
+      const sku = buildSku(product.modelCode, colors.indexOf(cell.color) + 1, cell.size);
+      const variant = await tx.variant.create({
+        data: { productId: product.id, sku, barcode: sku, color: cell.color, colorHex: cell.colorHex ?? null, size: cell.size },
+      });
+      await moveStock(tx, { variantId: variant.id, delta: cell.quantity, reason: 'INITIAL', userId: req.user!.id });
+      structureChanged = true;
+    }
+    if (structureChanged) await enqueueSync(tx, 'PUSH_PRODUCT', product.id);
+  });
+
+  const product = await prisma.product.findUnique({
+    where: { id: String(req.params.id) },
+    include: { category: true, variants: { orderBy: variantOrder } },
+  });
+  res.json(product);
+});

@@ -1,0 +1,95 @@
+@import "tailwindcss";
+
+/* VERO — indigo denim, with the red selvedge thread used only where something needs attention. */
+@theme {
+  --color-canvas: #eef0f4;
+  --color-surface: #ffffff;
+  --color-ink: #141b2d;
+  --color-muted: #5c6478;
+  --color-line: #d9dde6;
+  --color-denim: #27367a;
+  --color-denim-deep: #161d45;
+  --color-denim-soft: #e4e8f6;
+  --color-selvedge: #d8362f;
+  --color-selvedge-soft: #fbe9e7;
+  --color-ok: #1f7a4d;
+  --color-ok-soft: #e3f3ea;
+  --color-warn: #9a5f0b;
+  --color-warn-soft: #fbf0d9;
+
+  --font-display: var(--font-alexandria), system-ui, sans-serif;
+  --font-sans: var(--font-plex), system-ui, sans-serif;
+
+  --radius-tag: 4px;
+  --shadow-lift: 0 1px 0 rgb(20 27 45 / 0.04), 0 8px 24px -12px rgb(22 29 69 / 0.25);
+}
+
+html {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+h1, h2, h3 {
+  font-family: var(--font-display);
+  line-height: 1.25;
+}
+
+/* Prices, quantities and codes always line up. */
+.num {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  unicode-bidi: isolate;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-denim);
+  outline-offset: 2px;
+}
+
+/* The selvedge: a white tape with a red thread, as on the inside seam of denim. */
+.selvedge {
+  background:
+    linear-gradient(var(--color-selvedge), var(--color-selvedge)) center / 2px 100% no-repeat,
+    #f3f1ea;
+}
+
+/* Receipt paper edge. */
+.receipt-edge {
+  height: 10px;
+  background:
+    linear-gradient(-45deg, var(--color-canvas) 5px, transparent 0) 0 0 / 10px 10px repeat-x,
+    linear-gradient(45deg, var(--color-canvas) 5px, transparent 0) 0 0 / 10px 10px repeat-x;
+}
+
+input[type='number']::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #receipt, #receipt * {
+    visibility: visible;
+  }
+  #receipt {
+    position: fixed;
+    inset: 0 auto auto 0;
+    width: 72mm;
+    padding: 0;
+    box-shadow: none;
+  }
+}

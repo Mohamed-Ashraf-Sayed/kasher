@@ -1,0 +1,121 @@
+import crypto from 'node:crypto';
+import { Router, type RequestHandler } from 'express';
+import cors from 'cors';
+import { z } from 'zod';
+import { prisma } from '../db.js';
+import { HttpError, notFound } from '../lib/http.js';
+import { createOnlineOrder } from '../services/orders.js';
+import { handleOrderWebhook, handleProductWebhook, verifyWebhookSignature } from '../services/woo.js';
+import { getSetting } from '../lib/settings.js';
+
+/** Public API for the website (or any other sales channel). Authenticated with an API key. */
+export const publicRouter = Router();
+publicRouter.use(cors());
+
+const requireApiKey: RequestHandler = async (req, _res, next) => {
+  const key = req.header('x-api-key');
+  if (!key) throw new HttpError(401, 'API key required (x-api-key header)');
+  const keyHash = crypto.createHash('sha256').update(key).digest('hex');
+  const record = await prisma.apiKey.findUnique({ where: { keyHash } });
+  if (!record || !record.active) throw new HttpError(401, 'Invalid API key');
+  prisma.apiKey.update({ where: { id: record.id }, data: { lastUsedAt: new Date() } }).catch(() => {});
+  next();
+};
+
+const toPublicProduct = (product: any) => ({
+  modelCode: product.modelCode,
+  name: product.name,
+  description: product.description,
+  category: product.category?.name ?? null,
+  price: Number(product.price),
+  images: product.images,
+  variants: product.variants.map((variant: any) => ({
+    sku: variant.sku,
+    color: variant.color,
+    colorHex: variant.colorHex,
+    size: variant.size,
+    price: Number(variant.price ?? product.price),
+    inStock: Math.max(0, variant.quantity),
+  })),
+});
+
+publicRouter.get('/v1/products', requireApiKey, async (req, res) => {
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const perPage = Math.min(100, Math.max(1, Number(req.query.perPage) || 50));
+  const where = { active: true };
+  const [total, products] = await Promise.all([
+    prisma.product.count({ where }),
+    prisma.product.findMany({
+      where,
+      include: { category: true, variants: true },
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * perPage,
+      take: perPage,
+    }),
+  ]);
+  res.json({ page, perPage, total, data: products.map(toPublicProduct) });
+});
+
+publicRouter.get('/v1/products/:modelCode', requireApiKey, async (req, res) => {
+  const product = await prisma.product.findFirst({
+    where: { modelCode: String(req.params.modelCode).toUpperCase(), active: true },
+    include: { category: true, variants: true },
+  });
+  if (!product) throw notFound('الموديل');
+  res.json(toPublicProduct(product));
+});
+
+/** Stock for a list of SKUs: /v1/stock?sku=A,B,C */
+publicRouter.get('/v1/stock', requireApiKey, async (req, res) => {
+  const skus = String(req.query.sku ?? '').split(',').map((sku) => sku.trim()).filter(Boolean).slice(0, 200);
+  if (skus.length === 0) throw new HttpError(400, 'sku query parameter is required');
+  const variants = await prisma.variant.findMany({ where: { sku: { in: skus } }, select: { sku: true, quantity: true } });
+  res.json(variants.map((variant) => ({ sku: variant.sku, inStock: Math.max(0, variant.quantity) })));
+});
+
+publicRouter.post('/v1/orders', requireApiKey, async (req, res) => {
+  const body = z
+    .object({
+      reference: z.string().trim().min(1).max(60),
+      customerName: z.string().trim().min(2),
+      phone: z.string().trim().min(8),
+      address: z.string().trim().min(3),
+      city: z.string().trim().optional(),
+      notes: z.string().trim().optional(),
+      shippingFee: z.number().min(0).default(0),
+      prepaid: z.boolean().default(false),
+      items: z
+        .array(z.object({ sku: z.string(), quantity: z.number().int().positive(), unitPrice: z.number().min(0).optional() }))
+        .min(1),
+    })
+    .parse(req.body);
+
+  // The reference makes retries safe: the same order is never created twice.
+  const externalId = `api:${body.reference}`;
+  const existing = await prisma.onlineOrder.findUnique({ where: { externalId } });
+  if (existing) {
+    res.json({ id: existing.id, number: existing.seq, status: existing.status });
+    return;
+  }
+  const order = await prisma.$transaction((tx) =>
+    createOnlineOrder(tx, { ...body, source: 'API', externalId, externalNumber: body.reference }),
+  );
+  res.status(201).json({ id: order.id, number: order.seq, status: order.status });
+});
+
+/** WooCommerce webhooks (order.created, order.updated, product.updated). */
+publicRouter.post('/webhooks/woocommerce', async (req, res) => {
+  const topic = req.header('x-wc-webhook-topic');
+  // WooCommerce sends an unsigned ping when the webhook is first saved.
+  if (!topic) {
+    res.json({ ok: true });
+    return;
+  }
+  const { webhookSecret } = await getSetting('woo');
+  if (!req.rawBody || !verifyWebhookSignature(req.rawBody, req.header('x-wc-webhook-signature'), webhookSecret)) {
+    throw new HttpError(401, 'Invalid webhook signature');
+  }
+  if (topic.startsWith('order.')) await handleOrderWebhook(req.body);
+  else if (topic === 'product.updated') await handleProductWebhook(req.body);
+  res.json({ ok: true });
+});

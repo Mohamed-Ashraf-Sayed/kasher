@@ -1,0 +1,69 @@
+import { Router } from 'express';
+import bcrypt from 'bcryptjs';
+import { z } from 'zod';
+import { prisma } from '../db.js';
+import { HttpError } from '../lib/http.js';
+import { requireAdmin, requireAuth, signToken } from '../lib/auth.js';
+
+export const authRouter = Router();
+
+authRouter.post('/auth/login', async (req, res) => {
+  const { email, password } = z
+    .object({ email: z.string().email(), password: z.string().min(1) })
+    .parse(req.body);
+  const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
+  if (!user || !user.active || !(await bcrypt.compare(password, user.passwordHash))) {
+    throw new HttpError(401, 'البريد أو كلمة المرور غير صحيحة');
+  }
+  const authUser = { id: user.id, name: user.name, role: user.role };
+  res.json({ token: signToken(authUser), user: authUser });
+});
+
+authRouter.get('/auth/me', requireAuth, (req, res) => {
+  res.json({ user: req.user });
+});
+
+const publicUser = { id: true, name: true, email: true, role: true, active: true, createdAt: true } as const;
+
+authRouter.get('/users', requireAuth, requireAdmin, async (_req, res) => {
+  res.json(await prisma.user.findMany({ select: publicUser, orderBy: { createdAt: 'asc' } }));
+});
+
+authRouter.post('/users', requireAuth, requireAdmin, async (req, res) => {
+  const body = z
+    .object({
+      name: z.string().min(2),
+      email: z.string().email(),
+      password: z.string().min(8),
+      role: z.enum(['ADMIN', 'CASHIER']),
+    })
+    .parse(req.body);
+  const user = await prisma.user.create({
+    data: {
+      name: body.name,
+      email: body.email.toLowerCase(),
+      role: body.role,
+      passwordHash: await bcrypt.hash(body.password, 10),
+    },
+    select: publicUser,
+  });
+  res.status(201).json(user);
+});
+
+authRouter.patch('/users/:id', requireAuth, requireAdmin, async (req, res) => {
+  const body = z
+    .object({ active: z.boolean().optional(), password: z.string().min(8).optional() })
+    .parse(req.body);
+  if (req.params.id === req.user!.id && body.active === false) {
+    throw new HttpError(400, 'مينفعش توقف حسابك');
+  }
+  const user = await prisma.user.update({
+    where: { id: String(req.params.id) },
+    data: {
+      active: body.active,
+      passwordHash: body.password ? await bcrypt.hash(body.password, 10) : undefined,
+    },
+    select: publicUser,
+  });
+  res.json(user);
+});
