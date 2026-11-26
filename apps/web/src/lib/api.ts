@@ -90,3 +90,25 @@ export async function uploadImage(file: File): Promise<string> {
   if (!response.ok) throw new ApiError(response.status, data.error ?? 'تعذّر رفع الصورة');
   return data.url as string;
 }
+
+const authHeader = (): Record<string, string> => ({ Authorization: `Bearer ${session.token()}` });
+
+/** Fetch a file that needs the session (an Excel export) and hand it to the browser to save. */
+export async function download(path: string, filename: string) {
+  const response = await fetch(`${API_URL}/api${path}`, { headers: authHeader() }).catch(() => null);
+  if (!response) throw new ApiError(0, 'السيرفر مش بيرد — اتأكد إنه شغال وجرّب تاني');
+  if (!response.ok) throw new ApiError(response.status, (await response.json().catch(() => ({}))).error ?? 'تعذّر تنزيل الملف');
+  const url = URL.createObjectURL(await response.blob());
+  const link = Object.assign(document.createElement('a'), { href: url, download: filename });
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+/** Send a file as the request body (an Excel import). Errors carry the per-row details. */
+export async function uploadFile<T>(path: string, file: File, contentType: string): Promise<T> {
+  const response = await fetch(`${API_URL}/api${path}`, { method: 'POST', headers: { ...authHeader(), 'Content-Type': contentType }, body: file }).catch(() => null);
+  if (!response) throw new ApiError(0, 'السيرفر مش بيرد — اتأكد إنه شغال وجرّب تاني');
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw Object.assign(new ApiError(response.status, data.error ?? 'تعذّر رفع الملف'), { details: data.details as string[] | undefined });
+  return data as T;
+}

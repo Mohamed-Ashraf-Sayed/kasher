@@ -2,9 +2,8 @@
 
 import { useState } from 'react';
 import { Minus, Plus, Trash2 } from 'lucide-react';
-import { api } from '@/lib/api';
 import { egp, num, paymentLabels, priceNow, sum } from '@/lib/format';
-import type { PaymentMethod, Product, Sale, Variant } from '@/lib/types';
+import type { PaymentMethod, Product, Variant } from '@/lib/types';
 import { Button, Modal, Swatch, cx, useAction, useToast } from './ui';
 import { VariantMatrix, matrixFromVariants } from './matrix';
 import { ProductPicker } from './product-picker';
@@ -16,10 +15,13 @@ interface NewLine {
 }
 
 interface Props {
-  sale: Sale;
-  /** Pieces coming back, already chosen on the invoice. */
-  returns: { itemId: string; quantity: number }[];
+  /** Value of the pieces coming back. */
   credit: number;
+  /** Payment method to start on (store exchanges). */
+  defaultMethod?: PaymentMethod;
+  /** Online exchange: the difference is collected on delivery, so there is a shipping fee and no payment method. */
+  online?: boolean;
+  submit: (items: { variantId: string; quantity: number }[], method: PaymentMethod, shippingFee: number) => Promise<unknown>;
   onClose: () => void;
   onDone: () => void;
 }
@@ -27,17 +29,19 @@ interface Props {
 const methods: PaymentMethod[] = ['CASH', 'CARD', 'INSTAPAY', 'WALLET'];
 
 /** Swap returned pieces for other pieces. The returned value is credit on the new invoice. */
-export function ExchangeModal({ sale, returns, credit, onClose, onDone }: Props) {
+export function ExchangeModal({ credit, defaultMethod = 'CASH', online, submit, onClose, onDone }: Props) {
   const notify = useToast();
   const { busy, run } = useAction();
   const [lines, setLines] = useState<NewLine[]>([]);
   const [searching, setSearching] = useState(false);
   const [choosing, setChoosing] = useState<Product | null>(null);
-  const [method, setMethod] = useState<PaymentMethod>(sale.paymentMethod);
+  const [method, setMethod] = useState<PaymentMethod>(defaultMethod);
+  const [shipping, setShipping] = useState('');
+  const shippingFee = online ? Number(shipping) || 0 : 0;
 
   const priceOf = (line: NewLine) => Number(line.variant.price ?? priceNow(line.product));
   const subtotal = sum(lines, (line) => priceOf(line) * line.quantity);
-  const toPay = Math.max(0, Math.round((subtotal - credit) * 100) / 100);
+  const toPay = Math.max(0, Math.round((subtotal - credit) * 100) / 100) + shippingFee;
   const toRefund = Math.max(0, Math.round((credit - subtotal) * 100) / 100);
 
   function add(product: Product, variant: Variant) {
@@ -65,11 +69,8 @@ export function ExchangeModal({ sale, returns, credit, onClose, onDone }: Props)
 
   async function confirm() {
     const done = await run(
-      () =>
-        api(`/sales/${sale.id}/exchange`, {
-          body: { returns, items: lines.map((line) => ({ variantId: line.variant.id, quantity: line.quantity })), paymentMethod: method },
-        }),
-      'اتسجّل الاستبدال',
+      () => submit(lines.map((line) => ({ variantId: line.variant.id, quantity: line.quantity })), method, shippingFee),
+      online ? 'اتسجّل طلب الاستبدال' : 'اتسجّل الاستبدال',
     );
     if (done) onDone();
   }
@@ -99,7 +100,7 @@ export function ExchangeModal({ sale, returns, credit, onClose, onDone }: Props)
         <>
           <Button onClick={onClose}>إلغاء</Button>
           <Button variant="primary" busy={busy} disabled={lines.length === 0} onClick={confirm}>
-            {toPay > 0 ? `استبدل — العميل يدفع ${egp(toPay)}` : toRefund > 0 ? `استبدل — ردّ ${egp(toRefund)}` : 'استبدل'}
+            {toPay > 0 ? `استبدل — ${online ? 'يتحصّل' : 'العميل يدفع'} ${egp(toPay)}` : toRefund > 0 ? `استبدل — ردّ ${egp(toRefund)}` : 'استبدل'}
           </Button>
         </>
       }
@@ -149,11 +150,17 @@ export function ExchangeModal({ sale, returns, credit, onClose, onDone }: Props)
               <dd className="num">− {egp(Math.min(credit, subtotal))}</dd>
             </div>
             <div className={cx('flex justify-between font-display text-lg font-semibold', toRefund > 0 && 'text-warn')}>
-              <dt>{toRefund > 0 ? 'يترد للعميل' : 'فرق السعر على العميل'}</dt>
-              <dd className="num">{egp(toRefund > 0 ? toRefund : toPay)}</dd>
+              <dt>{toRefund > 0 && toPay === 0 ? 'يترد للعميل' : online ? 'يتحصّل عند الاستلام' : 'فرق السعر على العميل'}</dt>
+              <dd className="num">{egp(toRefund > 0 && toPay === 0 ? toRefund : toPay)}</dd>
             </div>
           </dl>
-          {toPay > 0 && (
+          {online && (
+            <label className="mt-3 flex items-center justify-between gap-3 text-sm">
+              مصاريف شحن البديل
+              <input type="number" min={0} dir="ltr" placeholder="0" value={shipping} onChange={(event) => setShipping(event.target.value)} className="num h-9 w-24 rounded-tag border border-line bg-surface px-2 text-center focus:border-denim focus:outline-none" />
+            </label>
+          )}
+          {toPay > 0 && !online && (
             <div className="mt-3 grid grid-cols-4 gap-1" role="group" aria-label="طريقة دفع الفرق">
               {methods.map((value) => (
                 <button

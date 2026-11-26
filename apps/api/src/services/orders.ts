@@ -1,14 +1,20 @@
 import type { OrderSource } from '@prisma/client';
 import { prisma, type Tx } from '../db.js';
 import { HttpError, money, notFound } from '../lib/http.js';
-import { moveStock } from '../lib/stock.js';
+import { enqueueSync, moveStock } from '../lib/stock.js';
 import { getSetting } from '../lib/settings.js';
 import { priceOf, upsertCustomer } from '../lib/pricing.js';
 
 export const orderInclude = {
   items: true,
   shipment: { include: { carrier: { select: { id: true, name: true, trackingUrlTemplate: true } } } },
+  refunds: true,
 } as const;
+
+/** Tell the website when an order that came from it changes stage here. */
+export async function queueOrderStatus(tx: Tx, order: { id: string; source: string }) {
+  if (order.source === 'WOOCOMMERCE') await enqueueSync(tx, 'PUSH_ORDER', order.id);
+}
 
 export interface NewOrderInput {
   source: OrderSource;
@@ -24,6 +30,9 @@ export interface NewOrderInput {
   /** Each line points at a variant by id or SKU. unitPrice overrides the catalogue price (website promos). */
   items: { variantId?: string; sku?: string; quantity: number; unitPrice?: number; name?: string }[];
   userId?: string;
+  /** Exchange: value of the pieces handed back, taken off this order. */
+  exchangeOfId?: string;
+  credit?: number;
 }
 
 /** Create an online order and take its pieces out of sellable stock right away. */
@@ -61,7 +70,9 @@ export async function createOnlineOrder(tx: Tx, input: NewOrderInput) {
       notes: input.notes || null,
       subtotal,
       shippingFee: input.shippingFee,
-      total: money(subtotal + input.shippingFee),
+      total: money(Math.max(0, subtotal - (input.credit ?? 0)) + input.shippingFee),
+      exchangeOfId: input.exchangeOfId,
+      exchangeCredit: Math.min(input.credit ?? 0, subtotal),
       prepaid: input.prepaid,
       items: { create: lines },
     },
@@ -92,6 +103,7 @@ export async function cancelOnlineOrder(tx: Tx, orderId: string, userId?: string
     if (!item.variantId) continue;
     await moveStock(tx, { variantId: item.variantId, delta: item.quantity, reason: 'ONLINE_CANCEL', refId: order.id, userId });
   }
+  await queueOrderStatus(tx, order);
   return tx.onlineOrder.update({
     where: { id: order.id },
     data: { status: 'CANCELLED', closedAt: new Date() },
@@ -106,6 +118,7 @@ export async function markDelivered(tx: Tx, orderId: string, deliveredAt = new D
   if (order.status !== 'SHIPPED') throw new HttpError(409, 'لازم الطلب يكون اتشحن الأول');
   const { returnDays } = await getSetting('store');
   const returnDeadline = new Date(deliveredAt.getTime() + returnDays * 24 * 60 * 60 * 1000);
+  await queueOrderStatus(tx, order);
   return tx.onlineOrder.update({
     where: { id: order.id },
     data: { status: 'DELIVERED', deliveredAt, returnDeadline },
@@ -125,12 +138,14 @@ export async function returnOrderItems(
   if (!['SHIPPED', 'DELIVERED', 'PARTIALLY_RETURNED'].includes(order.status)) {
     throw new HttpError(409, 'الطلب ده مش في حالة تسمح بالمرتجع');
   }
+  let value = 0;
   for (const entry of entries) {
     const item = order.items.find((line) => line.id === entry.itemId);
     if (!item) throw notFound('الصنف');
     if (entry.quantity > item.quantity - item.returnedQty) {
       throw new HttpError(400, `الكمية المرتجعة أكبر من المطلوب: ${item.name}`);
     }
+    value += Number(item.unitPrice) * entry.quantity;
     item.returnedQty += entry.quantity;
     await tx.onlineOrderItem.update({ where: { id: item.id }, data: { returnedQty: item.returnedQty } });
     if (item.variantId) {
@@ -138,11 +153,14 @@ export async function returnOrderItems(
     }
   }
   const everythingBack = order.items.every((item) => item.returnedQty >= item.quantity);
-  return tx.onlineOrder.update({
+  await queueOrderStatus(tx, order);
+  const updated = await tx.onlineOrder.update({
     where: { id: order.id },
     data: everythingBack ? { status: 'RETURNED', closedAt: new Date() } : { status: 'PARTIALLY_RETURNED' },
     include: orderInclude,
   });
+  // `wasPaid`: a parcel refused at the door was never paid for, so nothing is owed back.
+  return { order: updated, value: money(value), wasPaid: order.prepaid || order.status !== 'SHIPPED' };
 }
 
 /** Close every order whose return window has ended. Runs on a timer. */

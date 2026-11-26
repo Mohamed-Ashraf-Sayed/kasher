@@ -66,6 +66,12 @@ publicRouter.get('/v1/products/:modelCode', requireApiKey, async (req, res) => {
   res.json(toPublicProduct(product));
 });
 
+/** What delivery costs the customer, per governorate. */
+publicRouter.get('/v1/shipping-rates', requireApiKey, async (_req, res) => {
+  const rates = await prisma.shippingRate.findMany({ where: { carrierId: null }, orderBy: { governorate: 'asc' } });
+  res.json(rates.map((rate) => ({ governorate: rate.governorate, fee: Number(rate.fee) })));
+});
+
 /** Stock for a list of SKUs: /v1/stock?sku=A,B,C */
 publicRouter.get('/v1/stock', requireApiKey, async (req, res) => {
   const skus = String(req.query.sku ?? '').split(',').map((sku) => sku.trim()).filter(Boolean).slice(0, 200);

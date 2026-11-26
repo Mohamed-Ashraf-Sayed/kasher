@@ -43,7 +43,7 @@ async function categoryId(tx: Prisma.TransactionClient, name?: string | null) {
 }
 
 /** SKU = model code + colour number + size, e.g. VR-1042-02-XL. Stays ASCII for barcode printers. */
-function buildSku(modelCode: string, colorIndex: number, size: string) {
+export function buildSku(modelCode: string, colorIndex: number, size: string) {
   const sizePart = size.toUpperCase().replace(/[^A-Z0-9]/g, '') || 'OS';
   return `${modelCode}-${String(colorIndex).padStart(2, '0')}-${sizePart}`;
 }

@@ -6,8 +6,8 @@ import { ArrowRight, CloudOff, Minus, Plus, Printer, ScanBarcode, Store, Trash2,
 import { ApiError, api, fetcher } from '@/lib/api';
 import { flushQueue, offlineQueue, type QueuedSale } from '@/lib/offline';
 import { egp, num, paymentLabels, priceNow, saleNumber, orderNumber, formatDateTime, sum } from '@/lib/format';
-import type { Customer, OnlineOrder, PaymentMethod, Product, Sale, Variant } from '@/lib/types';
-import { Button, Empty, Field, Input, Loading, Modal, Swatch, cx, useAction, useToast } from '@/components/ui';
+import type { Customer, OnlineOrder, PaymentMethod, Product, Sale, StoreSettings, Variant } from '@/lib/types';
+import { Button, Empty, Field, Input, Loading, Modal, Select, Swatch, cx, useAction, useToast } from '@/components/ui';
 import { VariantMatrix, matrixFromVariants } from '@/components/matrix';
 import { ProductVisual } from '@/components/product-tile';
 import { OpenShiftForm, type ShiftSummary } from '@/components/shift';
@@ -22,6 +22,8 @@ interface CartLine {
   unitPrice: number;
   quantity: number;
   available: number;
+  /** Taken off each piece on this line. */
+  unitDiscount: number;
 }
 
 type Mode = 'store' | 'online';
@@ -53,6 +55,8 @@ export default function PosPage() {
   const [extra, setExtra] = useState<'coupon' | 'buyer' | null>(null);
   const [charging, setCharging] = useState(false);
   const [queue, setQueue] = useState<QueuedSale[]>([]);
+  const [discounting, setDiscounting] = useState<string | null>(null);
+  const { data: shipping } = useSWR<{ governorates: string[]; rates: { governorate: string; carrierId: string | null; fee: number }[] }>('/shipping-rates', fetcher);
   // Last catalogue seen on this device, so the cashier can keep selling through an outage.
   const [cached, setCached] = useState<Product[] | undefined>(undefined);
 
@@ -129,6 +133,7 @@ export default function PosPage() {
           unitPrice: Number(variant.price ?? priceNow(product)),
           quantity: 1,
           available: variant.quantity,
+          unitDiscount: 0,
         },
       ];
     });
@@ -164,7 +169,7 @@ export default function PosPage() {
       }),
     );
 
-  const subtotal = sum(cart, (line) => line.unitPrice * line.quantity);
+  const subtotal = sum(cart, (line) => (line.unitPrice - line.unitDiscount) * line.quantity);
   const typedDiscount = Number(discount) || 0;
   const discountValue =
     mode === 'store' ? Math.min(subtotal, Math.round((discountMode === 'percent' ? (subtotal * typedDiscount) / 100 : typedDiscount) * 100) / 100) : 0;
@@ -219,7 +224,7 @@ export default function PosPage() {
   }
 
   async function checkout() {
-    const items = cart.map((line) => ({ variantId: line.variantId, quantity: line.quantity }));
+    const items = cart.map((line) => ({ variantId: line.variantId, quantity: line.quantity, unitDiscount: mode === 'store' && line.unitDiscount > 0 ? line.unitDiscount : undefined }));
     if (mode === 'online') {
       const order = await run(() =>
         api<OnlineOrder>('/orders', {
@@ -419,7 +424,7 @@ export default function PosPage() {
           ) : (
             <ul className="divide-y divide-line">
               {cart.map((line) => (
-                <li key={line.variantId} className="flex items-center gap-3 px-4 py-3">
+                <li key={line.variantId} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{line.name}</p>
                     <p className="flex items-center gap-1.5 text-sm text-muted">
@@ -437,7 +442,37 @@ export default function PosPage() {
                       <Plus className="size-4" />
                     </button>
                   </div>
-                  <span className="num w-20 text-end font-semibold">{num(line.unitPrice * line.quantity)}</span>
+                  <button
+                    type="button"
+                    disabled={mode !== 'store'}
+                    onClick={() => setDiscounting(discounting === line.variantId ? null : line.variantId)}
+                    aria-expanded={discounting === line.variantId}
+                    aria-label={`سعر ${line.name} — دوس عشان تعمل خصم على القطعة`}
+                    className="num w-20 rounded-tag py-1 text-end font-semibold enabled:hover:bg-denim-soft"
+                  >
+                    {num((line.unitPrice - (mode === 'store' ? line.unitDiscount : 0)) * line.quantity)}
+                    {mode === 'store' && line.unitDiscount > 0 && <s className="block text-xs font-normal text-muted">{num(line.unitPrice * line.quantity)}</s>}
+                  </button>
+                  {mode === 'store' && discounting === line.variantId && (
+                    <label className="flex basis-full items-center justify-end gap-2 text-sm text-muted">
+                      خصم على القطعة الواحدة
+                      <input
+                        type="number"
+                        min={0}
+                        max={line.unitPrice}
+                        dir="ltr"
+                        autoFocus
+                        placeholder="0"
+                        value={line.unitDiscount || ''}
+                        onChange={(event) => {
+                          const unitDiscount = Math.min(line.unitPrice, Math.max(0, Number(event.target.value) || 0));
+                          setCart((lines) => lines.map((other) => (other.variantId === line.variantId ? { ...other, unitDiscount } : other)));
+                        }}
+                        onKeyDown={(event) => event.key === 'Enter' && setDiscounting(null)}
+                        className="num h-9 w-24 rounded-tag border border-line bg-surface px-2 text-center text-ink focus:border-denim focus:outline-none focus:ring-2 focus:ring-denim/20"
+                      />
+                    </label>
+                  )}
                 </li>
               ))}
             </ul>
@@ -458,7 +493,21 @@ export default function PosPage() {
               </Field>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="المحافظة">
-                  <Input value={customer.city} onChange={(event) => setCustomer({ ...customer, city: event.target.value })} />
+                  <Select
+                    value={customer.city}
+                    onChange={(event) => {
+                      // The delivery price for the customer comes from the table on the shipping page.
+                      const rate = shipping?.rates.find((entry) => entry.carrierId === null && entry.governorate === event.target.value);
+                      setCustomer({ ...customer, city: event.target.value, shippingFee: rate ? String(rate.fee) : customer.shippingFee });
+                    }}
+                  >
+                    <option value="">اختار</option>
+                    {shipping?.governorates.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </Select>
                 </Field>
                 <Field label="مصاريف الشحن">
                   <Input type="number" min={0} dir="ltr" value={customer.shippingFee} onChange={(event) => setCustomer({ ...customer, shippingFee: event.target.value })} />
@@ -665,6 +714,7 @@ function VariantPicker({ product, inCart, onPick, onClose }: { product: Product;
 
 export function ReceiptModal({ sale, onClose }: { sale: Sale; onClose: () => void }) {
   const change = Number(sale.paid) - Number(sale.total);
+  const { data: store } = useSWR<StoreSettings>('/settings/store', fetcher);
   return (
     <Modal
       title="اتحصّلت"
@@ -696,7 +746,10 @@ export function ReceiptModal({ sale, onClose }: { sale: Sale; onClose: () => voi
                   {item.color} / {item.size} × {item.quantity}
                 </span>
               </span>
-              <span className="num">{num(Number(item.unitPrice) * item.quantity)}</span>
+              <span className="num text-end">
+                {num(Number(item.unitPrice) * item.quantity)}
+                {item.listPrice && <s className="block text-xs text-muted">{num(Number(item.listPrice) * item.quantity)}</s>}
+              </span>
             </li>
           ))}
         </ul>
@@ -728,6 +781,16 @@ export function ReceiptModal({ sale, onClose }: { sale: Sale; onClose: () => voi
             </div>
           )}
         </dl>
+        {Number(sale.vat) > 0 && (
+          <p className="border-t border-dashed border-ink/30 py-2 text-center text-xs text-muted">
+            الأسعار شاملة ضريبة القيمة المضافة <span className="num">{store?.vatPercent}%</span>: <span className="num">{num(sale.vat)}</span>
+            {store?.taxNumber && (
+              <span className="block">
+                رقم التسجيل الضريبي <span dir="ltr" className="num">{store.taxNumber}</span>
+              </span>
+            )}
+          </p>
+        )}
         <p className="pb-3 text-center text-xs text-muted">الكاشير: {sale.cashier.name}</p>
         <div className="receipt-edge -mx-5" aria-hidden />
       </div>

@@ -9,8 +9,11 @@ import {
   createOnlineOrder,
   markDelivered,
   orderInclude,
+  queueOrderStatus,
   returnOrderItems,
 } from '../services/orders.js';
+import { money } from '../lib/http.js';
+import { rateFor } from './carriers.js';
 import { createShipment } from '../services/carriers.js';
 import { audit } from '../lib/audit.js';
 import { getSetting } from '../lib/settings.js';
@@ -116,13 +119,14 @@ ordersRouter.post('/orders/:id/ship', async (req, res) => {
         create: {
           carrierId: carrier.id,
           trackingNumber,
-          fee: body.fee ?? carrier.defaultFee,
+          fee: body.fee ?? (await rateFor(carrier.id, order.city)) ?? carrier.defaultFee,
           codAmount: order.prepaid ? 0 : order.total,
         },
       },
     },
     include: orderInclude,
   });
+  await queueOrderStatus(prisma, updated);
   res.json(updated);
 });
 
@@ -130,16 +134,73 @@ ordersRouter.post('/orders/:id/deliver', async (req, res) => {
   res.json(await prisma.$transaction((tx) => markDelivered(tx, String(req.params.id))));
 });
 
+const returnBody = z.object({
+  items: z.array(z.object({ itemId: z.string(), quantity: z.number().int().positive() })).min(1),
+  /** Money handed back to the customer. Defaults to the value of the pieces when the order was paid. */
+  refundAmount: z.number().min(0).optional(),
+  /** What the return trip cost the shop. */
+  returnShippingCost: z.number().min(0).default(0),
+  note: z.string().trim().max(200).optional(),
+});
+
 ordersRouter.post('/orders/:id/return', async (req, res) => {
-  const { items } = z
-    .object({ items: z.array(z.object({ itemId: z.string(), quantity: z.number().int().positive() })).min(1) })
-    .parse(req.body);
+  const body = returnBody.parse(req.body);
   const order = await prisma.$transaction(async (tx) => {
-    const returned = await returnOrderItems(tx, String(req.params.id), items, req.user!.id);
-    await audit(tx, req.user, 'order.return', `استلام مرتجع من طلب أونلاين رقم ${returned.seq} (${returned.customerName})`);
-    return returned;
+    const { order: returned, value, wasPaid } = await returnOrderItems(tx, String(req.params.id), body.items, req.user!.id);
+    const amount = body.refundAmount ?? (wasPaid ? value : 0);
+    if (amount > value) throw new HttpError(400, 'المبلغ المردود أكبر من قيمة القطع المرتجعة');
+    if (amount > 0 || body.returnShippingCost > 0) {
+      await tx.orderRefund.create({
+        data: { orderId: returned.id, amount, shippingCost: body.returnShippingCost, note: body.note || null, userId: req.user!.id },
+      });
+    }
+    await audit(tx, req.user, 'order.return', `مرتجع من طلب أونلاين رقم ${returned.seq} (${returned.customerName}) — اترد ${amount} ج.م`);
+    return tx.onlineOrder.findUniqueOrThrow({ where: { id: returned.id }, include: orderInclude });
   });
   res.json(order);
+});
+
+/**
+ * Exchange on an online order: the returned pieces become credit on a new order
+ * that ships the replacements. Credit left over is refunded.
+ */
+ordersRouter.post('/orders/:id/exchange', async (req, res) => {
+  const body = z
+    .object({
+      returns: returnBody.shape.items,
+      items: z.array(z.object({ variantId: z.string(), quantity: z.number().int().positive() })).min(1),
+      shippingFee: z.number().min(0).default(0),
+      returnShippingCost: z.number().min(0).default(0),
+    })
+    .parse(req.body);
+
+  const result = await prisma.$transaction(async (tx) => {
+    const { order: original, value, wasPaid } = await returnOrderItems(tx, String(req.params.id), body.returns, req.user!.id);
+    const credit = wasPaid ? value : 0;
+    const replacement = await createOnlineOrder(tx, {
+      source: 'MANUAL',
+      customerName: original.customerName,
+      phone: original.phone,
+      address: original.address,
+      city: original.city,
+      notes: `استبدال من طلب رقم ${original.seq}`,
+      shippingFee: body.shippingFee,
+      prepaid: false,
+      items: body.items,
+      userId: req.user!.id,
+      exchangeOfId: original.id,
+      credit,
+    });
+    const refundDue = money(credit - Number(replacement.exchangeCredit));
+    if (refundDue > 0 || body.returnShippingCost > 0) {
+      await tx.orderRefund.create({
+        data: { orderId: original.id, amount: refundDue, shippingCost: body.returnShippingCost, note: 'باقي رصيد الاستبدال', userId: req.user!.id },
+      });
+    }
+    await audit(tx, req.user, 'order.exchange', `استبدال من طلب رقم ${original.seq} بطلب رقم ${replacement.seq} — رصيد ${credit} ج.م`);
+    return { order: replacement, credit, refundDue };
+  });
+  res.status(201).json(result);
 });
 
 ordersRouter.post('/orders/:id/cancel', async (req, res) => {

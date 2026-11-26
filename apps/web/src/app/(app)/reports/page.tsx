@@ -2,8 +2,8 @@
 
 import { useState } from 'react';
 import useSWR from 'swr';
-import { Trash2 } from 'lucide-react';
-import { api, fetcher } from '@/lib/api';
+import { Download, Trash2 } from 'lucide-react';
+import { api, download, fetcher } from '@/lib/api';
 import { daysAgoIso, egp, formatDate, formatDateTime, num, todayIso } from '@/lib/format';
 import { Button, Empty, ErrorNote, Field, Input, Loading, PageHeader, Panel, cx, useAction } from '@/components/ui';
 import { useUser } from '@/components/shell';
@@ -101,6 +101,8 @@ interface PeriodReport {
   grossProfit: number;
   netProfit: number;
   missingCost: number;
+  vat: number;
+  onlineRefunds: number;
   days: { date: string; store: number; online: number }[];
 }
 
@@ -121,6 +123,7 @@ function Line({ label, value, hint, sign, strong }: { label: string; value: numb
 
 function Profit() {
   const { from, to, picker } = useRange();
+  const { busy, run } = useAction();
   const { data: report } = useSWR<PeriodReport>(`/reports/period?from=${from}&to=${to}`, fetcher, { keepPreviousData: true });
   if (!report) return <>{picker}<Loading /></>;
   const peak = Math.max(...report.days.map((day) => day.store + day.online), 1);
@@ -142,6 +145,16 @@ function Profit() {
             <Line label="المصروفات" value={report.expenses.total} sign="−" />
             <Line label="صافي الربح" value={report.netProfit} strong />
           </dl>
+          {(report.vat > 0 || report.onlineRefunds > 0) && (
+            <p className="mt-2 text-sm text-muted">
+              {report.vat > 0 && <>ضريبة القيمة المضافة جوه مبيعات المحل: <span className="num text-ink">{egp(report.vat)}</span>. </>}
+              {report.onlineRefunds > 0 && <>اترد لعملاء الأونلاين: <span className="num text-ink">{egp(report.onlineRefunds)}</span>.</>}
+            </p>
+          )}
+          <Button className="mt-4" busy={busy} onClick={() => run(() => download(`/export/sales.xlsx?from=${from}&to=${to}`, `vero-sales-${from}_${to}.xlsx`))}>
+            <Download className="size-4" aria-hidden />
+            تصدير مبيعات الفترة Excel
+          </Button>
           {report.missingCost > 0 && (
             <p className="mt-3 rounded-tag bg-warn-soft px-3 py-2 text-sm text-warn">
               <span className="num">{num(report.missingCost)}</span> صنف مباع من غير تكلفة مسجّلة، فالربح الحقيقي أقل من الرقم ده. سجّل التكلفة من بيانات الموديل أو فاتورة الشراء.

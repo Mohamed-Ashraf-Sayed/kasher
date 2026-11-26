@@ -26,9 +26,10 @@ interface Purchase {
   invoiceNo: string | null;
   total: string;
   paid: string;
+  returned: string;
   createdAt: string;
   supplier: { name: string };
-  items: { id: string; quantity: number; unitCost: string; variant: { color: string; size: string; product: { name: string } } }[];
+  items: { id: string; quantity: number; returnedQty: number; unitCost: string; variant: { color: string; size: string; product: { name: string } } }[];
 }
 
 export default function PurchasesPage() {
@@ -39,6 +40,7 @@ export default function PurchasesPage() {
   const [adding, setAdding] = useState(false);
   const [receiving, setReceiving] = useState(false);
   const [paying, setPaying] = useState<Supplier | null>(null);
+  const [returning, setReturning] = useState<Purchase | null>(null);
   const reload = () => (reloadSuppliers(), reloadPurchases());
 
   if (user.id && !isAdmin) {
@@ -103,7 +105,7 @@ export default function PurchasesPage() {
         ) : (
           <ul className="divide-y divide-line">
             {purchases.map((purchase) => {
-              const owed = Number(purchase.total) - Number(purchase.paid);
+              const owed = Number(purchase.total) - Number(purchase.returned) - Number(purchase.paid);
               return (
                 <li key={purchase.id} className="px-5 py-3">
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -111,7 +113,11 @@ export default function PurchasesPage() {
                     <span className="flex-1">{purchase.supplier.name}</span>
                     <span className="num text-sm text-muted">{formatDate(purchase.createdAt)}</span>
                     {owed > 0 && <span className="text-sm text-selvedge">آجل <span className="num">{egp(owed)}</span></span>}
+                    {Number(purchase.returned) > 0 && <span className="text-sm text-muted">مرتجع <span className="num">{egp(purchase.returned)}</span></span>}
                     <span className="num w-28 text-end font-semibold">{egp(purchase.total)}</span>
+                    <Button size="sm" variant="quiet" onClick={() => setReturning(purchase)}>
+                      مرتجع للمورد
+                    </Button>
                   </div>
                   <p className="mt-0.5 truncate text-sm text-muted">
                     <span className="num">{num(sum(purchase.items, (item) => item.quantity))}</span> قطعة — {[...new Set(purchase.items.map((item) => item.variant.product.name))].join('، ')}
@@ -124,6 +130,7 @@ export default function PurchasesPage() {
       </Panel>
 
       {adding && <SupplierModal onClose={() => setAdding(false)} onDone={() => (setAdding(false), reload())} />}
+      {returning && <PurchaseReturnModal purchase={returning} onClose={() => setReturning(null)} onDone={() => (setReturning(null), reload())} />}
       {paying && <PaymentModal supplier={paying} onClose={() => setPaying(null)} onDone={() => (setPaying(null), reload())} />}
       {receiving && suppliers && <PurchaseModal suppliers={suppliers} onClose={() => setReceiving(false)} onDone={() => (setReceiving(false), reload())} />}
     </div>
@@ -324,6 +331,66 @@ function PurchaseModal({ suppliers, onClose, onDone }: { suppliers: Supplier[]; 
         {batches.length === 0 ? 'اختار الموديل اللي وصل' : 'موديل كمان'}
       </Button>
       {batches.length === 0 && <p className="mt-2 text-sm text-muted">لو الموديل جديد خالص، ضيفه الأول من «الموديلات والجرد» بكميات صفر.</p>}
+    </Modal>
+  );
+}
+
+/** Send pieces from a supplier invoice back: they leave the shelf and come off what is owed. */
+function PurchaseReturnModal({ purchase, onClose, onDone }: { purchase: Purchase; onClose: () => void; onDone: () => void }) {
+  const { busy, run } = useAction();
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const items = Object.entries(quantities).filter(([, quantity]) => quantity > 0).map(([itemId, quantity]) => ({ itemId, quantity }));
+  const value = sum(items, (entry) => entry.quantity * Number(purchase.items.find((item) => item.id === entry.itemId)?.unitCost ?? 0));
+  const returnable = purchase.items.filter((item) => item.quantity > item.returnedQty);
+
+  return (
+    <Modal
+      title={`مرتجع لـ ${purchase.supplier.name}`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>إلغاء</Button>
+          <Button variant="primary" busy={busy} disabled={items.length === 0} onClick={async () => (await run(() => api(`/purchases/${purchase.id}/return`, { body: { items } }), 'اتسجّل المرتجع للمورد')) && onDone()}>
+            {value > 0 ? `رجّع بقيمة ${egp(value)}` : 'رجّع للمورد'}
+          </Button>
+        </>
+      }
+    >
+      {returnable.length === 0 ? (
+        <Empty title="كل قطع الفاتورة دي رجعت" />
+      ) : (
+        <>
+          <p className="mb-2 text-muted">القطع هتخرج من المخزن، وقيمتها هتتخصم من اللي عليك للمورد.</p>
+          <ul className="divide-y divide-line">
+            {returnable.map((item) => {
+              const max = item.quantity - item.returnedQty;
+              return (
+                <li key={item.id} className="flex items-center gap-3 py-2.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium">{item.variant.product.name}</p>
+                    <p className="text-sm text-muted">
+                      {item.variant.color} / <span className="num">{item.variant.size}</span> — التكلفة <span className="num">{num(item.unitCost)}</span>
+                    </p>
+                  </div>
+                  <label className="flex items-center gap-2 text-sm text-muted">
+                    <Input
+                      type="number"
+                      min={0}
+                      max={max}
+                      dir="ltr"
+                      aria-label={`الكمية الراجعة من ${item.variant.product.name}`}
+                      value={quantities[item.id] ?? 0}
+                      onChange={(event) => setQuantities({ ...quantities, [item.id]: Math.min(max, Math.max(0, Math.floor(Number(event.target.value) || 0))) })}
+                      className="w-16 text-center"
+                    />
+                    من <span className="num">{max}</span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
     </Modal>
   );
 }

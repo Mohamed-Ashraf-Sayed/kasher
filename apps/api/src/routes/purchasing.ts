@@ -12,14 +12,15 @@ purchasingRouter.use(requireAuth, requireAdmin);
 
 purchasingRouter.get('/suppliers', async (_req, res) => {
   const suppliers = await prisma.supplier.findMany({
-    include: { purchases: { select: { total: true, paid: true } }, payments: { select: { amount: true } } },
+    include: { purchases: { select: { total: true, paid: true, returned: true } }, payments: { select: { amount: true } } },
     orderBy: { name: 'asc' },
   });
   res.json(
     suppliers.map(({ purchases, payments, ...supplier }) => {
       const bought = purchases.reduce((sum, purchase) => sum + Number(purchase.total), 0);
+      const sentBack = purchases.reduce((sum, purchase) => sum + Number(purchase.returned), 0);
       const paid = purchases.reduce((sum, purchase) => sum + Number(purchase.paid), 0) + payments.reduce((sum, payment) => sum + Number(payment.amount), 0);
-      return { ...supplier, invoices: purchases.length, bought: money(bought), balance: money(bought - paid) };
+      return { ...supplier, invoices: purchases.length, bought: money(bought), balance: money(bought - sentBack - paid) };
     }),
   );
 });
@@ -117,4 +118,28 @@ purchasingRouter.post('/purchases', async (req, res) => {
     return created;
   });
   res.status(201).json(purchase);
+});
+
+/** Send pieces back to the supplier: they leave the shelf and come off what is owed. */
+purchasingRouter.post('/purchases/:id/return', async (req, res) => {
+  const { items } = z
+    .object({ items: z.array(z.object({ itemId: z.string(), quantity: z.number().int().positive() })).min(1) })
+    .parse(req.body);
+
+  const purchase = await prisma.$transaction(async (tx) => {
+    const existing = await tx.purchase.findUnique({ where: { id: String(req.params.id) }, include: { items: true, supplier: true } });
+    if (!existing) throw notFound('فاتورة الشراء');
+    let value = 0;
+    for (const entry of items) {
+      const item = existing.items.find((line) => line.id === entry.itemId);
+      if (!item) throw notFound('الصنف');
+      if (entry.quantity > item.quantity - item.returnedQty) throw new HttpError(400, 'الكمية المرتجعة أكبر من اللي في الفاتورة');
+      value += entry.quantity * Number(item.unitCost);
+      await tx.purchaseItem.update({ where: { id: item.id }, data: { returnedQty: { increment: entry.quantity } } });
+      await moveStock(tx, { variantId: item.variantId, delta: -entry.quantity, reason: 'PURCHASE_RETURN', refId: existing.id, userId: req.user!.id });
+    }
+    await audit(tx, req.user, 'purchase.return', `مرتجع للمورد ${existing.supplier.name} بقيمة ${money(value)} ج.م من فاتورة شراء رقم ${existing.seq}`);
+    return tx.purchase.update({ where: { id: existing.id }, data: { returned: { increment: money(value) } } });
+  });
+  res.json(purchase);
 });

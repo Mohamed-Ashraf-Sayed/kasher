@@ -8,6 +8,7 @@ import { api, fetcher } from '@/lib/api';
 import { daysLeft, daysText, egp, formatDate, num, orderNumber, statusLabels, whatsappLink } from '@/lib/format';
 import type { Carrier, OnlineOrder } from '@/lib/types';
 import { Badge, Button, Empty, Field, Input, Loading, Modal, PageHeader, Select, cx, useAction } from '@/components/ui';
+import { ExchangeModal } from '@/components/exchange';
 
 const tabs = [
   { key: 'new', label: 'مستنية تتجهّز' },
@@ -153,6 +154,12 @@ function OrderCard({ order, onShip, onReturn, onChanged }: { order: OnlineOrder;
             {order.status === 'PREPARING' && <Badge tone="denim">{statusLabels.PREPARING}</Badge>}
             {order.status === 'PARTIALLY_RETURNED' && <Badge tone="warn">{statusLabels.PARTIALLY_RETURNED}</Badge>}
             {(order.status === 'RETURNED' || order.status === 'CANCELLED') && <Badge tone="alert">{statusLabels[order.status]}</Badge>}
+            {order.exchangeOfId && <Badge tone="denim">طلب استبدال</Badge>}
+            {order.refunds.length > 0 && (
+              <span className="text-sm text-muted">
+                اترد <span className="num text-ink">{egp(order.refunds.reduce((total, entry) => total + Number(entry.amount), 0))}</span>
+              </span>
+            )}
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
             <a href={`tel:${order.phone}`} className="num inline-flex items-center gap-1 hover:text-denim">
@@ -310,8 +317,8 @@ function ShipModal({ order, onClose, onDone }: { order: OnlineOrder; onClose: ()
           <Field label="رقم التتبع (البوليصة)" hint="اكتبه من بوليصة الشركة. ممكن تسيبه فاضي وتضيفه بعدين.">
             <Input dir="ltr" value={trackingNumber} onChange={(event) => setTrackingNumber(event.target.value)} />
           </Field>
-          <Field label="تكلفة الشحن عليك">
-            <Input type="number" min={0} dir="ltr" placeholder={selected ? String(Number(selected.defaultFee)) : '0'} value={fee} onChange={(event) => setFee(event.target.value)} />
+          <Field label="تكلفة الشحن عليك" hint="سيبها فاضية ياخد سعر المحافظة من جدول الأسعار، ولو مش موجود ياخد سعر الشركة.">
+            <Input type="number" min={0} dir="ltr" placeholder="حسب جدول الأسعار" value={fee} onChange={(event) => setFee(event.target.value)} />
           </Field>
           <p className="rounded-tag bg-canvas px-3 py-2 text-sm">
             {order.prepaid ? 'الطلب مدفوع أونلاين — مفيش تحصيل.' : <>المطلوب تحصيله من العميل: <span className="num font-semibold">{egp(order.total)}</span></>}
@@ -330,9 +337,30 @@ function ReturnModal({ order, onClose, onDone }: { order: OnlineOrder; onClose: 
   );
   const items = Object.entries(quantities).filter(([, quantity]) => quantity > 0).map(([itemId, quantity]) => ({ itemId, quantity }));
   const pieces = items.reduce((total, item) => total + item.quantity, 0);
+  const value = items.reduce((total, entry) => total + entry.quantity * Number(order.items.find((item) => item.id === entry.itemId)?.unitPrice ?? 0), 0);
+  // A parcel refused at the door was never paid for, so by default nothing is handed back.
+  const wasPaid = order.prepaid || order.status !== 'SHIPPED';
+  const [refund, setRefund] = useState('');
+  const [returnShipping, setReturnShipping] = useState('');
+  const [exchanging, setExchanging] = useState(false);
+  const refundAmount = refund === '' ? (wasPaid ? value : 0) : Number(refund);
+  const returnShippingCost = Number(returnShipping) || 0;
 
   async function confirm() {
-    if (await run(() => api(`/orders/${order.id}/return`, { body: { items } }), 'رجعت القطع للمخزون')) onDone();
+    const done = await run(() => api(`/orders/${order.id}/return`, { body: { items, refundAmount, returnShippingCost } }), 'رجعت القطع للمخزون');
+    if (done) onDone();
+  }
+
+  if (exchanging) {
+    return (
+      <ExchangeModal
+        online
+        credit={wasPaid ? value : 0}
+        submit={(newItems, _method, shippingFee) => api(`/orders/${order.id}/exchange`, { body: { returns: items, items: newItems, shippingFee, returnShippingCost } })}
+        onClose={() => setExchanging(false)}
+        onDone={onDone}
+      />
+    );
   }
 
   return (
@@ -342,7 +370,10 @@ function ReturnModal({ order, onClose, onDone }: { order: OnlineOrder; onClose: 
       footer={
         <>
           <Button onClick={onClose}>إلغاء</Button>
-          <Button variant="primary" busy={busy} disabled={pieces === 0} onClick={confirm}>
+          <Button disabled={pieces === 0} onClick={() => setExchanging(true)}>
+            استبدال بقطعة تانية
+          </Button>
+          <Button variant="primary" busy={busy} disabled={pieces === 0 || refundAmount > value} onClick={confirm}>
             {pieces === 0 ? 'رجّع للمخزون' : `رجّع ${pieces} للمخزون`}
           </Button>
         </>
@@ -385,6 +416,16 @@ function ReturnModal({ order, onClose, onDone }: { order: OnlineOrder; onClose: 
           );
         })}
       </ul>
+      {pieces > 0 && (
+        <div className="mt-4 grid grid-cols-2 gap-3 border-t border-line pt-4">
+          <Field label="المبلغ المردود للعميل" hint={wasPaid ? `قيمة القطع: ${egp(value)}` : 'الطرد متدفعش، فمفيش فلوس تترد.'}>
+            <Input type="number" min={0} max={value} dir="ltr" placeholder={String(wasPaid ? value : 0)} value={refund} onChange={(event) => setRefund(event.target.value)} />
+          </Field>
+          <Field label="تكلفة شحن المرتجع عليك">
+            <Input type="number" min={0} dir="ltr" placeholder="0" value={returnShipping} onChange={(event) => setReturnShipping(event.target.value)} />
+          </Field>
+        </div>
+      )}
     </Modal>
   );
 }

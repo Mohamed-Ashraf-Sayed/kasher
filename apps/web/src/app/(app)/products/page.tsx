@@ -2,8 +2,9 @@
 
 import { useState } from 'react';
 import useSWR from 'swr';
-import { Globe, Plus, Search } from 'lucide-react';
-import { api, fetcher } from '@/lib/api';
+import Link from 'next/link';
+import { Download, Globe, Plus, ScanBarcode, Search, Upload } from 'lucide-react';
+import { ApiError, api, download, fetcher, uploadFile } from '@/lib/api';
 import { egp, formatDateTime, num, priceNow, sum } from '@/lib/format';
 import type { Product } from '@/lib/types';
 import { Badge, Button, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Panel, Swatch, cx, useAction } from '@/components/ui';
@@ -20,6 +21,8 @@ export default function ProductsPage() {
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const { run: runExport, busy: exporting } = useAction();
   const { data: products, mutate } = useSWR<Product[]>(`/products?q=${encodeURIComponent(query.trim())}`, fetcher, {
     keepPreviousData: true,
   });
@@ -32,10 +35,24 @@ export default function ProductsPage() {
         description="كل موديل له كود واحد، وتحته ألوانه ومقاساته وكمية كل قطعة."
         actions={
           isAdmin && (
-            <Button variant="primary" onClick={() => setCreating(true)}>
-              <Plus className="size-4" aria-hidden />
-              موديل جديد
-            </Button>
+            <>
+              <Link href="/stocktake" className="inline-flex h-10 items-center gap-2 rounded-tag border border-line bg-surface px-4 font-medium hover:border-denim">
+                <ScanBarcode className="size-4" aria-hidden />
+                جرد بالسكانر
+              </Link>
+              <Button busy={exporting} onClick={() => runExport(() => download('/export/products.xlsx', 'vero-products.xlsx'))}>
+                <Download className="size-4" aria-hidden />
+                تصدير Excel
+              </Button>
+              <Button onClick={() => setImporting(true)}>
+                <Upload className="size-4" aria-hidden />
+                استيراد Excel
+              </Button>
+              <Button variant="primary" onClick={() => setCreating(true)}>
+                <Plus className="size-4" aria-hidden />
+                موديل جديد
+              </Button>
+            </>
           )
         }
       />
@@ -108,6 +125,7 @@ export default function ProductsPage() {
           }}
         />
       )}
+      {importing && <ImportModal onClose={() => setImporting(false)} onDone={() => mutate()} />}
       {open && <ModelModal product={open} canEdit={isAdmin} onClose={() => setOpenId(null)} onSaved={() => mutate()} />}
     </div>
   );
@@ -383,5 +401,79 @@ function ModelDetails({ product, onSaved }: { product: Product; onSaved: () => v
         حفظ بيانات الموديل
       </Button>
     </div>
+  );
+}
+
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const { busy, run } = useAction();
+  const [file, setFile] = useState<File | null>(null);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [result, setResult] = useState<{ models: number; variants: number; adjusted: number } | null>(null);
+
+  async function upload() {
+    if (!file) return;
+    setErrors([]);
+    try {
+      const summary = await uploadFile<{ models: number; variants: number; adjusted: number }>('/import/products', file, XLSX);
+      setResult(summary);
+      onDone();
+    } catch (error) {
+      const details = (error as { details?: string[] }).details;
+      setErrors(details?.length ? details : [error instanceof ApiError ? error.message : 'تعذّر رفع الملف']);
+    }
+  }
+
+  return (
+    <Modal
+      title="استيراد موديلات من Excel"
+      onClose={onClose}
+      footer={
+        result ? (
+          <Button variant="primary" onClick={onClose}>
+            تمام
+          </Button>
+        ) : (
+          <>
+            <Button onClick={onClose}>إلغاء</Button>
+            <Button variant="primary" busy={busy} disabled={!file} onClick={() => run(upload)}>
+              ارفع الملف
+            </Button>
+          </>
+        )
+      }
+    >
+      {result ? (
+        <p className="rounded-tag bg-ok-soft px-4 py-3 text-ok">
+          اتحفظ الملف: <span className="num">{num(result.models)}</span> موديل جديد، <span className="num">{num(result.variants)}</span> قطعة جديدة، و<span className="num">{num(result.adjusted)}</span> كمية اتعدّلت.
+        </p>
+      ) : (
+        <div className="space-y-4">
+          <p className="text-muted">كل صف قطعة واحدة: كود الموديل، اللون، المقاس، والكمية. الموديل الجديد محتاج اسم وسعر. القطعة الموجودة كميتها بتتبدّل باللي في الملف.</p>
+          <Button variant="quiet" onClick={() => run(() => download('/export/products-template.xlsx', 'vero-import-template.xlsx'))}>
+            <Download className="size-4" aria-hidden />
+            نزّل النموذج الفاضي
+          </Button>
+          <input
+            type="file"
+            accept=".xlsx"
+            aria-label="ملف Excel"
+            onChange={(event) => (setFile(event.target.files?.[0] ?? null), setErrors([]))}
+            className="block w-full rounded-tag border border-dashed border-line p-4 text-sm file:me-3 file:rounded-tag file:border-0 file:bg-denim-soft file:px-3 file:py-1.5 file:font-medium file:text-denim"
+          />
+          {errors.length > 0 && (
+            <div role="alert" className="rounded-tag bg-selvedge-soft px-4 py-3 text-sm text-selvedge">
+              <p className="font-medium">الملف فيه أخطاء ومتحفظش منه حاجة:</p>
+              <ul className="mt-1 list-inside list-disc">
+                {errors.map((message) => (
+                  <li key={message}>{message}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </Modal>
   );
 }

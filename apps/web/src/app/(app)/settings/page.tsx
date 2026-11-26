@@ -57,13 +57,19 @@ function StoreSection() {
   if (!form) return <Loading />;
 
   return (
-    <Section title="المحل وسياسة المرتجع">
+    <Section title="المحل، المرتجع، والضريبة">
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="فترة المرتجع (بالأيام)" hint="الطلب بيفضل معلّق المدة دي بعد التسليم وبعدها بيتقفل لوحده.">
           <Input type="number" min={0} max={90} dir="ltr" value={form.returnDays} onChange={(event) => setForm({ ...form, returnDays: Number(event.target.value) })} />
         </Field>
         <Field label="تنبيه قرب النفاد عند" hint="المقاس اللي كميته توصل للرقم ده أو أقل بيظهر في الرئيسية.">
           <Input type="number" min={0} max={50} dir="ltr" value={form.lowStockThreshold} onChange={(event) => setForm({ ...form, lowStockThreshold: Number(event.target.value) })} />
+        </Field>
+        <Field label="ضريبة القيمة المضافة (%)" hint="الأسعار شاملة الضريبة. اكتب 14 عشان تظهر في الفاتورة، أو 0 لو المحل مش مسجّل.">
+          <Input type="number" min={0} max={50} dir="ltr" value={form.vatPercent} onChange={(event) => setForm({ ...form, vatPercent: Number(event.target.value) })} />
+        </Field>
+        <Field label="رقم التسجيل الضريبي">
+          <Input dir="ltr" value={form.taxNumber} onChange={(event) => setForm({ ...form, taxNumber: event.target.value })} />
         </Field>
         <Field label="تليفون المحل">
           <Input dir="ltr" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />

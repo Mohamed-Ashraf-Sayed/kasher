@@ -259,3 +259,28 @@ export async function handleProductWebhook(remote: any) {
     },
   });
 }
+
+const wooStatus: Partial<Record<string, string>> = {
+  SHIPPED: 'completed',
+  DELIVERED: 'completed',
+  CLOSED: 'completed',
+  PARTIALLY_RETURNED: 'completed',
+  RETURNED: 'refunded',
+  CANCELLED: 'cancelled',
+};
+
+/** Mirror the stage of a website order back to WooCommerce, with the tracking number as a customer note. */
+export async function pushOrderStatus(orderId: string) {
+  const order = await prisma.onlineOrder.findUnique({ where: { id: orderId }, include: { shipment: { include: { carrier: true } } } });
+  const wooOrderId = order?.externalId?.startsWith('woo:') ? order.externalId.slice(4) : null;
+  const status = order ? wooStatus[order.status] : undefined;
+  if (!order || !wooOrderId || !status) return;
+  const settings = await activeSettings();
+  await wooFetch(settings, 'PUT', `/orders/${wooOrderId}`, { status });
+  if (order.status === 'SHIPPED' && order.shipment?.trackingNumber) {
+    await wooFetch(settings, 'POST', `/orders/${wooOrderId}/notes`, {
+      note: `طلبك خرج مع ${order.shipment.carrier.name}. رقم التتبع: ${order.shipment.trackingNumber}`,
+      customer_note: true,
+    });
+  }
+}

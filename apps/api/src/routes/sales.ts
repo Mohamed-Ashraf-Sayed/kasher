@@ -13,7 +13,20 @@ export const salesRouter = Router();
 salesRouter.use(requireAuth);
 
 const saleInclude = { items: true, cashier: { select: { name: true } } } as const;
-const itemsSchema = z.array(z.object({ variantId: z.string(), quantity: z.number().int().positive() }));
+const itemsSchema = z.array(
+  z.object({
+    variantId: z.string(),
+    quantity: z.number().int().positive(),
+    /** Taken off each piece on this line only. */
+    unitDiscount: z.number().min(0).optional(),
+  }),
+);
+
+/** Prices include VAT, so the tax is the part of the total that belongs to the state. */
+async function vatWithin(total: number) {
+  const { vatPercent } = await getSetting('store');
+  return money((total * vatPercent) / (100 + vatPercent));
+}
 const paymentMethod = z.enum(['CASH', 'CARD', 'WALLET', 'INSTAPAY']);
 
 /** Turn cart entries into invoice lines, with the price and cost frozen as they are now. */
@@ -25,13 +38,17 @@ async function buildLines(tx: Tx, items: z.infer<typeof itemsSchema>) {
   return items.map((item) => {
     const variant = variants.find((v) => v.id === item.variantId);
     if (!variant) throw notFound('صنف في الفاتورة');
+    const listPrice = priceOf(variant);
+    const unitDiscount = item.unitDiscount ?? 0;
+    if (unitDiscount > listPrice) throw new HttpError(400, `الخصم أكبر من سعر ${variant.product.name}`);
     return {
       variantId: variant.id,
       name: variant.product.name,
       sku: variant.sku,
       color: variant.color,
       size: variant.size,
-      unitPrice: priceOf(variant),
+      unitPrice: money(listPrice - unitDiscount),
+      listPrice: unitDiscount > 0 ? listPrice : null,
       unitCost: variant.product.costPrice,
       quantity: item.quantity,
     };
@@ -73,7 +90,10 @@ salesRouter.post('/sales', async (req, res) => {
     const lines = await buildLines(tx, body.items);
     const subtotal = money(lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0));
 
-    if (req.user!.role !== 'ADMIN' && body.discount > money((subtotal * permissions.cashierMaxDiscountPercent) / 100)) {
+    // The cashier's limit covers every discount on the invoice: per piece and on the total.
+    const listTotal = lines.reduce((sum, line) => sum + (line.listPrice ?? line.unitPrice) * line.quantity, 0);
+    const lineDiscounts = money(listTotal - subtotal);
+    if (req.user!.role !== 'ADMIN' && lineDiscounts + body.discount > money((listTotal * permissions.cashierMaxDiscountPercent) / 100)) {
       throw new HttpError(403, `أقصى خصم مسموح للكاشير ${permissions.cashierMaxDiscountPercent}% — الأكتر محتاج المدير`);
     }
     const coupon = body.couponCode ? await couponDiscount(tx, body.couponCode, subtotal) : null;
@@ -91,6 +111,7 @@ salesRouter.post('/sales', async (req, res) => {
         subtotal,
         discount,
         total,
+        vat: await vatWithin(total),
         paid,
         paymentMethod: body.paymentMethod,
         couponCode: coupon?.coupon.code,
@@ -106,7 +127,9 @@ salesRouter.post('/sales', async (req, res) => {
     for (const line of lines) {
       await moveStock(tx, { variantId: line.variantId, delta: -line.quantity, reason: 'SALE', refId: created.id, userId: req.user!.id });
     }
-    if (body.discount > 0) await audit(tx, req.user, 'sale.discount', `خصم ${body.discount} ج.م على فاتورة رقم ${created.seq}`);
+    if (body.discount + lineDiscounts > 0) {
+      await audit(tx, req.user, 'sale.discount', `خصم ${money(body.discount + lineDiscounts)} ج.م على فاتورة رقم ${created.seq}`);
+    }
     return created;
   });
   res.status(201).json(sale);
@@ -191,6 +214,7 @@ salesRouter.post('/sales/:id/exchange', async (req, res) => {
         exchangeCredit: usedCredit,
         exchangeOfId: original.id,
         total,
+        vat: await vatWithin(total),
         paid,
         paymentMethod: body.paymentMethod,
         customerId: original.customerId,

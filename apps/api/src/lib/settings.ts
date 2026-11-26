@@ -6,6 +6,10 @@ export interface StoreSettings {
   address: string;
   returnDays: number;
   lowStockThreshold: number;
+  /** Tax registration number printed on receipts. */
+  taxNumber: string;
+  /** VAT rate already included in shelf prices. 0 turns VAT off. */
+  vatPercent: number;
 }
 
 /** What a cashier may do. Admins are never limited. */
@@ -30,7 +34,7 @@ export interface WooSettings {
 }
 
 const defaults = {
-  store: { name: 'VERO', phone: '', address: '', returnDays: 14, lowStockThreshold: 2 } as StoreSettings,
+  store: { name: 'VERO', phone: '', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0 } as StoreSettings,
   permissions: { cashierMaxDiscountPercent: 10, cashierCanRefund: true, cashierCanCancelOrders: false } as PermissionSettings,
   messages: {
     shipped: 'أهلاً {name}، طلبك رقم {number} من VERO خرج مع {carrier}. رقم التتبع: {tracking}. الإجمالي {total} ج.م.',

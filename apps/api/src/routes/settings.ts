@@ -24,6 +24,8 @@ settingsRouter.put('/settings/store', requireAdmin, async (req, res) => {
       address: z.string().trim(),
       returnDays: z.number().int().min(0).max(90),
       lowStockThreshold: z.number().int().min(0).max(50),
+      taxNumber: z.string().trim().max(40).default(''),
+      vatPercent: z.number().min(0).max(50).default(0),
     })
     .parse(req.body);
   await setSetting('store', body);

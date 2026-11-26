@@ -48,6 +48,8 @@ const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 10
 async function main() {
   await prisma.$transaction([
     prisma.syncJob.deleteMany(),
+    prisma.stocktake.deleteMany(),
+    prisma.shippingRate.deleteMany(),
     prisma.auditLog.deleteMany(),
     prisma.expense.deleteMany(),
     prisma.purchase.deleteMany(),
@@ -72,7 +74,7 @@ async function main() {
   }
   const [admin, cashier] = users;
 
-  await setSetting('store', { name: 'VERO', phone: '', address: '', returnDays: 14, lowStockThreshold: 2 });
+  await setSetting('store', { name: 'VERO', phone: '', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0 });
 
   const [urgent, jnt] = await Promise.all([
     prisma.carrier.create({ data: { name: 'Urgent', code: 'urgent', adapter: 'URGENT', defaultFee: 65 } }),

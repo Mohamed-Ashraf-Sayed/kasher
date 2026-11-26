@@ -134,6 +134,7 @@ adminRouter.get('/reports/period', async (req, res) => {
     }),
     prisma.expense.findMany({ where: { spentAt: range } }),
   ]);
+  const orderRefunds = await prisma.orderRefund.aggregate({ where: { createdAt: range }, _sum: { shippingCost: true, amount: true } });
 
   let missingCost = 0;
   const storeRevenue = sales.reduce((sum, sale) => sum + Number(sale.total), 0) - Number(refunds._sum.amount ?? 0);
@@ -160,7 +161,7 @@ adminRouter.get('/reports/period', async (req, res) => {
   );
   // What customers paid for delivery, minus what the carriers charged.
   const shippingIncome = orders.reduce((sum, order) => sum + Number(order.shippingFee), 0);
-  const shippingCost = orders.reduce((sum, order) => sum + Number(order.shipment?.fee ?? 0), 0);
+  const shippingCost = orders.reduce((sum, order) => sum + Number(order.shipment?.fee ?? 0), 0) + Number(orderRefunds._sum.shippingCost ?? 0);
   const expenseTotal = expenses.reduce((sum, expense) => sum + Number(expense.amount), 0);
 
   const byCategory = new Map<string, number>();
@@ -185,6 +186,9 @@ adminRouter.get('/reports/period', async (req, res) => {
     grossProfit: money(grossProfit),
     netProfit: money(grossProfit + shippingIncome - shippingCost - expenseTotal),
     missingCost,
+    // VAT inside the shop's sales, and money handed back on online returns in the period.
+    vat: money(sales.reduce((sum, sale) => sum + Number(sale.vat), 0)),
+    onlineRefunds: money(Number(orderRefunds._sum.amount ?? 0)),
     days: days.slice(-92),
   });
 });

@@ -12,6 +12,23 @@ const unsettledWhere = {
   order: { status: { in: ['DELIVERED', 'PARTIALLY_RETURNED', 'CLOSED'] as ('DELIVERED' | 'PARTIALLY_RETURNED' | 'CLOSED')[] } },
 };
 
+export const GOVERNORATES = [
+  'القاهرة', 'الجيزة', 'الإسكندرية', 'القليوبية', 'الدقهلية', 'الشرقية', 'الغربية', 'المنوفية', 'البحيرة', 'كفر الشيخ',
+  'دمياط', 'بورسعيد', 'الإسماعيلية', 'السويس', 'الفيوم', 'بني سويف', 'المنيا', 'أسيوط', 'سوهاج', 'قنا',
+  'الأقصر', 'أسوان', 'البحر الأحمر', 'الوادي الجديد', 'مطروح', 'شمال سيناء', 'جنوب سيناء',
+];
+
+/** The governorate an address belongs to, found by name anywhere in the city field. */
+const governorateOf = (city?: string | null) => GOVERNORATES.find((name) => city?.includes(name)) ?? null;
+
+/** A carrier's price for an order's governorate (carrierId null = the price charged to the customer). */
+export async function rateFor(carrierId: string | null, city?: string | null) {
+  const governorate = governorateOf(city);
+  if (!governorate) return null;
+  const rate = await prisma.shippingRate.findFirst({ where: { governorate, carrierId } });
+  return rate ? Number(rate.fee) : null;
+}
+
 export const carriersRouter = Router();
 carriersRouter.use(requireAuth);
 
@@ -95,4 +112,19 @@ carriersRouter.post('/carriers/:id/settle', requireAdmin, async (req, res) => {
     return created;
   });
   res.status(201).json(settlement);
+});
+
+carriersRouter.get('/shipping-rates', async (_req, res) => {
+  const rates = await prisma.shippingRate.findMany();
+  res.json({ governorates: GOVERNORATES, rates: rates.map((rate) => ({ governorate: rate.governorate, carrierId: rate.carrierId, fee: Number(rate.fee) })) });
+});
+
+/** Save the whole price table at once. */
+carriersRouter.put('/shipping-rates', requireAdmin, async (req, res) => {
+  const { rates } = z
+    .object({ rates: z.array(z.object({ governorate: z.string().refine((name) => GOVERNORATES.includes(name)), carrierId: z.string().nullable(), fee: z.number().min(0) })) })
+    .parse(req.body);
+  await prisma.$transaction([prisma.shippingRate.deleteMany(), prisma.shippingRate.createMany({ data: rates })]);
+  await audit(prisma, req.user, 'shipping.rates', `تحديث جدول أسعار الشحن (${rates.length} سعر)`);
+  res.json({ saved: rates.length });
 });

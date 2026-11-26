@@ -22,6 +22,13 @@ enum MovementReason {
   ONLINE_CANCEL
   WOO_IMPORT
   PURCHASE
+  PURCHASE_RETURN
+}
+
+enum StocktakeStatus {
+  OPEN
+  APPLIED
+  CANCELLED
 }
 
 enum CouponType {
@@ -125,6 +132,7 @@ model Variant {
   saleItems  SaleItem[]
   orderItems OnlineOrderItem[]
   purchaseItems PurchaseItem[]
+  stocktakeCounts StocktakeCount[]
 
   @@unique([productId, color, size])
   @@index([productId])
@@ -153,6 +161,8 @@ model Sale {
   subtotal      Decimal       @db.Decimal(10, 2)
   discount      Decimal       @default(0) @db.Decimal(10, 2)
   total         Decimal       @db.Decimal(10, 2)
+  // VAT contained in `total` (prices include tax). Frozen at sale time.
+  vat           Decimal       @default(0) @db.Decimal(10, 2)
   paid          Decimal       @db.Decimal(10, 2)
   paymentMethod PaymentMethod
   customerName  String?
@@ -229,7 +239,10 @@ model SaleItem {
   sku         String
   color       String
   size        String
+  // What the piece was actually charged at, after any discount on this line.
   unitPrice   Decimal @db.Decimal(10, 2)
+  // Price before a line discount; null when none was given.
+  listPrice   Decimal? @db.Decimal(10, 2)
   // Cost at the moment of sale, so profit reports stay right when costs change later.
   unitCost    Decimal? @db.Decimal(10, 2)
   quantity    Int
@@ -253,6 +266,9 @@ model OnlineOrder {
   shippingFee    Decimal           @default(0) @db.Decimal(10, 2)
   total          Decimal           @db.Decimal(10, 2)
   prepaid        Boolean           @default(false)
+  // Set when this order replaces pieces returned from another order.
+  exchangeOfId   String?
+  exchangeCredit Decimal           @default(0) @db.Decimal(10, 2)
   status         OrderStatus       @default(NEW)
   shippedAt      DateTime?
   deliveredAt    DateTime?
@@ -261,6 +277,7 @@ model OnlineOrder {
   createdAt      DateTime          @default(now())
   items          OnlineOrderItem[]
   shipment       Shipment?
+  refunds        OrderRefund[]
 
   @@index([status])
   @@index([returnDeadline])
@@ -297,6 +314,7 @@ model Carrier {
   createdAt           DateTime       @default(now())
   shipments           Shipment[]
   settlements         CarrierSettlement[]
+  rates               ShippingRate[]
 }
 
 model Shipment {
@@ -385,6 +403,8 @@ model Purchase {
   invoiceNo  String?
   total      Decimal        @db.Decimal(12, 2)
   paid       Decimal        @default(0) @db.Decimal(12, 2)
+  // Value of pieces sent back to the supplier; comes off what is owed.
+  returned   Decimal        @default(0) @db.Decimal(12, 2)
   userId     String
   createdAt  DateTime       @default(now())
   items      PurchaseItem[]
@@ -397,6 +417,7 @@ model PurchaseItem {
   variantId  String
   variant    Variant  @relation(fields: [variantId], references: [id])
   quantity   Int
+  returnedQty Int     @default(0)
   unitCost   Decimal  @db.Decimal(10, 2)
 }
 
@@ -443,4 +464,53 @@ model AuditLog {
   createdAt DateTime @default(now())
 
   @@index([createdAt])
+}
+
+// Money given back on an online order, and what the return trip cost the shop.
+model OrderRefund {
+  id           String      @id @default(cuid())
+  orderId      String
+  order        OnlineOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  amount       Decimal     @db.Decimal(10, 2)
+  shippingCost Decimal     @default(0) @db.Decimal(10, 2)
+  note         String?
+  userId       String?
+  createdAt    DateTime    @default(now())
+
+  @@index([createdAt])
+}
+
+// Delivery price per governorate. Without a carrier: what the customer is charged.
+// With a carrier: what that carrier charges the shop.
+model ShippingRate {
+  id          String   @id @default(cuid())
+  governorate String
+  carrierId   String?
+  carrier     Carrier? @relation(fields: [carrierId], references: [id], onDelete: Cascade)
+  fee         Decimal  @db.Decimal(10, 2)
+
+  @@index([governorate])
+}
+
+// A full count of the shop with the scanner. Nothing changes until it is applied.
+model Stocktake {
+  id        String           @id @default(cuid())
+  seq       Int              @unique @default(autoincrement())
+  status    StocktakeStatus  @default(OPEN)
+  userId    String
+  note      String?
+  createdAt DateTime         @default(now())
+  appliedAt DateTime?
+  counts    StocktakeCount[]
+}
+
+model StocktakeCount {
+  id          String    @id @default(cuid())
+  stocktakeId String
+  stocktake   Stocktake @relation(fields: [stocktakeId], references: [id], onDelete: Cascade)
+  variantId   String
+  variant     Variant   @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  counted     Int
+
+  @@unique([stocktakeId, variantId])
 }

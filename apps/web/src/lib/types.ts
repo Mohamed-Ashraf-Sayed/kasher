@@ -43,6 +43,8 @@ export interface SaleItem {
   color: string;
   size: string;
   unitPrice: string;
+  /** Price before a discount on this line, when one was given. */
+  listPrice: string | null;
   quantity: number;
   returnedQty: number;
 }
@@ -53,6 +55,7 @@ export interface Sale {
   subtotal: string;
   discount: string;
   total: string;
+  vat: string;
   paid: string;
   paymentMethod: PaymentMethod;
   couponCode: string | null;
@@ -100,6 +103,9 @@ export interface OnlineOrder {
   shippingFee: string;
   total: string;
   prepaid: boolean;
+  exchangeOfId: string | null;
+  exchangeCredit: string;
+  refunds: { id: string; amount: string; shippingCost: string }[];
   status: OrderStatus;
   shippedAt: string | null;
   deliveredAt: string | null;
@@ -137,6 +143,8 @@ export interface StoreSettings {
   address: string;
   returnDays: number;
   lowStockThreshold: number;
+  taxNumber: string;
+  vatPercent: number;
 }
 
 export interface Customer {

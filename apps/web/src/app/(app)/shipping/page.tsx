@@ -1,12 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { Plus, Trash2 } from 'lucide-react';
 import { api, fetcher } from '@/lib/api';
 import { egp, num } from '@/lib/format';
 import type { Carrier } from '@/lib/types';
-import { Badge, Button, Empty, Field, Input, Loading, Modal, PageHeader, Select, useAction } from '@/components/ui';
+import { Badge, Button, Empty, Field, Input, Loading, Modal, PageHeader, Panel, Select, useAction } from '@/components/ui';
 import { useUser } from '@/components/shell';
 
 const adapterLabels: Record<Carrier['adapter'], string> = {
@@ -91,6 +91,7 @@ export default function ShippingPage() {
           ))}
         </ul>
       )}
+      {carriers && carriers.length > 0 && <RatesTable carriers={carriers.filter((carrier) => carrier.active)} canEdit={isAdmin} />}
       {settling && <SettleModal carrier={settling} onClose={() => setSettling(null)} onDone={() => (setSettling(null), mutate())} />}
       {editing && (
         <CarrierModal
@@ -286,5 +287,91 @@ function SettleModal({ carrier, onClose, onDone }: { carrier: Carrier; onClose: 
         </>
       )}
     </Modal>
+  );
+}
+
+interface RatesData {
+  governorates: string[];
+  rates: { governorate: string; carrierId: string | null; fee: number }[];
+}
+
+const rateKey = (governorate: string, carrierId: string | null) => `${governorate}|${carrierId ?? ''}`;
+
+/** Delivery prices per governorate: what the customer pays, and what each carrier charges the shop. */
+function RatesTable({ carriers, canEdit }: { carriers: Carrier[]; canEdit: boolean }) {
+  const { busy, run } = useAction();
+  const { data, mutate } = useSWR<RatesData>('/shipping-rates', fetcher);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    if (data) {
+      setValues(Object.fromEntries(data.rates.map((rate) => [rateKey(rate.governorate, rate.carrierId), String(rate.fee)])));
+      setDirty(false);
+    }
+  }, [data]);
+  if (!data) return null;
+
+  const columns: { id: string | null; label: string }[] = [{ id: null, label: 'سعر العميل' }, ...carriers.map((carrier) => ({ id: carrier.id, label: `تكلفة ${carrier.name}` }))];
+
+  async function save() {
+    const rates = data!.governorates.flatMap((governorate) =>
+      columns.flatMap((column) => {
+        const value = values[rateKey(governorate, column.id)];
+        return value === undefined || value === '' ? [] : [{ governorate, carrierId: column.id, fee: Number(value) }];
+      }),
+    );
+    if (await run(() => api('/shipping-rates', { method: 'PUT', body: { rates } }), 'اتحفظ جدول الأسعار')) mutate();
+  }
+
+  return (
+    <Panel className="mt-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+        <div>
+          <h2 className="font-semibold">أسعار الشحن بالمحافظة</h2>
+          <p className="text-sm text-muted">سعر العميل بيتحط لوحده في طلب الشحن، وتكلفة الشركة بتتسجّل وقت التسليم. الخانة الفاضية بتاخد السعر الافتراضي.</p>
+        </div>
+        {canEdit && (
+          <Button variant="primary" busy={busy} disabled={!dirty} onClick={save}>
+            حفظ الأسعار
+          </Button>
+        )}
+      </div>
+      <div className="max-h-[30rem] overflow-auto">
+        <table className="w-full text-start">
+          <thead className="sticky top-0 bg-surface text-sm text-muted">
+            <tr>
+              <th scope="col" className="px-5 py-2 text-start font-medium">المحافظة</th>
+              {columns.map((column) => (
+                <th key={column.id ?? 'customer'} scope="col" className="px-2 py-2 text-start font-medium whitespace-nowrap">
+                  {column.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {data.governorates.map((governorate) => (
+              <tr key={governorate}>
+                <th scope="row" className="px-5 py-1.5 text-start font-medium whitespace-nowrap">{governorate}</th>
+                {columns.map((column) => (
+                  <td key={column.id ?? 'customer'} className="px-2 py-1.5">
+                    <input
+                      type="number"
+                      min={0}
+                      dir="ltr"
+                      disabled={!canEdit}
+                      placeholder="–"
+                      aria-label={`${column.label} — ${governorate}`}
+                      value={values[rateKey(governorate, column.id)] ?? ''}
+                      onChange={(event) => (setValues({ ...values, [rateKey(governorate, column.id)]: event.target.value }), setDirty(true))}
+                      className="num h-9 w-24 rounded-tag border border-line bg-surface text-center focus:border-denim focus:outline-none focus:ring-2 focus:ring-denim/20 disabled:bg-canvas"
+                    />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
   );
 }

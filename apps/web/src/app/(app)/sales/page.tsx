@@ -74,9 +74,9 @@ function SaleModal({ sale, onClose, onChanged }: { sale: Sale; onClose: () => vo
   if (exchanging) {
     return (
       <ExchangeModal
-        sale={sale}
-        returns={items}
         credit={refund}
+        defaultMethod={sale.paymentMethod}
+        submit={(newItems, method) => api(`/sales/${sale.id}/exchange`, { body: { returns: items, items: newItems, paymentMethod: method } })}
         onClose={() => setExchanging(false)}
         onDone={() => {
           setExchanging(false);
@@ -121,7 +121,10 @@ function SaleModal({ sale, onClose, onChanged }: { sale: Sale; onClose: () => vo
                   {item.returnedQty > 0 && <span className="ms-2 text-warn">رجع {item.returnedQty}</span>}
                 </p>
               </div>
-              <span className="num w-20 text-end">{num(Number(item.unitPrice) * item.quantity)}</span>
+              <span className="num w-20 text-end">
+                {num(Number(item.unitPrice) * item.quantity)}
+                {item.listPrice && <s className="block text-xs text-muted">{num(Number(item.listPrice) * item.quantity)}</s>}
+              </span>
               {max > 0 && (
                 <label className="flex items-center gap-2 text-sm text-muted">
                   راجع
