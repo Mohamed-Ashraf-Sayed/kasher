@@ -28,7 +28,6 @@ app.use('/api/public', publicRouter);
 
 app.use('/api', cors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:3000' }));
 app.use('/api', authRouter, productsRouter, salesRouter, ordersRouter, carriersRouter, dashboardRouter, shiftsRouter, customersRouter, sharedRouter);
-// These guard everything that reaches them with an admin check, so they come after the routers every role uses.
 app.use('/api', settingsRouter, adminRouter, purchasingRouter, stocktakeRouter, excelRouter);
 
 app.use(errorHandler);

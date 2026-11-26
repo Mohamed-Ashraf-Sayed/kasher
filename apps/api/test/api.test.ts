@@ -61,6 +61,8 @@ before(async () => {
       { name: 'مدير', email: 'admin@test.local', role: 'ADMIN', passwordHash },
       { name: 'كاشير', email: 'cashier@test.local', role: 'CASHIER', passwordHash },
       { name: 'موقوف', email: 'stopped@test.local', role: 'CASHIER', passwordHash },
+      { name: 'مشرف', email: 'manager@test.local', role: 'MANAGER', passwordHash },
+      { name: 'مخزن', email: 'stock@test.local', role: 'STOCK', passwordHash },
     ],
   });
   server = app.listen(0);
@@ -411,5 +413,39 @@ describe('الـ API العام والـ webhooks', () => {
     // The same webhook delivered again must not create or deduct twice.
     await call(null, '/api/public/webhooks/woocommerce', payload, 'POST', { ...headers, 'x-wc-webhook-signature': signature });
     assert.equal(await stockOf(model.L.id), 3);
+  });
+});
+
+describe('الأدوار', () => {
+  const cell = [{ color: 'أسود', size: 'M', quantity: 1 }];
+
+  it('أمين المخزن: يضيف ويجرد ويشتري ويشوف التكلفة، لكن ميبيعش ولا يشوف تقارير', async () => {
+    const stock = await login('stock@test.local');
+    assert.equal((await call(stock, '/api/products', { modelCode: 'R-1', name: 'من المخزن', price: 100, costPrice: 40, cells: cell })).status, 201);
+    assert.ok((await call(stock, '/api/products?q=R-1')).data[0].costPrice !== null);
+    assert.equal((await call(stock, '/api/suppliers')).status, 200);
+    assert.equal((await call(stock, '/api/stocktakes')).status, 200);
+    assert.equal((await call(stock, '/api/export/products.xlsx')).status, 200);
+    for (const path of ['/api/sales', '/api/shifts/current', '/api/orders/counts', '/api/customers', '/api/reports/stock', '/api/export/sales.xlsx?from=2026-01-01&to=2026-01-02', '/api/users']) {
+      assert.equal((await call(stock, path)).status, 403, path);
+    }
+    assert.equal((await call(stock, '/api/shifts/open', { openingCash: 0 })).status, 403);
+  });
+
+  it('المدير: يبيع من غير حد خصم ويشوف التقارير، لكن ملوش في الإعدادات والحسابات', async () => {
+    const manager = await login('manager@test.local');
+    const model = await makeModel('R-2', 200, 3);
+    await call(manager, '/api/shifts/open', { openingCash: 0 });
+    const sale = await call(manager, '/api/sales', { items: [{ variantId: model.M.id, quantity: 1 }], discount: 150, paymentMethod: 'CARD' });
+    assert.equal(sale.status, 201);
+    assert.equal((await call(manager, '/api/shifts/current')).data.expectedCash, 0, 'المدير بيشوف المتوقع في الدرج');
+    for (const path of ['/api/reports/stock', '/api/audit', '/api/suppliers', '/api/shifts']) assert.equal((await call(manager, path)).status, 200, path);
+    for (const path of ['/api/users', '/api/settings/woo', '/api/api-keys', '/api/backups', '/api/coupons']) assert.equal((await call(manager, path)).status, 403, path);
+    assert.equal((await call(manager, '/api/settings/permissions', { cashierMaxDiscountPercent: 99, cashierCanRefund: true, cashierCanCancelOrders: true }, 'PUT')).status, 403);
+  });
+
+  it('الدخول بيرجّع صلاحيات الحساب', async () => {
+    const response = await call(null, '/api/auth/login', { email: 'cashier@test.local', password: 'correct-horse-battery' });
+    assert.deepEqual(response.data.user.capabilities, ['sell']);
   });
 });

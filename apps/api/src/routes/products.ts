@@ -5,14 +5,14 @@ import express, { Router } from 'express';
 import { z } from 'zod';
 import { prisma, Prisma } from '../db.js';
 import { HttpError, notFound } from '../lib/http.js';
-import { requireAdmin, requireAuth } from '../lib/auth.js';
+import { can, requireAuth, requireCan } from '../lib/auth.js';
 import { createVariant, enqueueSync, moveStock } from '../lib/stock.js';
 import { audit } from '../lib/audit.js';
 import type { AuthUser } from '../lib/auth.js';
 
 /** Cost prices are the owner's business: cashiers never receive them. */
 const forRole = <T extends { costPrice: unknown }>(product: T, user: AuthUser) =>
-  user.role === 'ADMIN' ? product : { ...product, costPrice: null };
+  can(user, 'cost') ? product : { ...product, costPrice: null };
 
 export const productsRouter = Router();
 productsRouter.use(requireAuth);
@@ -60,7 +60,7 @@ const imageSignatures: [string, (bytes: Buffer) => boolean][] = [
 /** Upload one product picture (raw image bytes as the request body). Returns its public URL. */
 productsRouter.post(
   '/uploads',
-  requireAdmin,
+  requireCan('catalog'),
   express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '6mb' }),
   async (req, res) => {
     const bytes = req.body;
@@ -135,7 +135,7 @@ productsRouter.get('/products/:id/movements', async (req, res) => {
 });
 
 /** Create a whole model in one go: one code, then every colour/size cell with its quantity. */
-productsRouter.post('/products', requireAdmin, async (req, res) => {
+productsRouter.post('/products', requireCan('catalog'), async (req, res) => {
   const body = z
     .object({
       modelCode: z.string().trim().min(2).regex(/^[A-Za-z0-9-]+$/, 'حروف إنجليزية وأرقام وشرطة فقط'),
@@ -170,7 +170,7 @@ productsRouter.post('/products', requireAdmin, async (req, res) => {
   res.status(201).json(product);
 });
 
-productsRouter.patch('/products/:id', requireAdmin, async (req, res) => {
+productsRouter.patch('/products/:id', requireCan('catalog'), async (req, res) => {
   const body = z.object(productFields).partial().extend({ active: z.boolean().optional() }).parse(req.body);
   const product = await prisma.$transaction(async (tx) => {
     const before = await tx.product.findUnique({ where: { id: String(req.params.id) } });
@@ -203,7 +203,7 @@ productsRouter.patch('/products/:id', requireAdmin, async (req, res) => {
  * Save the colour/size grid of a model. New cells become variants;
  * existing cells are set to the counted quantity (logged as a stock adjustment).
  */
-productsRouter.put('/products/:id/matrix', requireAdmin, async (req, res) => {
+productsRouter.put('/products/:id/matrix', requireCan('catalog'), async (req, res) => {
   const { cells, note } = z
     .object({ cells: z.array(cellSchema).min(1), note: z.string().trim().max(200).optional() })
     .parse(req.body);

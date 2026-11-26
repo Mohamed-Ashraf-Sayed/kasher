@@ -3,14 +3,17 @@ import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { prisma } from '../db.js';
 import { HttpError } from '../lib/http.js';
-import { requireAdmin, requireAuth } from '../lib/auth.js';
+import { requireAuth, requireCan } from '../lib/auth.js';
 import { createVariant, enqueueSync, moveStock } from '../lib/stock.js';
 import { audit } from '../lib/audit.js';
 import { buildSku } from './products.js';
 
 /** Excel in and out. Admin only: the files carry cost prices. */
 export const excelRouter = Router();
-excelRouter.use(requireAuth, requireAdmin);
+excelRouter.use(requireAuth);
+// Model files belong to whoever manages stock; the sales file is a report.
+excelRouter.use(['/export/products.xlsx', '/export/products-template.xlsx', '/import'], requireCan('catalog'));
+excelRouter.use('/export/sales.xlsx', requireCan('reports'));
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 

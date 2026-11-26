@@ -5,7 +5,7 @@ import useSWR from 'swr';
 import { Copy } from 'lucide-react';
 import { api, fetcher } from '@/lib/api';
 import { formatDateTime, num } from '@/lib/format';
-import type { PermissionSettings, StoreSettings } from '@/lib/types';
+import { roleLabels, type PermissionSettings, type Role, type StoreSettings } from '@/lib/types';
 import { Badge, Button, Empty, ErrorNote, Field, Input, Loading, PageHeader, Panel, Select, useAction, useToast } from '@/components/ui';
 import { useUser } from '@/components/shell';
 
@@ -13,10 +13,10 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
 export default function SettingsPage() {
   const user = useUser();
-  if (user.id && user.role !== 'ADMIN') {
+  if (user.id && !user.capabilities.includes('settings')) {
     return (
       <div className="mx-auto max-w-3xl p-8">
-        <ErrorNote message="الإعدادات للمدير فقط." />
+        <ErrorNote message="الإعدادات لصاحب المحل فقط." />
       </div>
     );
   }
@@ -284,7 +284,7 @@ interface UserRow {
   id: string;
   name: string;
   email: string;
-  role: 'ADMIN' | 'CASHIER';
+  role: Role;
   active: boolean;
 }
 
@@ -315,7 +315,7 @@ function UsersSection() {
                 <p className="font-medium">{user.name}</p>
                 <p dir="ltr" className="truncate text-end text-sm text-muted">{user.email}</p>
               </div>
-              <Badge tone={user.role === 'ADMIN' ? 'denim' : 'neutral'}>{user.role === 'ADMIN' ? 'مدير' : 'كاشير'}</Badge>
+              <Badge tone={user.role === 'CASHIER' ? 'neutral' : 'denim'}>{roleLabels[user.role]}</Badge>
               {user.id !== me.id && (
                 <Button size="sm" variant={user.active ? 'danger' : 'secondary'} onClick={async () => (await run(() => api(`/users/${user.id}`, { method: 'PATCH', body: { active: !user.active } }), user.active ? 'اتوقف الحساب' : 'اتفعّل الحساب')) && mutate()}>
                   {user.active ? 'إيقاف' : 'تفعيل'}
@@ -337,8 +337,10 @@ function UsersSection() {
         </Field>
         <Field label="الصلاحية">
           <Select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}>
-            <option value="CASHIER">كاشير — بيع وطلبات</option>
-            <option value="ADMIN">مدير — كل حاجة</option>
+            <option value="CASHIER">كاشير — بيع وطلبات، بحدود الخصم والمرتجع</option>
+            <option value="STOCK">أمين مخزن — موديلات وجرد ومشتريات، من غير بيع</option>
+            <option value="MANAGER">مدير — كل الشغل اليومي والتقارير، من غير الإعدادات</option>
+            <option value="ADMIN">صاحب المحل — كل حاجة</option>
           </Select>
         </Field>
       </div>
@@ -359,7 +361,7 @@ function PermissionsSection() {
   if (!form) return <Loading />;
 
   return (
-    <Section title="صلاحيات الكاشير" description="المدير مش عليه أي حدود. الكاشير عمره ما بيشوف تكلفة البضاعة.">
+    <Section title="حدود الكاشير" description="الحدود دي على حسابات الكاشير بس. المدير وصاحب المحل مش عليهم حدود، والكاشير عمره ما بيشوف تكلفة البضاعة.">
       <div className="space-y-4">
         <div className="max-w-xs">
           <Field label="أقصى خصم يدوي (%)" hint="أكتر من كده الفاتورة بتترفض ومحتاجة حساب المدير.">

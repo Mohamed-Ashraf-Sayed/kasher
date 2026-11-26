@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma, type Tx } from '../db.js';
 import { HttpError, money, notFound } from '../lib/http.js';
-import { requireAuth, type AuthUser } from '../lib/auth.js';
+import { can, requireAuth, requireCan, type AuthUser } from '../lib/auth.js';
 import { moveStock } from '../lib/stock.js';
 import { audit } from '../lib/audit.js';
 import { couponDiscount, priceOf, upsertCustomer } from '../lib/pricing.js';
@@ -11,6 +11,7 @@ import { requireShift } from '../services/shifts.js';
 
 export const salesRouter = Router();
 salesRouter.use(requireAuth);
+salesRouter.use('/sales', requireCan('sell'));
 
 const saleInclude = { items: true, cashier: { select: { name: true } } } as const;
 const itemsSchema = z.array(
@@ -56,7 +57,7 @@ async function buildLines(tx: Tx, items: z.infer<typeof itemsSchema>) {
 }
 
 async function assertMayRefund(user: AuthUser) {
-  if (user.role === 'ADMIN') return;
+  if (can(user, 'unlimited')) return;
   const { cashierCanRefund } = await getSetting('permissions');
   if (!cashierCanRefund) throw new HttpError(403, 'المرتجع والاستبدال محتاجين المدير');
 }
@@ -93,7 +94,7 @@ salesRouter.post('/sales', async (req, res) => {
     // The cashier's limit covers every discount on the invoice: per piece and on the total.
     const listTotal = lines.reduce((sum, line) => sum + (line.listPrice ?? line.unitPrice) * line.quantity, 0);
     const lineDiscounts = money(listTotal - subtotal);
-    if (req.user!.role !== 'ADMIN' && lineDiscounts + body.discount > money((listTotal * permissions.cashierMaxDiscountPercent) / 100)) {
+    if (!can(req.user, 'unlimited') && lineDiscounts + body.discount > money((listTotal * permissions.cashierMaxDiscountPercent) / 100)) {
       throw new HttpError(403, `أقصى خصم مسموح للكاشير ${permissions.cashierMaxDiscountPercent}% — الأكتر محتاج المدير`);
     }
     const coupon = body.couponCode ? await couponDiscount(tx, body.couponCode, subtotal) : null;

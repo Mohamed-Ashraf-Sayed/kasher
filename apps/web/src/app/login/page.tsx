@@ -20,8 +20,10 @@ export default function LoginPage() {
     setError('');
     try {
       const { token, user } = await api<{ token: string; user: User }>('/auth/login', { body: { email, password } });
+      session.clear();
       session.save(token, user);
-      router.replace(user.role === 'ADMIN' ? '/' : '/pos');
+      // Land each role where its day starts.
+      router.replace(user.capabilities.includes('reports') ? '/' : user.capabilities.includes('sell') ? '/pos' : '/products');
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'تعذّر تسجيل الدخول');
       setBusy(false);

@@ -16,7 +16,7 @@ const adapterLabels: Record<Carrier['adapter'], string> = {
 };
 
 export default function ShippingPage() {
-  const isAdmin = useUser().role === 'ADMIN';
+  const isAdmin = useUser().capabilities.includes('shipping');
   const { data: carriers, mutate } = useSWR<Carrier[]>('/carriers', fetcher);
   const [editing, setEditing] = useState<Carrier | 'new' | null>(null);
   const [settling, setSettling] = useState<Carrier | null>(null);

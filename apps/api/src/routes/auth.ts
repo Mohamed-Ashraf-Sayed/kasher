@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '../db.js';
 import { HttpError } from '../lib/http.js';
-import { requireAdmin, requireAuth, signToken } from '../lib/auth.js';
+import { capabilitiesOf, requireAuth, requireCan, signToken } from '../lib/auth.js';
 
 export const authRouter = Router();
 
@@ -16,26 +16,26 @@ authRouter.post('/auth/login', async (req, res) => {
     throw new HttpError(401, 'البريد أو كلمة المرور غير صحيحة');
   }
   const authUser = { id: user.id, name: user.name, role: user.role };
-  res.json({ token: signToken(authUser), user: authUser });
+  res.json({ token: signToken(authUser), user: { ...authUser, capabilities: capabilitiesOf(user.role) } });
 });
 
 authRouter.get('/auth/me', requireAuth, (req, res) => {
-  res.json({ user: req.user });
+  res.json({ user: { ...req.user, capabilities: capabilitiesOf(req.user!.role) } });
 });
 
 const publicUser = { id: true, name: true, email: true, role: true, active: true, createdAt: true } as const;
 
-authRouter.get('/users', requireAuth, requireAdmin, async (_req, res) => {
+authRouter.get('/users', requireAuth, requireCan('settings'), async (_req, res) => {
   res.json(await prisma.user.findMany({ select: publicUser, orderBy: { createdAt: 'asc' } }));
 });
 
-authRouter.post('/users', requireAuth, requireAdmin, async (req, res) => {
+authRouter.post('/users', requireAuth, requireCan('settings'), async (req, res) => {
   const body = z
     .object({
       name: z.string().min(2),
       email: z.string().email(),
       password: z.string().min(8),
-      role: z.enum(['ADMIN', 'CASHIER']),
+      role: z.enum(['ADMIN', 'MANAGER', 'CASHIER', 'STOCK']),
     })
     .parse(req.body);
   const user = await prisma.user.create({
@@ -50,7 +50,7 @@ authRouter.post('/users', requireAuth, requireAdmin, async (req, res) => {
   res.status(201).json(user);
 });
 
-authRouter.patch('/users/:id', requireAuth, requireAdmin, async (req, res) => {
+authRouter.patch('/users/:id', requireAuth, requireCan('settings'), async (req, res) => {
   const body = z
     .object({ active: z.boolean().optional(), password: z.string().min(8).optional() })
     .parse(req.body);

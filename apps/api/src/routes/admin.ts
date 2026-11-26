@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.js';
 import { HttpError, money } from '../lib/http.js';
-import { requireAdmin, requireAuth } from '../lib/auth.js';
+import { requireAuth, requireCan } from '../lib/auth.js';
 import { audit } from '../lib/audit.js';
 import { getSetting, setSetting } from '../lib/settings.js';
 import { couponDiscount } from '../lib/pricing.js';
@@ -27,11 +27,13 @@ sharedRouter.post('/coupons/check', async (req, res) => {
   res.json({ code: coupon.code, amount });
 });
 
-/** Admin only. Mounted last: its guard stops every request that reaches it. */
+/** Owner and manager screens, each path guarded by the capability it needs. */
 export const adminRouter = Router();
-adminRouter.use(requireAuth, requireAdmin);
+adminRouter.use(requireAuth);
+adminRouter.use(['/expenses', '/reports', '/audit'], requireCan('reports'));
+adminRouter.use(['/coupons', '/backups'], requireCan('settings'));
 
-adminRouter.put('/settings/permissions', async (req, res) => {
+adminRouter.put('/settings/permissions', requireCan('settings'), async (req, res) => {
   const body = z
     .object({
       cashierMaxDiscountPercent: z.number().min(0).max(100),
@@ -44,7 +46,7 @@ adminRouter.put('/settings/permissions', async (req, res) => {
   res.json(body);
 });
 
-adminRouter.put('/settings/messages', async (req, res) => {
+adminRouter.put('/settings/messages', requireCan('settings'), async (req, res) => {
   const body = z.object({ shipped: z.string().trim().min(5).max(600), delivered: z.string().trim().min(5).max(600) }).parse(req.body);
   await setSetting('messages', body);
   res.json(body);

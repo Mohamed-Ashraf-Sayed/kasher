@@ -3,11 +3,39 @@ import jwt from 'jsonwebtoken';
 import { prisma } from '../db.js';
 import { HttpError } from './http.js';
 
+export type Role = 'ADMIN' | 'MANAGER' | 'CASHIER' | 'STOCK';
+
 export interface AuthUser {
   id: string;
   name: string;
-  role: 'ADMIN' | 'CASHIER';
+  role: Role;
 }
+
+/**
+ * What each part of the system needs. Routes ask for a capability, never for a role,
+ * so adding a role is one line in the table below.
+ */
+export type Capability =
+  | 'sell' // cashier screen, shifts, online orders, customers
+  | 'catalog' // create and edit models, stock counts, Excel, tag printing
+  | 'purchasing' // suppliers and purchase invoices
+  | 'reports' // profit, expenses, audit log, everyone's shifts
+  | 'shipping' // carriers, price table, cash settlements
+  | 'settings' // store settings, staff accounts, integrations, coupons, backups
+  | 'unlimited' // no discount cap, may always refund and cancel, sees the expected till cash
+  | 'cost'; // sees cost prices
+
+const capabilities: Record<Role, Capability[]> = {
+  ADMIN: ['sell', 'catalog', 'purchasing', 'reports', 'shipping', 'settings', 'unlimited', 'cost'],
+  // Runs the shop day to day, but cannot touch accounts, integrations or backups.
+  MANAGER: ['sell', 'catalog', 'purchasing', 'reports', 'shipping', 'unlimited', 'cost'],
+  CASHIER: ['sell'],
+  // Stock keeper: receives and counts goods, never sells.
+  STOCK: ['catalog', 'purchasing', 'cost'],
+};
+
+export const capabilitiesOf = (role: Role) => capabilities[role];
+export const can = (user: AuthUser | undefined, capability: Capability) => Boolean(user && capabilities[user.role].includes(capability));
 
 declare global {
   namespace Express {
@@ -39,7 +67,21 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
   next();
 };
 
-export const requireAdmin: RequestHandler = (req, _res, next) => {
-  if (req.user?.role !== 'ADMIN') throw new HttpError(403, 'الصلاحية دي للمدير فقط');
-  next();
+const refusals: Record<Capability, string> = {
+  sell: 'حسابك مش مسموح له بالبيع',
+  catalog: 'تعديل الموديلات والمخزون محتاج أمين مخزن أو مدير',
+  purchasing: 'المشتريات محتاجة أمين مخزن أو مدير',
+  reports: 'التقارير محتاجة مدير',
+  shipping: 'إدارة شركات الشحن محتاجة مدير',
+  settings: 'الصلاحية دي لصاحب المحل فقط',
+  unlimited: 'محتاجة مدير',
+  cost: 'محتاجة مدير',
 };
+
+/** Guard a route (or a path prefix) by capability. Must run after requireAuth. */
+export const requireCan =
+  (capability: Capability): RequestHandler =>
+  (req, _res, next) => {
+    if (!can(req.user, capability)) throw new HttpError(403, refusals[capability]);
+    next();
+  };

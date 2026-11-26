@@ -1,0 +1,117 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { choosePrinter, directPrintSupported, openDrawer, printReceipt, printerChosen, printerSettings, savePrinterSettings, type PrinterSettings } from '@/lib/printer';
+import { Badge, Button, Field, Panel, Select, useAction, useToast } from './ui';
+import { useUser } from './shell';
+
+/** Per-device setup of the receipt printer and cash drawer. */
+export function PrinterPanel() {
+  const user = useUser();
+  const notify = useToast();
+  const { busy, run } = useAction();
+  const [supported, setSupported] = useState(true);
+  const [chosen, setChosen] = useState(false);
+  const [settings, setSettings] = useState<PrinterSettings | null>(null);
+
+  useEffect(() => {
+    setSupported(directPrintSupported());
+    setSettings(printerSettings());
+    printerChosen().then(setChosen);
+  }, []);
+
+  if (!settings) return null;
+  const update = (patch: Partial<PrinterSettings>) => {
+    const next = { ...settings, ...patch };
+    setSettings(next);
+    savePrinterSettings(next);
+  };
+
+  async function connect() {
+    try {
+      await choosePrinter();
+      setChosen(true);
+      update({ enabled: true });
+      notify('اتوصّلت الطابعة على الجهاز ده');
+    } catch {
+      // The cashier closed the browser's device list without choosing.
+    }
+  }
+
+  const testSale = {
+    seq: 0,
+    createdAt: new Date().toISOString(),
+    items: [{ id: 't', name: 'قطعة تجربة', sku: '-', color: 'أسود', size: 'M', unitPrice: '100', listPrice: null, quantity: 1, returnedQty: 0 }],
+    discount: '0',
+    couponCode: null,
+    exchangeCredit: '0',
+    total: '100',
+    vat: '0',
+    paid: '100',
+    paymentMethod: 'CASH' as const,
+    cashier: { name: user.name },
+  };
+
+  return (
+    <Panel className="mt-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+        <div>
+          <h2 className="font-semibold">طابعة الإيصالات ودرج الكاشير</h2>
+          <p className="text-sm text-muted">الإعداد ده للجهاز ده بس. من غيره الفاتورة بتتطبع من نافذة المتصفح.</p>
+        </div>
+        <Badge tone={chosen && settings.enabled ? 'ok' : 'neutral'}>{chosen && settings.enabled ? 'متوصّلة' : 'مش متوصّلة'}</Badge>
+      </div>
+      {!supported ? (
+        <p className="p-5 text-muted">المتصفح ده مبيدعمش الطباعة المباشرة. افتح السيستم من Chrome أو Edge على كمبيوتر.</p>
+      ) : (
+        <div className="space-y-4 p-5">
+          <div className="flex flex-wrap items-end gap-3">
+            <Button variant={chosen ? 'secondary' : 'primary'} onClick={connect}>
+              {chosen ? 'اختار طابعة تانية' : 'وصّل الطابعة'}
+            </Button>
+            <div className="w-36">
+              <Field label="عرض الورق">
+                <Select value={settings.paper} onChange={(event) => update({ paper: Number(event.target.value) as 58 | 80 })}>
+                  <option value={80}>80 مم</option>
+                  <option value={58}>58 مم</option>
+                </Select>
+              </Field>
+            </div>
+            <div className="w-36">
+              <Field label="سرعة المنفذ">
+                <Select dir="ltr" value={settings.baudRate} onChange={(event) => update({ baudRate: Number(event.target.value) })}>
+                  {[9600, 19200, 38400, 115200].map((rate) => (
+                    <option key={rate} value={rate}>
+                      {rate}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+          </div>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input type="checkbox" className="size-5 accent-denim" checked={settings.enabled} disabled={!chosen} onChange={(event) => update({ enabled: event.target.checked })} />
+            استخدم الطابعة دي بدل نافذة المتصفح
+          </label>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input type="checkbox" className="size-5 accent-denim" checked={settings.autoPrint} onChange={(event) => update({ autoPrint: event.target.checked })} />
+            اطبع الفاتورة لوحدها بعد كل بيع
+          </label>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input type="checkbox" className="size-5 accent-denim" checked={settings.openDrawer} onChange={(event) => update({ openDrawer: event.target.checked })} />
+            افتح الدرج مع فواتير الكاش
+          </label>
+          <div className="flex flex-wrap gap-2 border-t border-line pt-4">
+            <Button busy={busy} disabled={!chosen} onClick={() => run(() => printReceipt(testSale, undefined, false), 'اتبعتت فاتورة التجربة للطابعة')}>
+              اطبع تجربة
+            </Button>
+            <Button busy={busy} disabled={!chosen} onClick={() => run(() => openDrawer(), 'اتبعت أمر فتح الدرج')}>
+              افتح الدرج
+            </Button>
+          </div>
+          <p className="text-sm text-muted">الدرج لازم يكون متوصّل في الطابعة نفسها (مدخل RJ11). لو التجربة طلعت رموز غريبة، غيّر سرعة المنفذ.</p>
+        </div>
+      )}
+    </Panel>
+  );
+}

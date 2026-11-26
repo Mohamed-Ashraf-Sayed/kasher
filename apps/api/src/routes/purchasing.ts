@@ -2,13 +2,14 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.js';
 import { HttpError, money, notFound } from '../lib/http.js';
-import { requireAdmin, requireAuth } from '../lib/auth.js';
+import { requireAuth, requireCan } from '../lib/auth.js';
 import { moveStock } from '../lib/stock.js';
 import { audit } from '../lib/audit.js';
 
 /** Suppliers and the invoices stock arrives on. Admin only: it is all cost data. */
 export const purchasingRouter = Router();
-purchasingRouter.use(requireAuth, requireAdmin);
+purchasingRouter.use(requireAuth);
+purchasingRouter.use(['/suppliers', '/purchases'], requireCan('purchasing'));
 
 purchasingRouter.get('/suppliers', async (_req, res) => {
   const suppliers = await prisma.supplier.findMany({

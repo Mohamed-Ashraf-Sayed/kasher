@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "test:unit": "tsx --test test/*.test.ts"
   },
   "dependencies": {
     "jsbarcode": "^3.12.3",

@@ -2,11 +2,12 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.js';
 import { notFound } from '../lib/http.js';
-import { requireAuth } from '../lib/auth.js';
+import { requireAuth, requireCan } from '../lib/auth.js';
 import { normalizePhone } from '../lib/pricing.js';
 
 export const customersRouter = Router();
 customersRouter.use(requireAuth);
+customersRouter.use('/customers', requireCan('sell'));
 
 customersRouter.get('/customers', async (req, res) => {
   const q = String(req.query.q ?? '').trim();

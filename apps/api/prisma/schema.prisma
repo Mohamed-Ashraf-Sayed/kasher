@@ -9,7 +9,9 @@ datasource db {
 
 enum Role {
   ADMIN
+  MANAGER
   CASHIER
+  STOCK
 }
 
 enum MovementReason {

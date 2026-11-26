@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.js';
-import { requireAdmin, requireAuth } from '../lib/auth.js';
+import { requireAuth, requireCan } from '../lib/auth.js';
 import { getSetting, setSetting } from '../lib/settings.js';
 import { enqueueSync } from '../lib/stock.js';
 import { importFromWoo, testConnection } from '../services/woo.js';
@@ -16,7 +16,7 @@ settingsRouter.get('/settings/store', async (_req, res) => {
   res.json(await getSetting('store'));
 });
 
-settingsRouter.put('/settings/store', requireAdmin, async (req, res) => {
+settingsRouter.put('/settings/store', requireCan('settings'), async (req, res) => {
   const body = z
     .object({
       name: z.string().trim().min(1),
@@ -32,7 +32,7 @@ settingsRouter.put('/settings/store', requireAdmin, async (req, res) => {
   res.json(body);
 });
 
-settingsRouter.use(requireAdmin);
+settingsRouter.use(['/settings/woo', '/woo', '/sync', '/api-keys'], requireCan('settings'));
 
 async function wooView() {
   const { consumerSecret, ...rest } = await getSetting('woo');

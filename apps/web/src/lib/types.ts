@@ -1,10 +1,21 @@
-export type Role = 'ADMIN' | 'CASHIER';
+export type Role = 'ADMIN' | 'MANAGER' | 'CASHIER' | 'STOCK';
+
+/** Mirrors the capability table in the API (apps/api/src/lib/auth.ts). */
+export type Capability = 'sell' | 'catalog' | 'purchasing' | 'reports' | 'shipping' | 'settings' | 'unlimited' | 'cost';
 
 export interface User {
   id: string;
   name: string;
   role: Role;
+  capabilities: Capability[];
 }
+
+export const roleLabels: Record<Role, string> = {
+  ADMIN: 'صاحب المحل',
+  MANAGER: 'مدير',
+  CASHIER: 'كاشير',
+  STOCK: 'أمين مخزن',
+};
 
 export interface Variant {
   id: string;

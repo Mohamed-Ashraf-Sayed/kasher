@@ -34,7 +34,7 @@ interface Purchase {
 
 export default function PurchasesPage() {
   const user = useUser();
-  const isAdmin = user.role === 'ADMIN';
+  const isAdmin = user.capabilities.includes('purchasing');
   const { data: suppliers, mutate: reloadSuppliers } = useSWR<Supplier[]>(isAdmin ? '/suppliers' : null, fetcher);
   const { data: purchases, mutate: reloadPurchases } = useSWR<Purchase[]>(isAdmin ? '/purchases' : null, fetcher);
   const [adding, setAdding] = useState(false);
@@ -46,7 +46,7 @@ export default function PurchasesPage() {
   if (user.id && !isAdmin) {
     return (
       <div className="mx-auto max-w-3xl p-8">
-        <ErrorNote message="المشتريات والموردين للمدير فقط." />
+        <ErrorNote message="المشتريات والموردين لأمين المخزن أو المدير." />
       </div>
     );
   }

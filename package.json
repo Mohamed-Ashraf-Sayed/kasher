@@ -9,6 +9,10 @@
     "dev:web": "npm run dev -w apps/web",
     "db:push": "npm run db:push -w apps/api",
     "db:seed": "npm run db:seed -w apps/api",
-    "test": "npm test -w apps/api"
+    "test": "npm test -w apps/api && npm run test:unit -w apps/web",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1"
   }
 }

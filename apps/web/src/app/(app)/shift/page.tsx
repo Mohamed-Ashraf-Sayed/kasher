@@ -7,12 +7,13 @@ import { egp, formatDateTime, num, paymentLabels } from '@/lib/format';
 import type { PaymentMethod } from '@/lib/types';
 import { Button, Empty, Field, Input, Loading, Modal, PageHeader, Panel, cx, useAction } from '@/components/ui';
 import { useUser } from '@/components/shell';
+import { PrinterPanel } from '@/components/printer-panel';
 import { CashDifference, OpenShiftForm, ShiftReportModal, shiftNumber, type ShiftSummary } from '@/components/shift';
 
 type Tab = 'current' | 'history' | 'report';
 
 export default function ShiftPage() {
-  const isAdmin = useUser().role === 'ADMIN';
+  const isAdmin = useUser().capabilities.includes('reports');
   const [tab, setTab] = useState<Tab>('current');
   const tabs: [Tab, string][] = [
     ['current', 'الوردية الحالية'],
@@ -40,7 +41,12 @@ export default function ShiftPage() {
           </button>
         ))}
       </div>
-      {tab === 'current' && <CurrentShift />}
+      {tab === 'current' && (
+        <>
+          <CurrentShift />
+          <PrinterPanel />
+        </>
+      )}
       {tab === 'history' && <History showCashier={isAdmin} />}
       {tab === 'report' && <DailyReport />}
     </div>

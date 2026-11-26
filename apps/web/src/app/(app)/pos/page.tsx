@@ -5,6 +5,8 @@ import useSWR from 'swr';
 import { ArrowRight, CloudOff, Minus, Plus, Printer, ScanBarcode, Store, Trash2, Truck } from 'lucide-react';
 import { ApiError, api, fetcher } from '@/lib/api';
 import { flushQueue, offlineQueue, type QueuedSale } from '@/lib/offline';
+import { printReceipt, printerSettings } from '@/lib/printer';
+import { useUser } from '@/components/shell';
 import { egp, num, paymentLabels, priceNow, saleNumber, orderNumber, formatDateTime, sum } from '@/lib/format';
 import type { Customer, OnlineOrder, PaymentMethod, Product, Sale, StoreSettings, Variant } from '@/lib/types';
 import { Button, Empty, Field, Input, Loading, Modal, Select, Swatch, cx, useAction, useToast } from '@/components/ui';
@@ -33,6 +35,7 @@ const CATALOGUE_KEY = 'vero.products';
 
 export default function PosPage() {
   const notify = useToast();
+  const user = useUser();
   const { busy, run } = useAction();
   const scanner = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
@@ -56,6 +59,7 @@ export default function PosPage() {
   const [charging, setCharging] = useState(false);
   const [queue, setQueue] = useState<QueuedSale[]>([]);
   const [discounting, setDiscounting] = useState<string | null>(null);
+  const { data: store } = useSWR<StoreSettings>('/settings/store', fetcher);
   const { data: shipping } = useSWR<{ governorates: string[]; rates: { governorate: string; carrierId: string | null; fee: number }[] }>('/shipping-rates', fetcher);
   // Last catalogue seen on this device, so the cashier can keep selling through an outage.
   const [cached, setCached] = useState<Product[] | undefined>(undefined);
@@ -248,16 +252,74 @@ export default function PosPage() {
       // Lets the server recognise this sale if it has to be sent again after an outage.
       clientRef: crypto.randomUUID(),
     };
+    /** Straight to the thermal printer when one is set up on this device; the drawer opens for cash. */
+    const printNow = (sale: Sale) => {
+      const printer = printerSettings();
+      if (!printer.enabled || !printer.autoPrint) return;
+      printReceipt(sale, store, printer.openDrawer && sale.paymentMethod === 'CASH').catch((failure) =>
+        notify(failure instanceof Error ? failure.message : 'الطابعة مش بترد', 'error'),
+      );
+    };
     setCharging(true);
     try {
-      setReceipt(await api<Sale>('/sales', { body }));
+      const sale = await api<Sale>('/sales', { body });
+      setReceipt(sale);
+      printNow(sale);
       reset();
     } catch (error) {
       if (error instanceof ApiError && error.status === 0) {
         offlineQueue.add({ clientRef: body.clientRef, body, total, queuedAt: new Date().toISOString() });
         setQueue(offlineQueue.read());
         notify('السيرفر مش بيرد — الفاتورة اتحفظت على الجهاز وهتتبعت لوحدها');
-        reset();
+        // The customer still gets a receipt: same lines, no number until the server has it.
+        const provisional: Sale = {
+          id: body.clientRef,
+          seq: 0,
+          subtotal: String(subtotal),
+          discount: String(discountValue + couponValue),
+          total: String(total),
+          vat: String(Math.round(((total * (store?.vatPercent ?? 0)) / (100 + (store?.vatPercent ?? 0))) * 100) / 100),
+          paid: String(body.paid),
+          paymentMethod: method,
+          couponCode: coupon?.code ?? null,
+          exchangeCredit: '0',
+          exchangeOfId: null,
+          customerName: buyer.name || null,
+          customerPhone: buyer.phone || null,
+          createdAt: new Date().toISOString(),
+          cashier: { name: user.name },
+          items: cart.map((line) => ({
+            id: line.variantId,
+            name: line.name,
+            sku: line.sku,
+            color: line.color,
+            size: line.size,
+            unitPrice: String(line.unitPrice - line.unitDiscount),
+            listPrice: line.unitDiscount > 0 ? String(line.unitPrice) : null,
+            quantity: line.quantity,
+            returnedQty: 0,
+          })),
+        };
+        setReceipt(provisional);
+        printNow(provisional);
+        // Take the pieces off this device's copy of the stock so they are not sold twice while offline.
+        const sold = new Map(cart.map((line) => [line.variantId, line.quantity]));
+        const adjusted = (products ?? []).map((product) => ({
+          ...product,
+          variants: product.variants.map((variant) => (sold.has(variant.id) ? { ...variant, quantity: variant.quantity - sold.get(variant.id)! } : variant)),
+        }));
+        setCached(adjusted);
+        try {
+          window.localStorage.setItem(CATALOGUE_KEY, JSON.stringify(adjusted));
+        } catch {}
+        mutate(adjusted, { revalidate: false });
+        setCart([]);
+        setCoupon(null);
+        setBuyer({ name: '', phone: '' });
+        setDiscount('');
+        setPaid('');
+        setCartOpen(false);
+        scanner.current?.focus();
       } else {
         notify(error instanceof Error ? error.message : 'حصل خطأ غير متوقع', 'error');
       }
@@ -544,7 +606,7 @@ export default function PosPage() {
               <div className="mb-3 grid grid-cols-2 gap-3">
                 <Field label="خصم">
                   <div className="flex">
-                    <Input type="number" min={0} dir="ltr" placeholder="0" value={discount} onChange={(event) => setDiscount(event.target.value)} className="rounded-e-none" />
+                    <Input type="number" min={0} dir="ltr" placeholder="0" aria-label="خصم على الفاتورة" value={discount} onChange={(event) => setDiscount(event.target.value)} className="rounded-e-none" />
                     <button
                       type="button"
                       onClick={() => setDiscountMode(discountMode === 'amount' ? 'percent' : 'amount')}
@@ -717,11 +779,17 @@ export function ReceiptModal({ sale, onClose }: { sale: Sale; onClose: () => voi
   const { data: store } = useSWR<StoreSettings>('/settings/store', fetcher);
   return (
     <Modal
-      title="اتحصّلت"
+      title={sale.seq ? 'اتحصّلت' : 'اتحفظت على الجهاز'}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={() => window.print()}>
+          <Button
+            onClick={() => {
+              // The thermal printer when this device has one, otherwise the browser's print dialog.
+              if (printerSettings().enabled) printReceipt(sale, store, false).catch(() => window.print());
+              else window.print();
+            }}
+          >
             <Printer className="size-4" aria-hidden />
             اطبع الفاتورة
           </Button>
@@ -734,7 +802,7 @@ export function ReceiptModal({ sale, onClose }: { sale: Sale; onClose: () => voi
       <div id="receipt" className="mx-auto max-w-xs bg-canvas px-5 pt-5 text-sm shadow-lift">
         <p className="text-center font-display text-2xl font-bold tracking-[0.18em]">VERO</p>
         <p className="mt-1 flex justify-center gap-3 text-muted">
-          <span dir="ltr" className="num">{saleNumber(sale.seq)}</span>
+          <span dir="ltr" className="num">{sale.seq ? saleNumber(sale.seq) : 'مؤقتة'}</span>
           <span className="num">{formatDateTime(sale.createdAt)}</span>
         </p>
         <ul className="mt-4 space-y-2 border-y border-dashed border-ink/30 py-3">
@@ -791,6 +859,7 @@ export function ReceiptModal({ sale, onClose }: { sale: Sale; onClose: () => voi
             )}
           </p>
         )}
+        {!sale.seq && <p className="pb-1 text-center text-xs text-warn">فاتورة مؤقتة — هتاخد رقمها لما تتبعت للسيرفر</p>}
         <p className="pb-3 text-center text-xs text-muted">الكاشير: {sale.cashier.name}</p>
         <div className="receipt-edge -mx-5" aria-hidden />
       </div>

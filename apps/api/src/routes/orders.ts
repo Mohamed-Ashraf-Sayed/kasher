@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { OrderStatus } from '@prisma/client';
 import { prisma } from '../db.js';
 import { HttpError, notFound } from '../lib/http.js';
-import { requireAuth } from '../lib/auth.js';
+import { can, requireAuth, requireCan } from '../lib/auth.js';
 import {
   cancelOnlineOrder,
   createOnlineOrder,
@@ -20,6 +20,7 @@ import { getSetting } from '../lib/settings.js';
 
 export const ordersRouter = Router();
 ordersRouter.use(requireAuth);
+ordersRouter.use('/orders', requireCan('sell'));
 
 /** The tabs staff work from. "window" is the pending/return-period queue. */
 const groups: Record<string, OrderStatus[]> = {
@@ -204,7 +205,7 @@ ordersRouter.post('/orders/:id/exchange', async (req, res) => {
 });
 
 ordersRouter.post('/orders/:id/cancel', async (req, res) => {
-  if (req.user!.role !== 'ADMIN' && !(await getSetting('permissions')).cashierCanCancelOrders) {
+  if (!can(req.user, 'unlimited') && !(await getSetting('permissions')).cashierCanCancelOrders) {
     throw new HttpError(403, 'إلغاء الطلبات محتاج المدير');
   }
   const order = await prisma.$transaction(async (tx) => {

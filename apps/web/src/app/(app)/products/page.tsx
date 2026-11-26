@@ -17,7 +17,7 @@ import { ImagePicker } from '@/components/image-picker';
 
 export default function ProductsPage() {
   const user = useUser();
-  const isAdmin = user.role === 'ADMIN';
+  const isAdmin = user.capabilities.includes('catalog');
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -301,7 +301,7 @@ function ModelModal({ product, canEdit, onClose, onSaved }: { product: Product; 
         canEdit ? (
           <MatrixEditor state={matrix} onChange={setMatrix} locked={{ colors: initial.colors.map((color) => color.name), sizes: initial.sizes }} />
         ) : (
-          <ErrorNote message="تعديل الجرد للمدير فقط." />
+          <ErrorNote message="تعديل الجرد لأمين المخزن أو المدير." />
         )
       ) : tab === 'details' ? (
         <ModelDetails product={product} onSaved={onSaved} />

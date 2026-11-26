@@ -2,13 +2,14 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.js';
 import { HttpError, notFound } from '../lib/http.js';
-import { requireAdmin, requireAuth } from '../lib/auth.js';
+import { requireAuth, requireCan } from '../lib/auth.js';
 import { moveStock } from '../lib/stock.js';
 import { audit } from '../lib/audit.js';
 
 /** Counting the whole shop with the scanner. Stock only changes when the count is applied. */
 export const stocktakeRouter = Router();
-stocktakeRouter.use(requireAuth, requireAdmin);
+stocktakeRouter.use(requireAuth);
+stocktakeRouter.use('/stocktakes', requireCan('catalog'));
 
 async function openStocktake(id: string) {
   const stocktake = await prisma.stocktake.findUnique({ where: { id } });

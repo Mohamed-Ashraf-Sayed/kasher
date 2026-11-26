@@ -16,9 +16,9 @@ export const session = {
     window.localStorage.setItem(TOKEN_KEY, token);
     window.localStorage.setItem(USER_KEY, JSON.stringify(user));
   },
+  /** Sign out, and drop the data saved for offline use so the next account starts clean. */
   clear() {
-    window.localStorage.removeItem(TOKEN_KEY);
-    window.localStorage.removeItem(USER_KEY);
+    for (const key of [TOKEN_KEY, USER_KEY, 'vero.cache', 'vero.products']) window.localStorage.removeItem(key);
   },
 };
 

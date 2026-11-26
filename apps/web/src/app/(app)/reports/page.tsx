@@ -20,7 +20,7 @@ const tabs: [Tab, string][] = [
 export default function ReportsPage() {
   const user = useUser();
   const [tab, setTab] = useState<Tab>('profit');
-  if (user.id && user.role !== 'ADMIN') {
+  if (user.id && !user.capabilities.includes('reports')) {
     return (
       <div className="mx-auto max-w-3xl p-8">
         <ErrorNote message="التقارير للمدير فقط." />
@@ -47,7 +47,7 @@ export default function ReportsPage() {
           </button>
         ))}
       </div>
-      {user.role === 'ADMIN' && (
+      {user.capabilities.includes('reports') && (
         <>
           {tab === 'profit' && <Profit />}
           {tab === 'stock' && <Stock />}

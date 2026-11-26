@@ -2,12 +2,13 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.js';
 import { HttpError, money } from '../lib/http.js';
-import { requireAdmin, requireAuth } from '../lib/auth.js';
+import { can, requireAuth, requireCan } from '../lib/auth.js';
 import { openShift, summarizeShift } from '../services/shifts.js';
 import { audit } from '../lib/audit.js';
 
 export const shiftsRouter = Router();
 shiftsRouter.use(requireAuth);
+shiftsRouter.use('/shifts', requireCan('sell'));
 
 type Summary = Awaited<ReturnType<typeof summarizeShift>>;
 
@@ -20,14 +21,14 @@ const forViewer = (summary: Summary, isAdmin: boolean) =>
 
 shiftsRouter.get('/shifts/current', async (req, res) => {
   const shift = await openShift(prisma, req.user!.id);
-  res.json(shift ? forViewer(await summarizeShift(shift.id), req.user!.role === 'ADMIN') : null);
+  res.json(shift ? forViewer(await summarizeShift(shift.id), can(req.user, 'unlimited')) : null);
 });
 
 shiftsRouter.post('/shifts/open', async (req, res) => {
   const { openingCash } = z.object({ openingCash: z.number().min(0) }).parse(req.body);
   if (await openShift(prisma, req.user!.id)) throw new HttpError(409, 'عندك وردية مفتوحة بالفعل');
   const shift = await prisma.shift.create({ data: { userId: req.user!.id, openingCash } });
-  res.status(201).json(forViewer(await summarizeShift(shift.id), req.user!.role === 'ADMIN'));
+  res.status(201).json(forViewer(await summarizeShift(shift.id), can(req.user, 'unlimited')));
 });
 
 shiftsRouter.post('/shifts/current/cash', async (req, res) => {
@@ -39,7 +40,7 @@ shiftsRouter.post('/shifts/current/cash', async (req, res) => {
   await prisma.cashMovement.create({
     data: { shiftId: shift.id, amount: body.direction === 'IN' ? body.amount : -body.amount, reason: body.reason },
   });
-  res.status(201).json(forViewer(await summarizeShift(shift.id), req.user!.role === 'ADMIN'));
+  res.status(201).json(forViewer(await summarizeShift(shift.id), can(req.user, 'unlimited')));
 });
 
 shiftsRouter.post('/shifts/current/close', async (req, res) => {
@@ -59,7 +60,7 @@ shiftsRouter.post('/shifts/current/close', async (req, res) => {
 /** Past shifts: a cashier sees their own, an admin sees everyone's. */
 shiftsRouter.get('/shifts', async (req, res) => {
   const shifts = await prisma.shift.findMany({
-    where: { closedAt: { not: null }, ...(req.user!.role === 'ADMIN' ? {} : { userId: req.user!.id }) },
+    where: { closedAt: { not: null }, ...(can(req.user, 'reports') ? {} : { userId: req.user!.id }) },
     include: { user: { select: { name: true } } },
     orderBy: { closedAt: 'desc' },
     take: 40,
@@ -80,12 +81,12 @@ shiftsRouter.get('/shifts', async (req, res) => {
 
 shiftsRouter.get('/shifts/:id', async (req, res) => {
   const shift = await prisma.shift.findUnique({ where: { id: String(req.params.id) } });
-  if (!shift || (req.user!.role !== 'ADMIN' && shift.userId !== req.user!.id)) throw new HttpError(404, 'الوردية غير موجودة');
-  res.json(forViewer(await summarizeShift(shift.id), req.user!.role === 'ADMIN'));
+  if (!shift || (!can(req.user, 'reports') && shift.userId !== req.user!.id)) throw new HttpError(404, 'الوردية غير موجودة');
+  res.json(forViewer(await summarizeShift(shift.id), can(req.user, 'unlimited')));
 });
 
 /** One day of trading, for the owner. The day is the server's local calendar day. */
-shiftsRouter.get('/reports/daily', requireAdmin, async (req, res) => {
+shiftsRouter.get('/reports/daily', requireCan('reports'), async (req, res) => {
   const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(req.query.date);
   const from = new Date(`${date}T00:00:00`);
   const to = new Date(from.getTime() + 24 * 60 * 60 * 1000);

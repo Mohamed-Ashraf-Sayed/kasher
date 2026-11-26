@@ -6,27 +6,30 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import useSWR from 'swr';
 import { Boxes, ChartColumn, Ellipsis, Factory, LayoutDashboard, LogOut, PackageCheck, Receipt, ScanBarcode, Settings, Truck, Users, Wallet } from 'lucide-react';
-import { fetcher, session } from '@/lib/api';
-import type { User } from '@/lib/types';
+import { api, fetcher, session } from '@/lib/api';
+import { roleLabels, type Capability, type User } from '@/lib/types';
 import { ToastProvider, Wordmark, cx } from './ui';
+import { OfflineSupport } from './offline';
 
 // Before the saved session is read (first paint) everyone is a signed-out cashier; requests then send them to /login.
-const guest: User = { id: '', name: '', role: 'CASHIER' };
+const guest: User = { id: '', name: '', role: 'CASHIER', capabilities: [] };
 const UserContext = createContext<User>(guest);
 export const useUser = () => useContext(UserContext);
+/** May the signed-in account use this part of the system? */
+export const useCan = (capability: Capability) => useContext(UserContext).capabilities.includes(capability);
 
 const nav = [
   { href: '/', label: 'النهارده', short: 'النهارده', icon: LayoutDashboard, primary: true },
-  { href: '/pos', label: 'الكاشير', short: 'الكاشير', icon: ScanBarcode, primary: true },
+  { href: '/pos', needs: 'sell' as Capability, label: 'الكاشير', short: 'الكاشير', icon: ScanBarcode, primary: true },
   { href: '/products', label: 'الموديلات والجرد', short: 'الموديلات', icon: Boxes, primary: true },
-  { href: '/orders', label: 'طلبات الأونلاين', short: 'الطلبات', icon: PackageCheck, badge: true, primary: true },
-  { href: '/sales', label: 'الفواتير', short: 'الفواتير', icon: Receipt },
-  { href: '/customers', label: 'العملاء', short: 'العملاء', icon: Users },
-  { href: '/shift', label: 'الوردية', short: 'الوردية', icon: Wallet },
-  { href: '/purchases', label: 'المشتريات والموردين', short: 'المشتريات', icon: Factory, adminOnly: true },
-  { href: '/reports', label: 'التقارير', short: 'التقارير', icon: ChartColumn, adminOnly: true },
-  { href: '/shipping', label: 'شركات الشحن', short: 'الشحن', icon: Truck },
-  { href: '/settings', label: 'الإعدادات والربط', short: 'الإعدادات', icon: Settings, adminOnly: true },
+  { href: '/orders', needs: 'sell' as Capability, label: 'طلبات الأونلاين', short: 'الطلبات', icon: PackageCheck, badge: true, primary: true },
+  { href: '/sales', needs: 'sell' as Capability, label: 'الفواتير', short: 'الفواتير', icon: Receipt },
+  { href: '/customers', needs: 'sell' as Capability, label: 'العملاء', short: 'العملاء', icon: Users },
+  { href: '/shift', needs: 'sell' as Capability, label: 'الوردية', short: 'الوردية', icon: Wallet },
+  { href: '/purchases', label: 'المشتريات والموردين', short: 'المشتريات', icon: Factory, needs: 'purchasing' as Capability },
+  { href: '/reports', label: 'التقارير', short: 'التقارير', icon: ChartColumn, needs: 'reports' as Capability },
+  { href: '/shipping', needs: 'sell' as Capability, label: 'شركات الشحن', short: 'الشحن', icon: Truck },
+  { href: '/settings', label: 'الإعدادات والربط', short: 'الإعدادات', icon: Settings, needs: 'settings' as Capability },
 ];
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -37,11 +40,21 @@ export function Shell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const saved = session.user();
-    if (!saved || !session.token()) router.replace('/login');
-    else setUser(saved);
+    if (!saved || !session.token()) {
+      router.replace('/login');
+      return;
+    }
+    setUser({ ...saved, capabilities: saved.capabilities ?? [] });
+    // The saved copy can be stale (role changed, or saved before roles existed): ask the server.
+    api<{ user: User }>('/auth/me')
+      .then(({ user: current }) => {
+        session.save(session.token()!, current);
+        setUser(current);
+      })
+      .catch(() => {});
   }, [router]);
 
-  const { data: counts } = useSWR<Record<string, number>>(user.id ? '/orders/counts' : null, fetcher, {
+  const { data: counts } = useSWR<Record<string, number>>(user.capabilities.includes('sell') ? '/orders/counts' : null, fetcher, {
     refreshInterval: 30_000,
   });
 
@@ -50,12 +63,13 @@ export function Shell({ children }: { children: ReactNode }) {
     router.replace('/login');
   };
 
-  const items = nav.filter((item) => !item.adminOnly || user.role === 'ADMIN');
+  const items = nav.filter((item) => !('needs' in item) || user.capabilities.includes(item.needs as Capability));
   const isActive = (href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href));
   const pendingFor = (item: (typeof nav)[number]) => (item.badge ? (counts?.new ?? 0) : 0);
 
   return (
     <UserContext.Provider value={user}>
+      <OfflineSupport>
       <ToastProvider>
         <div className="flex min-h-dvh flex-col lg:flex-row">
           {/* Phone and tablet: slim brand bar on top, sections along the bottom where the thumb is. */}
@@ -100,7 +114,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <div className="flex items-center justify-between gap-2 border-t border-white/10 px-5 py-4">
               <div className="min-w-0">
                 <p className="truncate font-medium">{user.name}</p>
-                <p className="text-xs text-white/55">{user.id ? (user.role === 'ADMIN' ? 'مدير' : 'كاشير') : '\u00a0'}</p>
+                <p className="text-xs text-white/55">{user.id ? roleLabels[user.role] : '\u00a0'}</p>
               </div>
               <button type="button" onClick={signOut} aria-label="تسجيل الخروج" className="rounded-tag p-2 text-white/70 hover:bg-white/10 hover:text-white">
                 <LogOut className="size-[18px]" />
@@ -176,6 +190,7 @@ export function Shell({ children }: { children: ReactNode }) {
           )}
         </div>
       </ToastProvider>
+      </OfflineSupport>
     </UserContext.Provider>
   );
 }

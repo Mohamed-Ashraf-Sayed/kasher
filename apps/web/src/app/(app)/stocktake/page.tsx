@@ -41,7 +41,7 @@ const statusLabel = { OPEN: 'مفتوح', APPLIED: 'معتمد', CANCELLED: 'م�
 
 export default function StocktakePage() {
   const user = useUser();
-  const isAdmin = user.role === 'ADMIN';
+  const isAdmin = user.capabilities.includes('catalog');
   const { busy, run } = useAction();
   const { data: list, mutate } = useSWR<StocktakeRow[]>(isAdmin ? '/stocktakes' : null, fetcher);
   const open = list?.find((row) => row.status === 'OPEN');
@@ -49,7 +49,7 @@ export default function StocktakePage() {
   if (user.id && !isAdmin) {
     return (
       <div className="mx-auto max-w-3xl p-8">
-        <ErrorNote message="الجرد للمدير فقط." />
+        <ErrorNote message="الجرد لأمين المخزن أو المدير." />
       </div>
     );
   }
