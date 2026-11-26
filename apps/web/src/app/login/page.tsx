@@ -36,12 +36,14 @@ export default function LoginPage() {
     <div className="relative isolate min-h-dvh overflow-hidden bg-[#0e1a3f] text-white">
       <Backdrop />
 
-      <div className="relative mx-auto grid min-h-dvh max-w-[1360px] content-center items-center gap-8 px-5 py-8 sm:px-10 lg:grid-cols-[minmax(0,460px)_1fr] lg:gap-16 lg:px-14 lg:py-12">
+      <div className="relative mx-auto grid min-h-dvh max-w-[1360px] content-center items-center gap-8 px-5 py-8 sm:px-10 lg:grid-cols-[1fr_minmax(0,460px)] lg:gap-16 lg:px-14 lg:py-12">
         {/* Phones see the logo above the card; on wide screens it lives with the brand content. */}
         <div className="flex items-center gap-3 lg:hidden">
           <BrandMark className="size-10 rounded-[11px]" />
           <span className="text-[22px] font-bold tracking-[0.14em]">VERO</span>
         </div>
+
+        <BrandSide />
 
         <main className="w-full rounded-[24px] bg-surface p-7 text-ink shadow-[0_30px_80px_-20px_rgb(0_0_0/0.55)] sm:p-10">
           <h1 className="text-[28px] font-semibold tracking-tight text-ink">أهلاً بيك تاني</h1>
@@ -87,7 +89,6 @@ export default function LoginPage() {
           <p className="mt-6 border-t border-line pt-5 text-[13px] leading-relaxed text-muted">نسيت كلمة المرور؟ صاحب المحل يقدر يغيّرها لك من «الإعدادات ← حسابات الموظفين».</p>
         </main>
 
-        <BrandSide />
       </div>
     </div>
   );
@@ -103,7 +104,7 @@ function Backdrop() {
         className="absolute inset-0 opacity-[0.07]"
         style={{ backgroundImage: 'linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)', backgroundSize: '48px 48px' }}
       />
-      <p className="absolute -bottom-12 end-0 text-[19rem] leading-none font-black tracking-[0.04em] whitespace-nowrap text-white/[0.04] select-none" dir="ltr">
+      <p className="absolute -bottom-12 start-0 text-[19rem] leading-none font-black tracking-[0.04em] whitespace-nowrap text-white/[0.04] select-none" dir="ltr">
         VERO
       </p>
     </div>
