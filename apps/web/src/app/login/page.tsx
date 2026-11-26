@@ -33,9 +33,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="grid min-h-dvh bg-surface lg:grid-cols-[1.08fr_1fr]">
-      <BrandSide />
-
+    <div className="grid min-h-dvh bg-surface lg:grid-cols-[1fr_1.08fr]">
       <main className="flex flex-col px-6 py-10 sm:px-10">
         {/* Phones get the brand as a navy band above the form. */}
         <div className="-mx-6 -mt-10 mb-10 flex items-center gap-3 bg-[#0e1a3f] px-6 py-6 sm:-mx-10 sm:px-10 lg:hidden">
@@ -89,6 +87,8 @@ export default function LoginPage() {
 
         <p className="mt-10 text-center text-[12px] text-faint lg:text-start">VERO — نقطة البيع والمخزون وطلبات الأونلاين</p>
       </main>
+
+      <BrandSide />
     </div>
   );
 }
@@ -156,9 +156,9 @@ function BrandSide() {
             <span className="num">12.4%</span>
             <span className="text-white/50">عن امبارح</span>
           </p>
-          <div className="mt-4 flex h-12 items-end gap-1.5" aria-hidden>
+          <div className="mt-4 flex h-14 items-end gap-2" aria-hidden>
             {[38, 52, 30, 64, 46, 72, 100].map((height, index) => (
-              <span key={index} className={index === 6 ? 'flex-1 rounded-full bg-[#5b8cff]' : 'flex-1 rounded-full bg-white/15'} style={{ height: `${height}%` }} />
+              <span key={index} className={index === 6 ? 'flex-1 rounded-t-[5px] bg-[#5b8cff]' : 'flex-1 rounded-t-[5px] bg-white/15'} style={{ height: `${height}%` }} />
             ))}
           </div>
         </div>
