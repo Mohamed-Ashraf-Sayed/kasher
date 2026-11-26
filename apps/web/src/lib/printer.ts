@@ -1,6 +1,6 @@
 import { OPEN_DRAWER, receiptJob, toMono } from './escpos';
 import JsBarcode from 'jsbarcode';
-import { num, paymentLabels, saleNumber } from './format';
+import { num, saleNumber } from './format';
 import type { StoreSettings } from './types';
 import { receiptDate, receiptTime, receiptTotals, type ReceiptSale } from '@/components/receipt';
 
@@ -198,7 +198,7 @@ function drawReceipt(sale: ReceiptSale, store: StoreSettings | undefined, paper:
   }
 
   // Money
-  const { pieces, listTotal, lineDiscounts, change } = receiptTotals(sale);
+  const { pieces, listTotal, lineDiscounts } = receiptTotals(sale);
   row('عدد القطع', String(pieces), 20);
   if (lineDiscounts > 0) {
     row('قبل الخصم', num(listTotal), 20);
@@ -222,8 +222,6 @@ function drawReceipt(sale: ReceiptSale, store: StoreSettings | undefined, paper:
   context.fillStyle = '#000';
   y = bandY + bandHeight + px(16);
 
-  row(`المدفوع (${paymentLabels[sale.paymentMethod]})`, num(sale.paid), 20);
-  if (change > 0) row('الباقي للعميل', num(change), 22, 700);
 
   if (Number(sale.vat) > 0) {
     line(1, true);

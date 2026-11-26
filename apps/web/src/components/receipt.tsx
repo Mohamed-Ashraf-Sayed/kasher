@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import JsBarcode from 'jsbarcode';
-import { num, paymentLabels, saleNumber } from '@/lib/format';
+import { num, saleNumber } from '@/lib/format';
 import type { Sale, StoreSettings } from '@/lib/types';
 
 export type ReceiptSale = Pick<
@@ -20,8 +20,7 @@ export function receiptTotals(sale: ReceiptSale) {
   const pieces = sale.items.reduce((total, item) => total + item.quantity, 0);
   const listTotal = sale.items.reduce((total, item) => total + Number(item.listPrice ?? item.unitPrice) * item.quantity, 0);
   const lineDiscounts = listTotal - Number(sale.subtotal);
-  const change = Number(sale.paid) - Number(sale.total);
-  return { pieces, listTotal, lineDiscounts, change };
+  return { pieces, listTotal, lineDiscounts };
 }
 
 /**
@@ -29,7 +28,7 @@ export function receiptTotals(sale: ReceiptSale) {
  * so what the screen shows is exactly what comes out of the printer.
  */
 export function Receipt({ sale, store }: { sale: ReceiptSale; store: StoreSettings | undefined }) {
-  const { pieces, listTotal, lineDiscounts, change } = receiptTotals(sale);
+  const { pieces, listTotal, lineDiscounts } = receiptTotals(sale);
   const number = sale.seq ? saleNumber(sale.seq) : null;
   const returnDays = store?.returnDays ?? 14;
 
@@ -119,10 +118,6 @@ export function Receipt({ sale, store }: { sale: ReceiptSale; store: StoreSettin
         </span>
       </div>
 
-      <dl className="mt-3 space-y-1.5">
-        <Row label={`المدفوع (${paymentLabels[sale.paymentMethod]})`} value={num(sale.paid)} />
-        {change > 0 && <Row label="الباقي للعميل" value={num(change)} strong />}
-      </dl>
 
       {Number(sale.vat) > 0 && (
         <p className="mt-3 border-t border-dashed border-black/40 pt-2.5 text-center text-[11px] text-black/70">
@@ -168,10 +163,10 @@ function Meta({ label, value, ltr, end }: { label: string; value: string; ltr?: 
   );
 }
 
-function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div className={strong ? 'flex justify-between font-semibold' : 'flex justify-between'}>
-      <dt className={strong ? undefined : 'text-black/70'}>{label}</dt>
+    <div className="flex justify-between">
+      <dt className="text-black/70">{label}</dt>
       <dd className="num">{value}</dd>
     </div>
   );

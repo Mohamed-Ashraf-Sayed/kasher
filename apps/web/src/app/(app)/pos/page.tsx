@@ -776,6 +776,7 @@ function VariantPicker({ product, inCart, onPick, onClose }: { product: Product;
 }
 
 export function ReceiptModal({ sale, onClose }: { sale: Sale; onClose: () => void }) {
+  const change = Number(sale.paid) - Number(sale.total);
   const { data: store } = useSWR<StoreSettings>('/settings/store', fetcher);
   return (
     <Modal
@@ -799,6 +800,15 @@ export function ReceiptModal({ sale, onClose }: { sale: Sale; onClose: () => voi
         </>
       }
     >
+      {/* For the cashier only: the change to hand back. It is not part of the printed receipt. */}
+      {change > 0 && (
+        <p className="mx-auto mb-4 flex max-w-[340px] items-center justify-between rounded-[12px] bg-ok/10 px-4 py-3 text-[14px] text-ok">
+          <span>
+            ادفع للعميل باقي من <span className="num">{num(sale.paid)}</span>
+          </span>
+          <span className="num text-[18px] font-semibold">{egp(change)}</span>
+        </p>
+      )}
       <Receipt sale={sale} store={store} />
     </Modal>
   );
