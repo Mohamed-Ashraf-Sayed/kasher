@@ -11,6 +11,7 @@ import { matrixFromVariants } from '@/components/matrix';
 import { MatrixEditor, matrixCells, type MatrixState } from '@/components/matrix-editor';
 import { ProductVisual } from '@/components/product-tile';
 import { useUser } from '@/components/shell';
+import { LabelPrinter } from '@/components/labels';
 
 export default function ProductsPage() {
   const user = useUser();
@@ -214,7 +215,7 @@ function ModelModal({ product, canEdit, onClose, onSaved }: { product: Product; 
   const { busy, run } = useAction();
   const initial = matrixFromVariants(product.variants);
   const [matrix, setMatrix] = useState<MatrixState>(initial);
-  const [tab, setTab] = useState<'stock' | 'log'>('stock');
+  const [tab, setTab] = useState<'stock' | 'labels' | 'log'>('stock');
   const { data: movements, mutate: reloadLog } = useSWR<Movement[]>(tab === 'log' ? `/products/${product.id}/movements` : null, fetcher);
 
   const cells = matrixCells(matrix);
@@ -262,6 +263,7 @@ function ModelModal({ product, canEdit, onClose, onSaved }: { product: Product; 
         <div className="ms-auto flex gap-1" role="tablist">
           {([
             ['stock', 'الجرد'],
+            ['labels', 'تيكت الباركود'],
             ['log', 'حركة المخزون'],
           ] as const).map(([value, label]) => (
             <button
@@ -284,6 +286,8 @@ function ModelModal({ product, canEdit, onClose, onSaved }: { product: Product; 
         ) : (
           <ErrorNote message="تعديل الجرد للمدير فقط." />
         )
+      ) : tab === 'labels' ? (
+        <LabelPrinter product={product} />
       ) : !movements ? (
         <Loading />
       ) : movements.length === 0 ? (

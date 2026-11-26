@@ -1,4 +1,4 @@
-import type { MovementReason } from '@prisma/client';
+import type { MovementReason, Prisma } from '@prisma/client';
 import type { Tx } from '../db.js';
 import { HttpError } from './http.js';
 
@@ -47,4 +47,11 @@ export async function moveStock(tx: Tx, input: MoveInput) {
     },
   });
   if (!input.skipSync) await enqueueSync(tx, 'PUSH_STOCK', input.variantId);
+}
+
+/** Create a variant and give it its tag barcode: "2" followed by a 7-digit running number. */
+export async function createVariant(tx: Tx, data: Omit<Prisma.VariantUncheckedCreateInput, 'barcode' | 'barcodeSeq'>) {
+  const variant = await tx.variant.create({ data });
+  const barcode = String(20_000_000 + variant.barcodeSeq);
+  return tx.variant.update({ where: { id: variant.id }, data: { barcode } });
 }

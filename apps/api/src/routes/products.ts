@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma, Prisma } from '../db.js';
 import { HttpError, notFound } from '../lib/http.js';
 import { requireAdmin, requireAuth } from '../lib/auth.js';
-import { enqueueSync, moveStock } from '../lib/stock.js';
+import { createVariant, enqueueSync, moveStock } from '../lib/stock.js';
 
 export const productsRouter = Router();
 productsRouter.use(requireAuth);
@@ -123,9 +123,7 @@ productsRouter.post('/products', requireAdmin, async (req, res) => {
     });
     for (const cell of body.cells) {
       const sku = buildSku(modelCode, colors.indexOf(cell.color) + 1, cell.size);
-      const variant = await tx.variant.create({
-        data: { productId: created.id, sku, barcode: sku, color: cell.color, colorHex: cell.colorHex ?? null, size: cell.size },
-      });
+      const variant = await createVariant(tx, { productId: created.id, sku, color: cell.color, colorHex: cell.colorHex ?? null, size: cell.size });
       await moveStock(tx, { variantId: variant.id, delta: cell.quantity, reason: 'INITIAL', userId: req.user!.id });
     }
     await enqueueSync(tx, 'PUSH_PRODUCT', created.id);
@@ -188,9 +186,7 @@ productsRouter.put('/products/:id/matrix', requireAdmin, async (req, res) => {
       }
       if (!colors.includes(cell.color)) colors.push(cell.color);
       const sku = buildSku(product.modelCode, colors.indexOf(cell.color) + 1, cell.size);
-      const variant = await tx.variant.create({
-        data: { productId: product.id, sku, barcode: sku, color: cell.color, colorHex: cell.colorHex ?? null, size: cell.size },
-      });
+      const variant = await createVariant(tx, { productId: product.id, sku, color: cell.color, colorHex: cell.colorHex ?? null, size: cell.size });
       await moveStock(tx, { variantId: variant.id, delta: cell.quantity, reason: 'INITIAL', userId: req.user!.id });
       structureChanged = true;
     }

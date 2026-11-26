@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { prisma } from '../src/db.js';
-import { moveStock } from '../src/lib/stock.js';
+import { createVariant, moveStock } from '../src/lib/stock.js';
 import { setSetting } from '../src/lib/settings.js';
 import { createOnlineOrder, markDelivered, returnOrderItems } from '../src/services/orders.js';
 
@@ -83,9 +83,7 @@ async function main() {
       for (const [colorIndex, color] of model.colors.entries()) {
         for (const size of model.sizes) {
           const sku = `${model.code}-${String(colorIndex + 1).padStart(2, '0')}-${size}`;
-          const variant = await tx.variant.create({
-            data: { productId: product.id, sku, barcode: sku, color, colorHex: COLORS[color], size },
-          });
+          const variant = await createVariant(tx, { productId: product.id, sku, color, colorHex: COLORS[color], size });
           await moveStock(tx, { variantId: variant.id, delta: random(9), reason: 'INITIAL', userId: admin.id, skipSync: true });
         }
       }

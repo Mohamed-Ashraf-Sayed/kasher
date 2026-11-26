@@ -78,19 +78,41 @@ input[type='number']::-webkit-inner-spin-button {
   }
 }
 
+/* Tag labels are rendered off-screen and only exist on paper. */
+#label-sheet {
+  display: none;
+}
+
 @media print {
-  body * {
+  /* Receipt: everything hidden except the receipt itself. */
+  body:not(.printing-labels) * {
     visibility: hidden;
   }
-  #receipt, #receipt * {
+  body:not(.printing-labels) #receipt,
+  body:not(.printing-labels) #receipt * {
     visibility: visible;
   }
-  #receipt {
+  body:not(.printing-labels) #receipt {
     position: fixed;
     inset: 0 auto auto 0;
     width: 72mm;
     padding: 0;
     box-shadow: none;
+  }
+
+  /* Labels: one sticker per page, nothing else in the document flow. */
+  body.printing-labels > *:not(#label-sheet) {
+    display: none !important;
+  }
+  body.printing-labels #label-sheet {
+    display: block;
+  }
+  body.printing-labels .tag-label {
+    break-after: page;
+    break-inside: avoid;
+  }
+  body.printing-labels {
+    background: #fff;
   }
 }
 

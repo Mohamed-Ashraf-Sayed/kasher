@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { prisma } from '../db.js';
 import { HttpError } from '../lib/http.js';
 import { getSetting, type WooSettings } from '../lib/settings.js';
-import { moveStock } from '../lib/stock.js';
+import { createVariant, moveStock } from '../lib/stock.js';
 import { cancelOnlineOrder, createOnlineOrder } from './orders.js';
 
 const COLOR_ATTRIBUTE = 'اللون';
@@ -160,17 +160,14 @@ export async function importFromWoo() {
             continue;
           }
           const variantPrice = Number(variation.regular_price || variation.price || price);
-          const created = await tx.variant.create({
-            data: {
+          const created = await createVariant(tx, {
               productId: product.id,
               sku,
-              barcode: sku,
               color,
               size,
               wooId: variation.id,
               price: variantPrice !== Number(product.price) ? variantPrice : null,
-            },
-          });
+            });
           await moveStock(tx, {
             variantId: created.id,
             delta: Math.max(0, Number(variation.stock_quantity ?? 0)),
