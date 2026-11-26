@@ -83,6 +83,8 @@ model User {
   passwordHash String
   role         Role     @default(CASHIER)
   active       Boolean  @default(true)
+  /// Staff photo, served from the uploads folder.
+  avatarUrl    String?
   createdAt    DateTime @default(now())
   sales        Sale[]
   shifts       Shift[]

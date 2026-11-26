@@ -30,7 +30,7 @@ import { roleLabels, type Capability, type User } from '@/lib/types';
 import { BrandMark, ToastProvider, Wordmark, cx } from './ui';
 import { OfflineSupport } from './offline';
 import { CommandPalette } from './command-palette';
-import { Avatar } from './avatar';
+import { MyPhoto } from './my-photo';
 
 // Before the saved session is read (first paint) everyone is a signed-out cashier; requests then send them to /login.
 const guest: User = { id: '', name: '', role: 'CASHIER', capabilities: [] };
@@ -255,7 +255,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   </Link>
                 )}
                 <div className="flex items-center gap-2.5">
-                  <Avatar name={user.name} className="size-10 shadow-xs" />
+                  <MyPhoto user={user} onChange={setUser} />
                   <div className="hidden leading-tight xl:block">
                     <p className="text-[13px] font-semibold text-ink">{user.name || '\u00a0'}</p>
                     <p className="text-[11.5px] text-muted">{user.id ? roleLabels[user.role] : '\u00a0'}</p>

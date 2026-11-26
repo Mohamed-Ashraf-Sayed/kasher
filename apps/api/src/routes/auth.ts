@@ -1,9 +1,10 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '../db.js';
 import { HttpError } from '../lib/http.js';
-import { capabilitiesOf, requireAuth, requireCan, signToken } from '../lib/auth.js';
+import { can, capabilitiesOf, requireAuth, requireCan, signToken } from '../lib/auth.js';
+import { rawImage, removeUploadedImage, saveUploadedImage } from './products.js';
 
 export const authRouter = Router();
 
@@ -16,14 +17,39 @@ authRouter.post('/auth/login', async (req, res) => {
     throw new HttpError(401, 'البريد أو كلمة المرور غير صحيحة');
   }
   const authUser = { id: user.id, name: user.name, role: user.role };
-  res.json({ token: signToken(authUser), user: { ...authUser, capabilities: capabilitiesOf(user.role) } });
+  res.json({ token: signToken(authUser), user: { ...authUser, avatarUrl: user.avatarUrl, capabilities: capabilitiesOf(user.role) } });
 });
 
-authRouter.get('/auth/me', requireAuth, (req, res) => {
-  res.json({ user: { ...req.user, capabilities: capabilitiesOf(req.user!.role) } });
+authRouter.get('/auth/me', requireAuth, async (req, res) => {
+  const me = await prisma.user.findUniqueOrThrow({ where: { id: req.user!.id }, select: { avatarUrl: true } });
+  res.json({ user: { ...req.user, avatarUrl: me.avatarUrl, capabilities: capabilitiesOf(req.user!.role) } });
 });
 
-const publicUser = { id: true, name: true, email: true, role: true, active: true, createdAt: true } as const;
+const publicUser = { id: true, name: true, email: true, role: true, active: true, avatarUrl: true, createdAt: true } as const;
+
+/** Everyone can change their own photo; changing someone else's needs the settings permission. */
+function mayEditPhoto(req: Request) {
+  if (req.params.id !== req.user!.id && !can(req.user, 'settings')) throw new HttpError(403, 'تغيير صورة موظف تاني محتاج صاحب المحل');
+}
+
+authRouter.post('/users/:id/avatar', requireAuth, rawImage, async (req, res) => {
+  mayEditPhoto(req);
+  const before = await prisma.user.findUnique({ where: { id: String(req.params.id) }, select: { avatarUrl: true } });
+  if (!before) throw new HttpError(404, 'الحساب ده مش موجود');
+  const avatarUrl = await saveUploadedImage(req);
+  const user = await prisma.user.update({ where: { id: String(req.params.id) }, data: { avatarUrl }, select: publicUser });
+  await removeUploadedImage(before.avatarUrl);
+  res.json(user);
+});
+
+authRouter.delete('/users/:id/avatar', requireAuth, async (req, res) => {
+  mayEditPhoto(req);
+  const before = await prisma.user.findUnique({ where: { id: String(req.params.id) }, select: { avatarUrl: true } });
+  if (!before) throw new HttpError(404, 'الحساب ده مش موجود');
+  const user = await prisma.user.update({ where: { id: String(req.params.id) }, data: { avatarUrl: null }, select: publicUser });
+  await removeUploadedImage(before.avatarUrl);
+  res.json(user);
+});
 
 authRouter.get('/users', requireAuth, requireCan('settings'), async (_req, res) => {
   res.json(await prisma.user.findMany({ select: publicUser, orderBy: { createdAt: 'asc' } }));

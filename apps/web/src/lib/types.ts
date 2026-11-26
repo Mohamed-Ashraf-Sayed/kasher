@@ -7,6 +7,7 @@ export interface User {
   id: string;
   name: string;
   role: Role;
+  avatarUrl?: string | null;
   capabilities: Capability[];
 }
 

@@ -3,11 +3,12 @@
 import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { Copy } from 'lucide-react';
-import { api, fetcher } from '@/lib/api';
+import { api, fetcher, uploadAvatar } from '@/lib/api';
 import { formatDateTime, num } from '@/lib/format';
 import { roleLabels, type PermissionSettings, type Role, type StoreSettings } from '@/lib/types';
 import { Badge, Button, Empty, ErrorNote, Field, Input, Loading, PageHeader, Panel, Select, useAction, useToast } from '@/components/ui';
 import { useUser } from '@/components/shell';
+import { Avatar } from '@/components/avatar';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
@@ -289,6 +290,39 @@ interface UserRow {
   email: string;
   role: Role;
   active: boolean;
+  avatarUrl: string | null;
+}
+
+/** Buttons to set or remove a staff member's photo. */
+function PhotoActions({ user, onSaved }: { user: UserRow; onSaved: () => void }) {
+  const { busy, run } = useAction();
+  return (
+    <div className="flex items-center gap-1" aria-busy={busy}>
+      <label className="cursor-pointer rounded-[8px] px-2.5 py-1 text-[12.5px] font-medium text-denim hover:bg-hover has-focus-visible:outline-2 has-focus-visible:outline-denim">
+        {user.avatarUrl ? 'غيّر الصورة' : 'حط صورة'}
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          className="sr-only"
+          aria-label={`صورة ${user.name}`}
+          onChange={async (event) => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (file && (await run(() => uploadAvatar(user.id, file), 'اتحطت الصورة'))) onSaved();
+          }}
+        />
+      </label>
+      {user.avatarUrl && (
+        <button
+          type="button"
+          className="rounded-[8px] px-2.5 py-1 text-[12.5px] text-muted hover:bg-hover hover:text-selvedge"
+          onClick={async () => (await run(() => api(`/users/${user.id}/avatar`, { method: 'DELETE' }), 'اتشالت الصورة')) && onSaved()}
+        >
+          شيل الصورة
+        </button>
+      )}
+    </div>
+  );
 }
 
 function UsersSection() {
@@ -313,11 +347,13 @@ function UsersSection() {
       ) : (
         <ul className="divide-y divide-line">
           {users.map((user) => (
-            <li key={user.id} className="flex items-center gap-3 py-2.5">
+            <li key={user.id} className="flex items-center gap-3 py-3">
+              <Avatar name={user.name} src={user.avatarUrl} className="size-11" />
               <div className="min-w-0 flex-1">
                 <p className="font-medium">{user.name}</p>
                 <p dir="ltr" className="truncate text-end text-sm text-muted">{user.email}</p>
               </div>
+              <PhotoActions user={user} onSaved={() => mutate()} />
               <Badge tone={user.role === 'CASHIER' ? 'neutral' : 'denim'}>{roleLabels[user.role]}</Badge>
               {user.id !== me.id && (
                 <Button size="sm" variant={user.active ? 'danger' : 'secondary'} onClick={async () => (await run(() => api(`/users/${user.id}`, { method: 'PATCH', body: { active: !user.active } }), user.active ? 'اتوقف الحساب' : 'اتفعّل الحساب')) && mutate()}>

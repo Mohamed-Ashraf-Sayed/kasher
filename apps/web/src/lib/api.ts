@@ -91,6 +91,29 @@ export async function uploadImage(file: File): Promise<string> {
   return data.url as string;
 }
 
+const AVATAR_SIDE = 320;
+
+/** Upload a staff photo: cropped to a centred square and shrunk in the browser first. Returns the updated account. */
+export async function uploadAvatar<T>(userId: string, file: File): Promise<T> {
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if (!bitmap) throw new ApiError(400, `الملف «${file.name}» مش صورة مقروءة`);
+  const side = Math.min(bitmap.width, bitmap.height);
+  const canvas = Object.assign(document.createElement('canvas'), { width: AVATAR_SIDE, height: AVATAR_SIDE });
+  canvas.getContext('2d')!.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, AVATAR_SIDE, AVATAR_SIDE);
+  bitmap.close();
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.88));
+  if (!blob) throw new ApiError(400, 'تعذّر تجهيز الصورة');
+  const response = await fetch(`${API_URL}/api/users/${userId}/avatar`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'image/jpeg', Authorization: `Bearer ${session.token()}` },
+    body: blob,
+  }).catch(() => null);
+  if (!response) throw new ApiError(0, 'السيرفر مش بيرد — اتأكد إنه شغال وجرّب تاني');
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new ApiError(response.status, data.error ?? 'تعذّر رفع الصورة');
+  return data as T;
+}
+
 const authHeader = (): Record<string, string> => ({ Authorization: `Bearer ${session.token()}` });
 
 /** Fetch a file that needs the session (an Excel export) and hand it to the browser to save. */

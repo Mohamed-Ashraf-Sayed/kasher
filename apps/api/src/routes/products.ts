@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import express, { Router } from 'express';
+import express, { Router, type Request } from 'express';
 import { z } from 'zod';
 import { prisma, Prisma } from '../db.js';
 import { HttpError, notFound } from '../lib/http.js';
@@ -57,23 +57,31 @@ const imageSignatures: [string, (bytes: Buffer) => boolean][] = [
   ['webp', (bytes) => bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP'],
 ];
 
-/** Upload one product picture (raw image bytes as the request body). Returns its public URL. */
-productsRouter.post(
-  '/uploads',
-  requireCan('catalog'),
-  express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '6mb' }),
-  async (req, res) => {
-    const bytes = req.body;
-    if (!Buffer.isBuffer(bytes) || bytes.length < 12) throw new HttpError(400, 'ارفع صورة JPG أو PNG أو WebP');
-    const extension = imageSignatures.find(([, matches]) => matches(bytes))?.[0];
-    if (!extension) throw new HttpError(400, 'الملف ده مش صورة JPG أو PNG أو WebP');
-    const name = `${crypto.randomBytes(12).toString('hex')}.${extension}`;
-    await fs.mkdir(UPLOADS_DIR, { recursive: true });
-    await fs.writeFile(path.join(UPLOADS_DIR, name), bytes);
-    const base = process.env.PUBLIC_API_URL ?? `${req.protocol}://${req.get('host')}`;
-    res.status(201).json({ url: `${base.replace(/\/+$/, '')}/uploads/${name}` });
-  },
-);
+/** Save an uploaded picture (raw image bytes as the request body) and return its public URL. */
+export async function saveUploadedImage(req: Request) {
+  const bytes = req.body;
+  if (!Buffer.isBuffer(bytes) || bytes.length < 12) throw new HttpError(400, 'ارفع صورة JPG أو PNG أو WebP');
+  const extension = imageSignatures.find(([, matches]) => matches(bytes))?.[0];
+  if (!extension) throw new HttpError(400, 'الملف ده مش صورة JPG أو PNG أو WebP');
+  const name = `${crypto.randomBytes(12).toString('hex')}.${extension}`;
+  await fs.mkdir(UPLOADS_DIR, { recursive: true });
+  await fs.writeFile(path.join(UPLOADS_DIR, name), bytes);
+  const base = process.env.PUBLIC_API_URL ?? `${req.protocol}://${req.get('host')}`;
+  return `${base.replace(/\/+$/, '')}/uploads/${name}`;
+}
+
+/** Delete a picture this server saved earlier; anything else (an outside URL) is left alone. */
+export async function removeUploadedImage(url: string | null | undefined) {
+  const name = url?.match(/\/uploads\/([a-f0-9]{24}\.(?:jpg|png|webp))$/)?.[1];
+  if (name) await fs.rm(path.join(UPLOADS_DIR, name), { force: true });
+}
+
+export const rawImage = express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '6mb' });
+
+/** Upload one product picture. Returns its public URL. */
+productsRouter.post('/uploads', requireCan('catalog'), rawImage, async (req, res) => {
+  res.status(201).json({ url: await saveUploadedImage(req) });
+});
 
 productsRouter.get('/categories', async (_req, res) => {
   res.json(await prisma.category.findMany({ orderBy: { name: 'asc' } }));

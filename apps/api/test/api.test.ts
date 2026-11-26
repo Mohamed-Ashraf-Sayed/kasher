@@ -94,6 +94,25 @@ describe('الدخول والصلاحيات', () => {
       assert.equal((await call(cashier, path)).status, 200, path);
     }
   });
+
+  it('كل موظف بيغيّر صورته، وصورة غيره محتاجة صاحب المحل', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    const me = (await call(cashier, '/api/auth/me')).data.user;
+    const mine = await call(cashier, `/api/users/${me.id}/avatar`, png, 'POST', { 'content-type': 'image/png' });
+    assert.equal(mine.status, 200);
+    assert.match(mine.data.avatarUrl, /\/uploads\/[a-f0-9]{24}\.png$/);
+    assert.equal((await call(cashier, '/api/auth/me')).data.user.avatarUrl, mine.data.avatarUrl);
+
+    const adminId = (await prisma.user.findUniqueOrThrow({ where: { email: 'admin@test.local' } })).id;
+    assert.equal((await call(cashier, `/api/users/${adminId}/avatar`, png, 'POST', { 'content-type': 'image/png' })).status, 403);
+    assert.equal((await call(cashier, `/api/users/${me.id}/avatar`, Buffer.from('not an image at all'), 'POST', { 'content-type': 'image/png' })).status, 400);
+
+    // The owner can remove it, and the file goes with it.
+    const removed = await call(admin, `/api/users/${me.id}/avatar`, undefined, 'DELETE');
+    assert.equal(removed.status, 200);
+    assert.equal(removed.data.avatarUrl, null);
+    assert.equal((await fetch(mine.data.avatarUrl)).status, 404);
+  });
 });
 
 describe('الموديلات والمخزون', () => {

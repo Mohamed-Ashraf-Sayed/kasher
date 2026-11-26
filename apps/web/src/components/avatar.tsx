@@ -20,9 +20,16 @@ function toneFor(name: string) {
   return tones[(hash >>> 0) % tones.length];
 }
 
-/** A drawn person on a colour picked from their name, so each account is easy to tell apart. */
-export function Avatar({ name, className }: { name: string; className?: string }) {
+/** The person's photo when they uploaded one; otherwise a drawn person on a colour picked from their name. */
+export function Avatar({ name, src, className }: { name: string; src?: string | null; className?: string }) {
   const tone = toneFor(name || '؟');
+  if (src) {
+    return (
+      <span className={cx('relative block shrink-0 overflow-hidden rounded-full bg-subtle ring-2 ring-white', className)} aria-hidden>
+        <img src={src} alt="" className="size-full object-cover" />
+      </span>
+    );
+  }
   return (
     <span className={cx('relative block shrink-0 overflow-hidden rounded-full ring-2 ring-white', className)} style={{ background: tone.background }} aria-hidden>
       <svg viewBox="0 0 40 40" className="size-full">
