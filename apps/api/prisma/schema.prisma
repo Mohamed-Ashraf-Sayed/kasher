@@ -131,6 +131,8 @@ model Product {
   // Promotional price. When set it replaces `price` everywhere and the old price is shown struck through.
   salePrice    Decimal?  @db.Decimal(10, 2)
   costPrice    Decimal?  @db.Decimal(10, 2)
+  // Price on the website when it differs from the shop. Null: the website follows the shop price.
+  webPrice     Decimal?  @db.Decimal(10, 2)
   brand        String?
   // The collection this model belongs to, e.g. «صيف 2026».
   season       String?

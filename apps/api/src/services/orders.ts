@@ -165,9 +165,27 @@ export async function returnOrderItems(
 
 /** Close every order whose return window has ended. Runs on a timer. */
 export async function closeExpiredOrders() {
-  const result = await prisma.onlineOrder.updateMany({
+  const due = await prisma.onlineOrder.findMany({
     where: { status: { in: ['DELIVERED', 'PARTIALLY_RETURNED'] }, returnDeadline: { lt: new Date() } },
-    data: { status: 'CLOSED', closedAt: new Date() },
+    select: { id: true, customerId: true, items: { select: { unitPrice: true, quantity: true, returnedQty: true } } },
   });
-  return result.count;
+  if (due.length === 0) return 0;
+  const loyalty = await getSetting('loyalty');
+  let closed = 0;
+  for (const order of due) {
+    await prisma.$transaction(async (tx) => {
+      // Only the run that actually closes the order gives the points, so they are never given twice.
+      const changed = await tx.onlineOrder.updateMany({
+        where: { id: order.id, status: { in: ['DELIVERED', 'PARTIALLY_RETURNED'] } },
+        data: { status: 'CLOSED', closedAt: new Date() },
+      });
+      if (changed.count === 0) return;
+      closed++;
+      // Website and shipped orders earn points like the shop: on what the customer kept, once returns are no longer possible.
+      const kept = order.items.reduce((sum, item) => sum + (item.quantity - item.returnedQty) * Number(item.unitPrice), 0);
+      const points = loyalty.enabled && loyalty.spendPerPoint > 0 ? Math.floor(kept / loyalty.spendPerPoint) : 0;
+      if (order.customerId && points > 0) await tx.customer.update({ where: { id: order.customerId }, data: { points: { increment: points } } });
+    });
+  }
+  return closed;
 }

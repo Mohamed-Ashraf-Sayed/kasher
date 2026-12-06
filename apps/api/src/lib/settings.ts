@@ -17,6 +17,12 @@ export interface StoreSettings {
   socialLabel?: string;
   /** Return policy line printed on the receipt; empty uses the return days. */
   receiptNote?: string;
+  /** Alerts: a model selling this many pieces in one day is in demand. */
+  fastSellPieces?: number;
+  /** Alerts: a model with this many pieces left, all sizes together, is running out. */
+  lowModelPieces?: number;
+  /** Alerts: a model in stock with no sale for this many days is not moving. */
+  staleDays?: number;
 }
 
 /** What a cashier may do. Admins are never limited. */
@@ -60,7 +66,7 @@ export interface WooSettings {
 }
 
 const defaults = {
-  store: { name: 'VERO', phone: '', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0, monthlyTarget: 100000 } as StoreSettings,
+  store: { name: 'VERO', phone: '', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0, monthlyTarget: 100000, fastSellPieces: 5, lowModelPieces: 5, staleDays: 60 } as StoreSettings,
   permissions: { cashierMaxDiscountPercent: 10, cashierCanRefund: true, cashierCanCancelOrders: false } as PermissionSettings,
   messages: {
     shipped: 'أهلاً {name}، طلبك رقم {number} من VERO خرج مع {carrier}. رقم التتبع: {tracking}. الإجمالي {total} ج.م.',

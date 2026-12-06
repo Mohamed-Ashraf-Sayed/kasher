@@ -48,11 +48,13 @@ const variationPayload = (
   variant: { sku: string; color: string; size: string; quantity: number; price: unknown },
   basePrice: unknown,
   salePrice: unknown,
+  webPrice: unknown = null,
 ) => ({
   sku: variant.sku,
-  regular_price: String(variant.price ?? basePrice),
+  // A website price of its own replaces the shop price there, promotion included.
+  regular_price: String(webPrice ?? variant.price ?? basePrice),
   // An empty string clears a promotion that has ended.
-  sale_price: variant.price === null && salePrice !== null ? String(salePrice) : '',
+  sale_price: webPrice === null && variant.price === null && salePrice !== null ? String(salePrice) : '',
   manage_stock: true,
   stock_quantity: Math.max(0, variant.quantity),
   attributes: [
@@ -109,8 +111,8 @@ export async function pushProduct(productId: string, options: { withImages?: boo
   for (let start = 0; start < product.variants.length; start += 50) {
     const chunk = product.variants.slice(start, start + 50);
     const result = await wooFetch<{ create?: any[] }>(settings, 'POST', `/products/${wooId}/variations/batch`, {
-      create: chunk.filter((v) => !v.wooId).map((v) => variationPayload(v, product.price, product.salePrice)),
-      update: chunk.filter((v) => v.wooId).map((v) => ({ id: v.wooId, ...variationPayload(v, product.price, product.salePrice) })),
+      create: chunk.filter((v) => !v.wooId).map((v) => variationPayload(v, product.price, product.salePrice, product.webPrice)),
+      update: chunk.filter((v) => v.wooId).map((v) => ({ id: v.wooId, ...variationPayload(v, product.price, product.salePrice, product.webPrice) })),
     });
     for (const created of result.create ?? []) {
       if (created.error) throw new Error(`WooCommerce: ${created.error.message}`);
@@ -134,6 +136,32 @@ export async function pushStock(variantId: string) {
 function attribute(attributes: { name: string; option: string }[], names: string[], fallbackIndex: number) {
   const found = attributes.find((a) => names.includes(a.name.toLowerCase()));
   return (found ?? attributes[fallbackIndex])?.option ?? 'موحد';
+}
+
+/**
+ * Put a shop coupon on the website under the same code, or take it off when it is stopped.
+ * Each side counts its own uses: a limit of 100 means 100 in the shop and 100 on the website.
+ */
+export async function pushCoupon(couponId: string) {
+  const settings = await activeSettings();
+  const coupon = await prisma.coupon.findUnique({ where: { id: couponId } });
+  if (!coupon) return;
+  const found = await wooFetch<{ id: number }[]>(settings, 'GET', `/coupons?code=${encodeURIComponent(coupon.code.toLowerCase())}`);
+  const remote = found[0];
+  if (!coupon.active) {
+    if (remote) await wooFetch(settings, 'DELETE', `/coupons/${remote.id}?force=true`);
+    return;
+  }
+  const payload = {
+    code: coupon.code.toLowerCase(),
+    discount_type: coupon.type === 'PERCENT' ? 'percent' : 'fixed_cart',
+    amount: String(coupon.value),
+    minimum_amount: Number(coupon.minTotal) > 0 ? String(coupon.minTotal) : '',
+    usage_limit: coupon.maxUses,
+    date_expires: coupon.expiresAt ? coupon.expiresAt.toISOString().slice(0, 19) : null,
+  };
+  if (remote) await wooFetch(settings, 'PUT', `/coupons/${remote.id}`, payload);
+  else await wooFetch(settings, 'POST', '/coupons', payload);
 }
 
 /** Pull the existing catalogue (names, prices, images, variations, stock) from the website. */

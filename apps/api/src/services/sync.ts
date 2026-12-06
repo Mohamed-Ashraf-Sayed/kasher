@@ -1,6 +1,6 @@
 import { prisma } from '../db.js';
 import { getSetting } from '../lib/settings.js';
-import { pushOrderStatus, pushProduct, pushStock } from './woo.js';
+import { pushCoupon, pushOrderStatus, pushProduct, pushStock } from './woo.js';
 import { closeExpiredOrders } from './orders.js';
 import { backupIfDue } from './backup.js';
 
@@ -26,6 +26,7 @@ export async function runSyncQueue() {
         if (job.type === 'PUSH_PRODUCT') await pushProduct(job.targetId);
         else if (job.type === 'PUSH_IMAGES') await pushProduct(job.targetId, { withImages: true });
         else if (job.type === 'PUSH_ORDER') await pushOrderStatus(job.targetId);
+        else if (job.type === 'PUSH_COUPON') await pushCoupon(job.targetId);
         else await pushStock(job.targetId);
       } catch (error) {
         const attempts = job.attempts + 1;

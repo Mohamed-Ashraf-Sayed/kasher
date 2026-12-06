@@ -31,8 +31,8 @@ const capabilities: Record<Role, Capability[]> = {
   // Runs the shop day to day, but cannot touch accounts, integrations or backups.
   MANAGER: ['sell', 'catalog', 'purchasing', 'reports', 'shipping', 'treasury', 'unlimited', 'cost'],
   CASHIER: ['sell'],
-  // Stock keeper: receives and counts goods, never sells.
-  STOCK: ['catalog', 'purchasing', 'cost'],
+  // Stock keeper: counts goods and keeps the catalogue, never sells and never sees what a piece cost.
+  STOCK: ['catalog'],
 };
 
 export const capabilitiesOf = (role: Role) => capabilities[role];
@@ -70,8 +70,8 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
 
 const refusals: Record<Capability, string> = {
   sell: 'حسابك مش مسموح له بالبيع',
-  catalog: 'تعديل الموديلات والمخزون محتاج أمين مخزن أو مدير',
-  purchasing: 'المشتريات محتاجة أمين مخزن أو مدير',
+  catalog: 'تعديل الموديلات والمخزون محتاج مسؤول الجرد أو مدير',
+  purchasing: 'المشتريات محتاجة مدير',
   reports: 'التقارير محتاجة مدير',
   shipping: 'إدارة شركات الشحن محتاجة مدير',
   treasury: 'الخزنة والبنك محتاجين مدير',

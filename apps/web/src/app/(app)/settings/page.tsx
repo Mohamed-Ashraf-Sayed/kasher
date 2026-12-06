@@ -67,6 +67,15 @@ function StoreSection() {
         <Field label="تنبيه قرب النفاد عند" hint="المقاس اللي كميته توصل للرقم ده أو أقل بيظهر في الرئيسية.">
           <Input type="number" min={0} max={50} dir="ltr" value={form.lowStockThreshold} onChange={(event) => setForm({ ...form, lowStockThreshold: Number(event.target.value) })} />
         </Field>
+        <Field label="تنبيه «عليه طلب» عند بيع" hint="موديل اتباع منه العدد ده في يوم واحد بيطلع تنبيه إنه يتطلب من المصنع.">
+          <Input type="number" min={1} max={500} dir="ltr" value={form.fastSellPieces ?? 5} onChange={(event) => setForm({ ...form, fastSellPieces: Number(event.target.value) })} />
+        </Field>
+        <Field label="تنبيه «فاضل آخر قطع» عند" hint="الموديل اللي فاضل منه العدد ده أو أقل، بكل مقاساته.">
+          <Input type="number" min={0} max={500} dir="ltr" value={form.lowModelPieces ?? 5} onChange={(event) => setForm({ ...form, lowModelPieces: Number(event.target.value) })} />
+        </Field>
+        <Field label="البضاعة الراكدة بعد (يوم)" hint="موديل في المخزن ومتباعش منه حاجة المدة دي.">
+          <Input type="number" min={7} max={720} dir="ltr" value={form.staleDays ?? 60} onChange={(event) => setForm({ ...form, staleDays: Number(event.target.value) })} />
+        </Field>
         <Field label="ضريبة القيمة المضافة (%)" hint="الأسعار شاملة الضريبة. اكتب 14 عشان تظهر في الفاتورة، أو 0 لو المحل مش مسجّل.">
           <Input type="number" min={0} max={50} dir="ltr" value={form.vatPercent} onChange={(event) => setForm({ ...form, vatPercent: Number(event.target.value) })} />
         </Field>

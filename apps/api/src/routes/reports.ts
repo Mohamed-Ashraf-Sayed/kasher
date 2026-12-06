@@ -236,3 +236,150 @@ reportsRouter.get('/reports/commissions', requireCan('reports'), async (req, res
     .sort((a, b) => b.net - a.net);
   res.json({ rows, totals: { net: money(rows.reduce((sum, row) => sum + row.net, 0)), commission: money(rows.reduce((sum, row) => sum + row.commission, 0)) } });
 });
+
+/**
+ * What needs a look right now: models in demand, models running out, stock that is not moving,
+ * and who came in today. Each account gets the parts that match its work.
+ */
+reportsRouter.get('/alerts', async (req, res) => {
+  const store = await getSetting('store');
+  const fastSellPieces = store.fastSellPieces ?? 5;
+  const lowModelPieces = store.lowModelPieces ?? 5;
+  const staleDays = store.staleDays ?? 60;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+  const lastMonthStart = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+  const staleFrom = new Date(today.getTime() - staleDays * 86_400_000);
+  const stock = can(req.user, 'catalog') || can(req.user, 'reports');
+  const people = can(req.user, 'sell');
+
+  type Model = { id: string; name: string; modelCode: string; pieces: number };
+  let fast: (Model & { sold: number })[] = [];
+  let low: Model[] = [];
+  let stale: (Model & { lastSoldAt: Date | null })[] = [];
+
+  if (stock) {
+    const [products, soldToday, orderedToday, shopMoves, onlineMoves] = await Promise.all([
+      prisma.product.findMany({ where: { active: true }, select: { id: true, name: true, modelCode: true, createdAt: true, variants: { select: { id: true, quantity: true } } } }),
+      prisma.saleItem.findMany({ where: { sale: { createdAt: { gte: today } } }, select: { variantId: true, quantity: true, returnedQty: true } }),
+      prisma.onlineOrderItem.findMany({ where: { order: { createdAt: { gte: today }, status: { not: 'CANCELLED' } }, variantId: { not: null } }, select: { variantId: true, quantity: true } }),
+      prisma.stockMovement.groupBy({ by: ['variantId'], where: { reason: 'SALE' }, _max: { createdAt: true } }),
+      prisma.stockMovement.groupBy({ by: ['variantId'], where: { reason: 'ONLINE_ORDER' }, _max: { createdAt: true } }),
+    ]);
+    const modelOf = new Map(products.flatMap((product) => product.variants.map((variant) => [variant.id, product.id] as const)));
+    const sold = new Map<string, number>();
+    for (const item of soldToday) {
+      const id = modelOf.get(item.variantId);
+      if (id) sold.set(id, (sold.get(id) ?? 0) + item.quantity - item.returnedQty);
+    }
+    for (const item of orderedToday) {
+      const id = item.variantId && modelOf.get(item.variantId);
+      if (id) sold.set(id, (sold.get(id) ?? 0) + item.quantity);
+    }
+    const lastSold = new Map<string, Date>();
+    for (const row of [...shopMoves, ...onlineMoves]) {
+      const id = modelOf.get(row.variantId);
+      const at = row._max.createdAt;
+      if (id && at && (lastSold.get(id)?.getTime() ?? 0) < at.getTime()) lastSold.set(id, at);
+    }
+    const models = products.map((product) => ({
+      id: product.id,
+      name: product.name,
+      modelCode: product.modelCode,
+      pieces: product.variants.reduce((sum, variant) => sum + Math.max(0, variant.quantity), 0),
+      createdAt: product.createdAt,
+    }));
+    fast = models
+      .filter((model) => (sold.get(model.id) ?? 0) >= fastSellPieces)
+      .map(({ createdAt: _createdAt, ...model }) => ({ ...model, sold: sold.get(model.id)! }))
+      .sort((a, b) => b.sold - a.sold);
+    low = models
+      .filter((model) => model.pieces > 0 && model.pieces <= lowModelPieces)
+      .map(({ createdAt: _createdAt, ...model }) => model)
+      .sort((a, b) => a.pieces - b.pieces);
+    stale = models
+      .filter((model) => model.pieces > 0 && model.createdAt < staleFrom && (lastSold.get(model.id) ?? model.createdAt) < staleFrom)
+      .map(({ createdAt: _createdAt, ...model }) => ({ ...model, lastSoldAt: lastSold.get(model.id) ?? null }))
+      .sort((a, b) => b.pieces - a.pieces);
+  }
+
+  let customers = null;
+  if (people) {
+    const [newToday, newThisMonth, newLastMonth, todaySales] = await Promise.all([
+      prisma.customer.findMany({ where: { createdAt: { gte: today } }, select: { id: true, name: true, phone: true }, orderBy: { createdAt: 'desc' } }),
+      prisma.customer.count({ where: { createdAt: { gte: monthStart } } }),
+      prisma.customer.count({ where: { createdAt: { gte: lastMonthStart, lt: monthStart } } }),
+      prisma.sale.findMany({
+        where: { createdAt: { gte: today }, customer: { createdAt: { lt: today } } },
+        select: { total: true, customer: { select: { id: true, name: true, phone: true, _count: { select: { sales: true } } } } },
+      }),
+    ]);
+    const back = new Map<string, { id: string; name: string; phone: string; invoices: number; today: number }>();
+    for (const sale of todaySales) {
+      if (!sale.customer) continue;
+      const entry = back.get(sale.customer.id) ?? { id: sale.customer.id, name: sale.customer.name, phone: sale.customer.phone, invoices: sale.customer._count.sales, today: 0 };
+      entry.today = money(entry.today + Number(sale.total));
+      back.set(sale.customer.id, entry);
+    }
+    customers = { newToday, newThisMonth, newLastMonth, returningToday: [...back.values()] };
+  }
+
+  res.json({
+    thresholds: { fastSellPieces, lowModelPieces, staleDays },
+    fast: fast.slice(0, 30),
+    low: low.slice(0, 30),
+    lowCount: low.length,
+    stale: stale.slice(0, 30),
+    staleCount: stale.length,
+    customers,
+  });
+});
+
+/** New customers month by month, and who they were in the chosen month. */
+reportsRouter.get('/reports/customers', requireCan('reports'), async (req, res) => {
+  const { month } = z.object({ month: z.string().regex(/^\d{4}-\d{2}$/) }).parse(req.query);
+  const [year, index] = month.split('-').map(Number);
+  const start = new Date(year, index - 1, 1);
+  const end = new Date(year, index, 1);
+  const yearFrom = new Date(year, index - 12, 1);
+
+  const [joined, added, buyers] = await Promise.all([
+    prisma.customer.findMany({ where: { createdAt: { gte: yearFrom, lt: end } }, select: { createdAt: true } }),
+    prisma.customer.findMany({
+      where: { createdAt: { gte: start, lt: end } },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true, name: true, phone: true, createdAt: true,
+        sales: { select: { total: true } },
+        orders: { where: { status: { not: 'CANCELLED' } }, select: { total: true } },
+      },
+    }),
+    // Customers from before this month who bought again during it.
+    prisma.customer.findMany({
+      where: { createdAt: { lt: start }, OR: [{ sales: { some: { createdAt: { gte: start, lt: end } } } }, { orders: { some: { createdAt: { gte: start, lt: end }, status: { not: 'CANCELLED' } } } }] },
+      orderBy: { name: 'asc' },
+      select: {
+        id: true, name: true, phone: true, createdAt: true,
+        sales: { where: { createdAt: { gte: start, lt: end } }, select: { total: true } },
+        orders: { where: { createdAt: { gte: start, lt: end }, status: { not: 'CANCELLED' } }, select: { total: true } },
+      },
+    }),
+  ]);
+
+  const row = (customer: (typeof added)[number]) => ({
+    id: customer.id,
+    name: customer.name,
+    phone: customer.phone,
+    createdAt: customer.createdAt,
+    invoices: customer.sales.length + customer.orders.length,
+    spent: money([...customer.sales, ...customer.orders].reduce((sum, entry) => sum + Number(entry.total), 0)),
+  });
+  const months = Array.from({ length: 12 }, (_, offset) => {
+    const from = new Date(year, index - 12 + offset, 1);
+    const to = new Date(year, index - 11 + offset, 1);
+    return { month: from.toISOString(), count: joined.filter((customer) => customer.createdAt >= from && customer.createdAt < to).length };
+  });
+
+  res.json({ month, months, added: added.map(row), returning: buyers.map(row) });
+});

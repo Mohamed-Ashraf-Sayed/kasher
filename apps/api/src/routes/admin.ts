@@ -1,3 +1,4 @@
+import { enqueueSync } from '../lib/stock.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.js';
@@ -104,13 +105,17 @@ adminRouter.post('/coupons', async (req, res) => {
       expiresAt: body.expiresAt ? new Date(`${body.expiresAt.slice(0, 10)}T23:59:59`) : null,
     },
   });
+  // The same code works on the website too.
+  await enqueueSync(prisma, 'PUSH_COUPON', coupon.id);
   await audit(prisma, req.user, 'coupon.create', `كوبون جديد ${coupon.code}`);
   res.status(201).json(coupon);
 });
 
 adminRouter.patch('/coupons/:id', async (req, res) => {
   const { active } = z.object({ active: z.boolean() }).parse(req.body);
-  res.json(await prisma.coupon.update({ where: { id: String(req.params.id) }, data: { active } }));
+  const coupon = await prisma.coupon.update({ where: { id: String(req.params.id) }, data: { active } });
+  await enqueueSync(prisma, 'PUSH_COUPON', coupon.id);
+  res.json(coupon);
 });
 
 /* ---------- expenses ---------- */

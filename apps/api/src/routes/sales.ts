@@ -14,7 +14,8 @@ export const salesRouter = Router();
 salesRouter.use(requireAuth);
 salesRouter.use('/sales', requireCan('sell'));
 
-const saleInclude = { items: true, payments: true, cashier: { select: { name: true } }, seller: { select: { name: true } } } as const;
+// What a piece cost stays out of every invoice sent to the screen.
+const saleInclude = { items: { omit: { unitCost: true } }, payments: true, cashier: { select: { name: true } }, seller: { select: { name: true } } } as const;
 const itemsSchema = z.array(
   z.object({
     variantId: z.string(),

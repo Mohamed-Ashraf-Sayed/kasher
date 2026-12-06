@@ -6,7 +6,6 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import useSWR from 'swr';
 import {
-  Bell,
   Boxes,
   ChartColumn,
   ChevronDown,
@@ -31,6 +30,7 @@ import { BrandMark, ToastProvider, Wordmark, cx } from './ui';
 import { OfflineSupport } from './offline';
 import { CommandPalette } from './command-palette';
 import { MyPhoto } from './my-photo';
+import { AlertsBell } from './alerts';
 
 // Before the saved session is read (first paint) everyone is a signed-out cashier; requests then send them to /login.
 const guest: User = { id: '', name: '', role: 'CASHIER', capabilities: [] };
@@ -245,12 +245,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   <kbd dir="ltr" className="num hidden rounded-md bg-surface px-1.5 text-[11px] leading-5 text-muted shadow-xs lg:block">⌘ K</kbd>
                 </button>
                 <div className="hidden flex-1 lg:block" />
-                {canSell && (
-                  <Link href="/orders?tab=new" aria-label="طلبات جديدة" className="relative flex size-10 items-center justify-center rounded-full bg-subtle text-body hover:text-ink">
-                    <Bell className="size-[18px]" aria-hidden />
-                    {(counts?.new ?? 0) > 0 && <span className="absolute end-2.5 top-2.5 size-2 rounded-full bg-selvedge ring-2 ring-subtle" aria-hidden />}
-                  </Link>
-                )}
+                {user.id && <AlertsBell newOrders={counts?.new ?? 0} canSell={canSell} canReport={user.capabilities.includes('reports')} />}
                 {canSell && !pathname.startsWith('/pos') && (
                   <Link href="/pos" className="hidden h-10 items-center gap-1.5 rounded-[12px] bg-denim px-4 text-sm font-medium text-white transition-colors hover:bg-denim-strong sm:inline-flex">
                     <Plus className="size-4" aria-hidden />

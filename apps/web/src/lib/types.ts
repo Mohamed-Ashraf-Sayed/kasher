@@ -15,7 +15,7 @@ export const roleLabels: Record<Role, string> = {
   ADMIN: 'صاحب المحل',
   MANAGER: 'مدير',
   CASHIER: 'كاشير',
-  STOCK: 'أمين مخزن',
+  STOCK: 'مسؤول الجرد',
 };
 
 export interface Variant {
@@ -40,6 +40,8 @@ export interface Product {
   price: string;
   salePrice: string | null;
   costPrice: string | null;
+  /** Website price when it differs from the shop. */
+  webPrice?: string | null;
   brand: string | null;
   season: string | null;
   /** Reorder when a piece drops to this many; null uses the shop-wide level. */
@@ -170,6 +172,9 @@ export interface StoreSettings {
   taxNumber: string;
   vatPercent: number;
   monthlyTarget: number;
+  fastSellPieces?: number;
+  lowModelPieces?: number;
+  staleDays?: number;
   /** Link behind the QR code on the receipt (Facebook page, Instagram, the website). */
   socialUrl?: string;
   /** The words beside that QR code. */

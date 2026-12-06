@@ -31,6 +31,8 @@ const productFields = {
   price: z.number().positive(),
   salePrice: z.number().positive().nullish(),
   costPrice: z.number().min(0).nullish(),
+  /** Website price when it differs from the shop; empty follows the shop. */
+  webPrice: z.number().positive().nullish(),
   images: z.array(z.string().url()).max(12).optional(),
   brand: z.string().trim().max(40).nullish(),
   season: z.string().trim().max(40).nullish(),
@@ -138,7 +140,7 @@ productsRouter.get('/variants/lookup', async (req, res) => {
     include: { product: true },
   });
   if (!variant) throw notFound('الكود');
-  res.json(variant);
+  res.json({ ...variant, product: forRole(variant.product, req.user!) });
 });
 
 productsRouter.get('/products/:id', async (req, res) => {
@@ -169,6 +171,7 @@ productsRouter.post('/products', requireCan('catalog'), async (req, res) => {
       cells: z.array(cellSchema).min(1),
     })
     .parse(req.body);
+  if (!can(req.user, 'cost')) body.costPrice = undefined;
   const modelCode = body.modelCode.toUpperCase();
   const colors = [...new Set(body.cells.map((cell) => cell.color))];
 
@@ -182,6 +185,7 @@ productsRouter.post('/products', requireCan('catalog'), async (req, res) => {
         price: body.price,
         salePrice: body.salePrice ?? null,
         costPrice: body.costPrice ?? null,
+        webPrice: body.webPrice ?? null,
         brand: body.brand || null,
         season: body.season || null,
         reorderLevel: body.reorderLevel ?? null,
@@ -196,11 +200,13 @@ productsRouter.post('/products', requireCan('catalog'), async (req, res) => {
     await enqueueSync(tx, 'PUSH_PRODUCT', created.id);
     return created;
   });
-  res.status(201).json(product);
+  res.status(201).json(forRole(product, req.user!));
 });
 
 productsRouter.patch('/products/:id', requireCan('catalog'), async (req, res) => {
   const body = z.object(productFields).partial().extend({ active: z.boolean().optional() }).parse(req.body);
+  // Someone who cannot see the cost cannot change it either: their form sends it back empty.
+  if (!can(req.user, 'cost')) body.costPrice = undefined;
   const product = await prisma.$transaction(async (tx) => {
     const before = await tx.product.findUnique({ where: { id: String(req.params.id) } });
     if (!before) throw notFound('الموديل');
@@ -212,6 +218,7 @@ productsRouter.patch('/products/:id', requireCan('catalog'), async (req, res) =>
         price: body.price,
         salePrice: body.salePrice,
         costPrice: body.costPrice,
+        webPrice: body.webPrice,
         ...(body.brand !== undefined ? { brand: body.brand || null } : {}),
         ...(body.season !== undefined ? { season: body.season || null } : {}),
         ...(body.reorderLevel !== undefined ? { reorderLevel: body.reorderLevel } : {}),
@@ -228,7 +235,7 @@ productsRouter.patch('/products/:id', requireCan('catalog'), async (req, res) =>
     if (imagesChanged) await enqueueSync(tx, 'PUSH_IMAGES', updated.id);
     return updated;
   });
-  res.json(product);
+  res.json(forRole(product, req.user!));
 });
 
 /**

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { Download, Trash2 } from 'lucide-react';
 import { api, download, fetcher } from '@/lib/api';
@@ -9,9 +9,9 @@ import { Button, Empty, ErrorNote, Field, Input, Loading, PageHeader, Panel, cx,
 import { useUser } from '@/components/shell';
 import { ChartLegend, SalesChart } from '@/components/charts';
 import { useRange } from '@/components/range';
-import { Commissions, Reorder, SalesReport, SupplierAging, Valuation } from './more';
+import { Commissions, CustomersReport, Reorder, SalesReport, SupplierAging, Valuation } from './more';
 
-type Tab = 'profit' | 'sales' | 'stock' | 'valuation' | 'reorder' | 'suppliers' | 'commissions' | 'expenses' | 'audit';
+type Tab = 'profit' | 'sales' | 'stock' | 'valuation' | 'reorder' | 'suppliers' | 'commissions' | 'customers' | 'expenses' | 'audit';
 
 const tabs: [Tab, string][] = [
   ['profit', 'الأرباح'],
@@ -21,6 +21,7 @@ const tabs: [Tab, string][] = [
   ['reorder', 'النواقص'],
   ['suppliers', 'ديون الموردين'],
   ['commissions', 'العمولات'],
+  ['customers', 'العملاء الجدد'],
   ['expenses', 'المصروفات'],
   ['audit', 'سجل العمليات'],
 ];
@@ -28,6 +29,11 @@ const tabs: [Tab, string][] = [
 export default function ReportsPage() {
   const user = useUser();
   const [tab, setTab] = useState<Tab>('profit');
+  // The alerts bell links straight to a tab.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('tab') as Tab | null;
+    if (wanted && tabs.some(([value]) => value === wanted)) setTab(wanted);
+  }, []);
   if (user.id && !user.capabilities.includes('reports')) {
     return (
       <div className="mx-auto max-w-3xl p-8">
@@ -64,6 +70,7 @@ export default function ReportsPage() {
           {tab === 'reorder' && <Reorder />}
           {tab === 'suppliers' && <SupplierAging />}
           {tab === 'commissions' && <Commissions />}
+          {tab === 'customers' && <CustomersReport />}
           {tab === 'expenses' && <Expenses />}
           {tab === 'audit' && <Audit />}
         </>

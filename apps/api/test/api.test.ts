@@ -173,7 +173,7 @@ describe('البيع والوردية', () => {
     assert.equal(sale.status, 201);
     assert.equal(Number(sale.data.total), 800);
     assert.equal(sale.data.customerPhone, '01005551234');
-    assert.equal(Number(sale.data.items[0].unitCost), 150);
+    assert.equal(Number((await prisma.saleItem.findUniqueOrThrow({ where: { id: sale.data.items[0].id } })).unitCost), 150);
     saleId = sale.data.id;
     itemId = sale.data.items[0].id;
     assert.equal(await stockOf(model.M.id), 8);
@@ -439,14 +439,21 @@ describe('الـ API العام والـ webhooks', () => {
 describe('الأدوار', () => {
   const cell = [{ color: 'أسود', size: 'M', quantity: 1 }];
 
-  it('أمين المخزن: يضيف ويجرد ويشتري ويشوف التكلفة، لكن ميبيعش ولا يشوف تقارير', async () => {
+  it('مسؤول الجرد: يضيف ويجرد ويشوف كل حاجة إلا سعر الشراء، وميبيعش ولا يشتري ولا يشوف تقارير', async () => {
     const stock = await login('stock@test.local');
-    assert.equal((await call(stock, '/api/products', { modelCode: 'R-1', name: 'من المخزن', price: 100, costPrice: 40, cells: cell })).status, 201);
-    assert.ok((await call(stock, '/api/products?q=R-1')).data[0].costPrice !== null);
-    assert.equal((await call(stock, '/api/suppliers')).status, 200);
+    const made = await call(stock, '/api/products', { modelCode: 'R-1', name: 'من المخزن', price: 100, costPrice: 40, cells: cell });
+    assert.equal(made.status, 201);
+    assert.equal(made.data.costPrice, null);
+    const seen = await makeModel('R-1C', 100, 2, 40);
+    assert.equal((await call(stock, '/api/products?q=R-1C')).data[0].costPrice, null, 'سعر الشراء مخفي');
+    assert.equal((await call(stock, `/api/products/${seen.id}`)).data.costPrice, null);
+    assert.equal((await call(stock, `/api/variants/lookup?code=${seen.M.sku}`)).data.product.costPrice, null);
+    // His edit must not wipe the cost he cannot see.
+    assert.equal((await call(stock, `/api/products/${seen.id}`, { name: 'اسم جديد', costPrice: null }, 'PATCH')).status, 200);
+    assert.equal(Number((await call(admin, `/api/products/${seen.id}`)).data.costPrice), 40);
     assert.equal((await call(stock, '/api/stocktakes')).status, 200);
     assert.equal((await call(stock, '/api/export/products.xlsx')).status, 200);
-    for (const path of ['/api/sales', '/api/shifts/current', '/api/orders/counts', '/api/customers', '/api/reports/stock', '/api/export/sales.xlsx?from=2026-01-01&to=2026-01-02', '/api/users']) {
+    for (const path of ['/api/sales', '/api/shifts/current', '/api/orders/counts', '/api/customers', '/api/suppliers', '/api/purchases', '/api/reports/stock', '/api/reports/valuation', '/api/export/sales.xlsx?from=2026-01-01&to=2026-01-02', '/api/users']) {
       assert.equal((await call(stock, path)).status, 403, path);
     }
     assert.equal((await call(stock, '/api/shifts/open', { openingCash: 0 })).status, 403);
@@ -715,5 +722,92 @@ describe('الأصناف والولاء والعمولات والتقارير', 
     assert.ok(valuation.cost > 0 && valuation.retail > valuation.cost);
   });
 });
+
+describe('التنبيهات وعملاء الشهر وسعر الموقع', () => {
+  it('التنبيهات: موديل عليه طلب، موديل قرب يخلص، وعملاء النهارده', async () => {
+    const hot = await makeModel('N-100', 300, 6); // 12 pieces
+    const cashierToken = cashier;
+    const first = await call(admin, '/api/sales', { items: [{ variantId: hot.M.id, quantity: 5 }], paymentMethod: 'CASH', customerName: 'عميل التنبيه', customerPhone: '01000077001' });
+    assert.equal(first.status, 201);
+    assert.equal(first.data.items[0].unitCost, undefined, 'التكلفة مش بتتبعت مع الفاتورة');
+    let alerts = (await call(admin, '/api/alerts')).data;
+    const fast = alerts.fast.find((row: any) => row.modelCode === 'N-100');
+    assert.equal(fast.sold, 5);
+    assert.equal(fast.pieces, 7);
+    assert.equal(alerts.low.find((row: any) => row.modelCode === 'N-100'), undefined);
+    assert.ok(alerts.customers.newToday.some((row: any) => row.phone === '01000077001'));
+    assert.ok(!alerts.customers.returningToday.some((row: any) => row.phone === '01000077001'), 'عميل جديد النهارده مش راجع');
+
+    await call(admin, '/api/sales', { items: [{ variantId: hot.L.id, quantity: 3 }], paymentMethod: 'CASH' });
+    alerts = (await call(admin, '/api/alerts')).data;
+    assert.equal(alerts.low.find((row: any) => row.modelCode === 'N-100').pieces, 4);
+
+    // A customer from an earlier day who buys today is a returning one.
+    const old = await prisma.customer.create({ data: { name: 'عميلة قديمة', phone: '01000077002', createdAt: new Date(Date.now() - 40 * 86_400_000) } });
+    await call(admin, '/api/sales', { items: [{ variantId: hot.M.id, quantity: 1 }], paymentMethod: 'CASH', customerPhone: old.phone, customerName: old.name });
+    alerts = (await call(admin, '/api/alerts')).data;
+    const back = alerts.customers.returningToday.find((row: any) => row.phone === old.phone);
+    assert.equal(back.today, 300);
+
+    // Stock that has not moved: an old model nobody bought.
+    const idle = await makeModel('N-200', 100, 4);
+    await prisma.product.update({ where: { id: idle.id }, data: { createdAt: new Date(Date.now() - 90 * 86_400_000) } });
+    alerts = (await call(admin, '/api/alerts')).data;
+    assert.ok(alerts.stale.some((row: any) => row.modelCode === 'N-200'));
+    assert.ok(!alerts.stale.some((row: any) => row.modelCode === 'N-100'));
+
+    // Each account gets its own part.
+    const stock = await login('stock@test.local');
+    const forStock = (await call(stock, '/api/alerts')).data;
+    assert.equal(forStock.customers, null);
+    assert.ok(forStock.low.length > 0);
+    const forCashier = (await call(cashierToken, '/api/alerts')).data;
+    assert.equal(forCashier.low.length, 0);
+    assert.ok(forCashier.customers.newToday.length > 0);
+  });
+
+  it('تقرير العملاء الجدد في الشهر واللي رجعوا اشتروا', async () => {
+    const now = new Date();
+    const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const report = (await call(admin, `/api/reports/customers?month=${month}`)).data;
+    assert.equal(report.months.length, 12);
+    assert.ok(report.added.some((row: any) => row.phone === '01000077001' && row.invoices === 1 && row.spent === 1500));
+    assert.equal(report.months[11].count, report.added.length);
+    // Created 40 days ago: returning only if that was before this month.
+    const wasBefore = new Date(Date.now() - 40 * 86_400_000) < new Date(now.getFullYear(), now.getMonth(), 1);
+    assert.equal(report.returning.some((row: any) => row.phone === '01000077002'), wasBefore);
+    assert.equal((await call(cashier, `/api/reports/customers?month=${month}`)).status, 403);
+  });
+
+  it('النقط على طلبات الموقع بعد قفل الطلب، والكوبون بيتحط في طابور الموقع', async () => {
+    const model = await makeModel('N-400', 250, 4);
+    await call(admin, '/api/settings/loyalty', { enabled: true, spendPerPoint: 100, pointValue: 1, minRedeem: 20 }, 'PUT');
+    const order = await call(admin, '/api/orders', { customerName: 'عميلة الموقع', phone: '01000077003', address: 'شارع التجربة', items: [{ variantId: model.M.id, quantity: 3 }] });
+    assert.equal(order.status, 201);
+    const pointsNow = async () => (await prisma.customer.findUniqueOrThrow({ where: { phone: '01000077003' } })).points;
+    assert.equal(await pointsNow(), 0, 'مفيش نقط قبل ما فترة المرتجع تخلص');
+    // One piece came back; the window has ended.
+    await prisma.onlineOrderItem.update({ where: { id: order.data.items[0].id }, data: { returnedQty: 1 } });
+    await prisma.onlineOrder.update({ where: { id: order.data.id }, data: { status: 'PARTIALLY_RETURNED', returnDeadline: new Date(Date.now() - 1000) } });
+    assert.equal(await closeExpiredOrders(), 1);
+    assert.equal(await pointsNow(), 5, 'قطعتين × 250 = 500 ج.م = 5 نقط');
+    assert.equal(await closeExpiredOrders(), 0);
+    assert.equal(await pointsNow(), 5);
+    await call(admin, '/api/settings/loyalty', { enabled: false, spendPerPoint: 100, pointValue: 1, minRedeem: 20 }, 'PUT');
+
+    const coupon = await call(admin, '/api/coupons', { code: 'web10', type: 'PERCENT', value: 10, minTotal: 0 });
+    assert.equal(coupon.status, 201);
+    assert.equal(await prisma.syncJob.count({ where: { type: 'PUSH_COUPON', targetId: coupon.data.id } }), 1);
+  });
+
+  it('سعر الموقع بيتحفظ لوحده من غير ما يغيّر سعر المحل', async () => {
+    const model = await makeModel('N-300', 400, 2);
+    const saved = await call(admin, `/api/products/${model.id}`, { webPrice: 450 }, 'PATCH');
+    assert.equal(Number(saved.data.webPrice), 450);
+    assert.equal(Number(saved.data.price), 400);
+    assert.equal((await call(admin, `/api/products/${model.id}`, { webPrice: null }, 'PATCH')).data.webPrice, null);
+  });
+});
+
 
 const money2 = (value: number) => Math.round(value * 100) / 100;

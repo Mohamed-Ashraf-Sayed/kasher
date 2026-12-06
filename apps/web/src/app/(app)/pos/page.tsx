@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
-import { ArrowRight, CloudOff, Minus, PauseCircle, Plus, Printer, ScanBarcode, Split, Store, Trash2, Truck } from 'lucide-react';
+import { ArrowRight, CloudOff, Minus, Plus, Printer, ScanBarcode, Split, Store, Trash2, Truck } from 'lucide-react';
 import { ApiError, api, fetcher } from '@/lib/api';
 import { flushQueue, offlineQueue, type QueuedSale } from '@/lib/offline';
 import { printReceipt, printerSettings } from '@/lib/printer';
@@ -273,7 +273,7 @@ export default function PosPage() {
   function park() {
     if (cart.length === 0) return;
     saveParked([{ id: crypto.randomUUID(), at: new Date().toISOString(), cart, buyer, discount, discountMode }, ...parked]);
-    notify('الفاتورة اتعلّقت — ترجّعها من «المعلّقة»');
+    notify('الفاتورة فضلت مفتوحة — ترجعلها من فوق الفاتورة');
     reset();
   }
 
@@ -558,15 +558,32 @@ export default function PosPage() {
             كمّل اختيار
           </Button>
         </div>
+        {/* Several invoices open at once: start a new one without closing this one, and jump between them. */}
         <div className="mx-3 mt-3 flex items-center gap-2">
-          <Button size="sm" className="flex-1" disabled={cart.length === 0 || mode !== 'store'} onClick={park}>
-            <PauseCircle className="size-4" aria-hidden />
-            علّق الفاتورة
+          <Button size="sm" className="shrink-0" disabled={cart.length === 0 || mode !== 'store'} onClick={park}>
+            <Plus className="size-4" aria-hidden />
+            فاتورة جديدة
           </Button>
-          <Button size="sm" className="flex-1" disabled={parked.length === 0} onClick={() => setShowParked(true)}>
-            المعلّقة
-            {parked.length > 0 && <span className="num rounded-full bg-denim px-1.5 text-[11px] leading-5 text-white">{parked.length}</span>}
-          </Button>
+          <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto" role="list" aria-label="الفواتير المفتوحة">
+            {parked.map((entry, index) => (
+              <button
+                key={entry.id}
+                type="button"
+                role="listitem"
+                onClick={() => resume(entry)}
+                title={entry.cart.map((line) => line.name).join('، ')}
+                className="flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] bg-denim-soft px-2.5 text-[13px] font-medium text-denim transition-colors hover:bg-denim hover:text-white"
+              >
+                <span className="max-w-24 truncate">{entry.buyer.name || `فاتورة ${num(parked.length - index)}`}</span>
+                <span className="num text-[11.5px] opacity-80">{num(sum(entry.cart, (line) => (line.unitPrice - line.unitDiscount) * line.quantity))}</span>
+              </button>
+            ))}
+          </div>
+          {parked.length > 0 && (
+            <Button size="sm" variant="quiet" className="shrink-0" aria-label="كل الفواتير المفتوحة" onClick={() => setShowParked(true)}>
+              <span className="num rounded-full bg-denim px-1.5 text-[11px] leading-5 text-white">{parked.length}</span>
+            </Button>
+          )}
         </div>
         <div className="m-3 grid grid-cols-2 gap-1 rounded-[10px] bg-canvas p-1" role="group" aria-label="نوع العملية">
           {([
@@ -929,9 +946,9 @@ export default function PosPage() {
         />
       )}
       {showParked && (
-        <Modal title="الفواتير المعلّقة" onClose={() => setShowParked(false)}>
+        <Modal title="الفواتير المفتوحة" onClose={() => setShowParked(false)}>
           {parked.length === 0 ? (
-            <Empty title="مفيش فواتير معلّقة" />
+            <Empty title="مفيش فواتير مفتوحة" />
           ) : (
             <ul className="divide-y divide-line">
               {parked.map((entry) => (
@@ -942,11 +959,11 @@ export default function PosPage() {
                       <span className="num">{num(sum(entry.cart, (line) => line.quantity))}</span> قطعة، <span className="num">{egp(sum(entry.cart, (line) => (line.unitPrice - line.unitDiscount) * line.quantity))}</span>، <span className="num">{formatDateTime(entry.at)}</span>
                     </p>
                   </div>
-                  <Button size="sm" variant="quiet" aria-label="احذف الفاتورة المعلّقة" onClick={() => saveParked(parked.filter((other) => other.id !== entry.id))}>
+                  <Button size="sm" variant="quiet" aria-label="احذف الفاتورة المفتوحة" onClick={() => saveParked(parked.filter((other) => other.id !== entry.id))}>
                     <Trash2 className="size-4" aria-hidden />
                   </Button>
                   <Button size="sm" variant="primary" onClick={() => resume(entry)}>
-                    رجّعها
+                    افتحها
                   </Button>
                 </li>
               ))}

@@ -33,11 +33,14 @@ const tagPrice = (value: number | string) => `${Number(value).toFixed(2)} L.E`;
  * Shop name on top, the model under it, the bars across the full width, then the code in a black box
  * beside the colour and size, and the price along the bottom.
  */
-export function TagLabel({ product, variant, settings }: { product: Pick<Product, 'name' | 'price'> & { modelCode?: string }; variant: Pick<Variant, 'barcode' | 'sku' | 'color' | 'size' | 'price'>; settings: LabelSettings }) {
+export function TagLabel({ product, variant, settings }: { product: Pick<Product, 'name' | 'price'> & { modelCode?: string; salePrice?: string | null }; variant: Pick<Variant, 'barcode' | 'sku' | 'color' | 'size' | 'price'>; settings: LabelSettings }) {
   const { width, height } = labelDimensions(settings);
   const code = variant.barcode ?? variant.sku;
   const compact = height < 30;
   const small = compact ? '6pt' : '7pt';
+  const list = variant.price ?? product.price;
+  // A size with a price of its own is not part of the model's offer.
+  const offer = variant.price == null && product.salePrice != null && Number(product.salePrice) < Number(product.price) ? product.salePrice : null;
   return (
     <div
       dir="rtl"
@@ -71,11 +74,18 @@ export function TagLabel({ product, variant, settings }: { product: Pick<Product
             {code}
           </span>
         </div>
-        {settings.showPrice && (
-          <p dir="ltr" className="text-left" style={{ fontSize: compact ? '8.5pt' : '10pt', fontWeight: 700, marginTop: '0.2mm' }}>
-            {tagPrice(variant.price ?? product.price)}
-          </p>
-        )}
+        {settings.showPrice &&
+          (offer !== null ? (
+            // On offer: the old price stays readable under a thin line, the new one beside it.
+            <p dir="ltr" className="flex items-baseline justify-start" style={{ gap: '2mm', marginTop: '0.2mm' }}>
+              <span style={{ fontSize: compact ? '8.5pt' : '10pt', fontWeight: 800 }}>{tagPrice(offer)}</span>
+              <span style={{ fontSize: compact ? '6.5pt' : '7.5pt', textDecoration: 'line-through', textDecorationThickness: '0.2mm' }}>{tagPrice(list).replace(' L.E', '')}</span>
+            </p>
+          ) : (
+            <p dir="ltr" className="text-left" style={{ fontSize: compact ? '8.5pt' : '10pt', fontWeight: 700, marginTop: '0.2mm' }}>
+              {tagPrice(list)}
+            </p>
+          ))}
       </div>
     </div>
   );

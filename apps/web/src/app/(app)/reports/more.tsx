@@ -6,7 +6,7 @@ import { fetcher } from '@/lib/api';
 import { egp, formatDate, num, paymentLabels } from '@/lib/format';
 import { roleLabels, type PaymentMethod, type Role } from '@/lib/types';
 import { Badge, Empty, Loading, Panel, Tabs, cx, table } from '@/components/ui';
-import { Donut, hourLabel, seriesColor } from '@/components/charts';
+import { CapsuleBars, Donut, hourLabel, seriesColor } from '@/components/charts';
 import { useRange } from '@/components/range';
 
 /** A headline number above a report. */
@@ -542,6 +542,108 @@ export function Commissions() {
           </Scroll>
         )}
       </Panel>
+    </>
+  );
+}
+
+interface CustomerRow {
+  id: string;
+  name: string;
+  phone: string;
+  createdAt: string;
+  invoices: number;
+  spent: number;
+}
+
+interface CustomersData {
+  month: string;
+  months: { month: string; count: number }[];
+  added: CustomerRow[];
+  returning: CustomerRow[];
+}
+
+/** New customers month by month, and who came back to buy again in the chosen month. */
+export function CustomersReport() {
+  const [month, setMonth] = useState(() => new Date().toLocaleDateString('en-CA').slice(0, 7));
+  const [view, setView] = useState<'added' | 'returning'>('added');
+  const { data } = useSWR<CustomersData>(`/reports/customers?month=${month}`, fetcher, { keepPreviousData: true });
+  const picker = (
+    <label className="mb-4 flex w-fit items-center gap-3 rounded-[14px] bg-surface px-4 py-2.5 text-sm text-body shadow-xs">
+      الشهر
+      <input
+        type="month"
+        dir="ltr"
+        value={month}
+        max={new Date().toLocaleDateString('en-CA').slice(0, 7)}
+        onChange={(event) => event.target.value && setMonth(event.target.value)}
+        className="num h-9 rounded-[10px] bg-subtle px-3 text-ink"
+      />
+    </label>
+  );
+  if (!data) return <>{picker}<Loading /></>;
+  const rows = data[view];
+  const before = data.months[10]?.count ?? 0;
+  const change = data.added.length - before;
+  return (
+    <>
+      {picker}
+      <div className="mb-4 grid gap-4 sm:grid-cols-3">
+        <Figure
+          label="عملاء جدد في الشهر"
+          value={num(data.added.length)}
+          tone="ok"
+          hint={change === 0 ? 'زي الشهر اللي قبله' : `${change > 0 ? 'أكتر' : 'أقل'} من الشهر اللي قبله بـ ${num(Math.abs(change))}`}
+        />
+        <Figure label="عملاء قدام رجعوا اشتروا" value={num(data.returning.length)} />
+        <Figure label="مشتريات العملاء الجدد" value={egp(data.added.reduce((sum, row) => sum + row.spent, 0))} />
+      </div>
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+        <Panel className="p-4">
+          <h2 className="mb-2 text-[15px] font-semibold text-ink">العملاء الجدد في آخر 12 شهر</h2>
+          <CapsuleBars points={data.months.map((entry) => ({ label: String(new Date(entry.month).getMonth() + 1), value: entry.count }))} highlight={11} format={(value) => `${num(value)} عميل`} />
+        </Panel>
+        <Panel className="p-4">
+          <div className="mb-3">
+            <Tabs
+              label="العملاء"
+              value={view}
+              onChange={setView}
+              items={[
+                { value: 'added', label: 'الجدد', count: data.added.length },
+                { value: 'returning', label: 'رجعوا اشتروا', count: data.returning.length },
+              ]}
+            />
+          </div>
+          {rows.length === 0 ? (
+            <Empty title={view === 'added' ? 'مفيش عملاء جدد في الشهر ده' : 'مفيش عملاء قدام اشتروا في الشهر ده'} hint="العميل بيتسجل لما رقمه يتكتب على الفاتورة." />
+          ) : (
+            <Scroll room="max-h-[calc(100dvh-37rem)]">
+              <table className={cx(table.table, 'min-w-[520px]')}>
+                <thead className="sticky top-0 z-10">
+                  <tr className={table.headRow}>
+                    <th scope="col" className={table.th}>العميل</th>
+                    <th scope="col" className={table.th}>الموبايل</th>
+                    <th scope="col" className={table.th}>{view === 'added' ? 'اتسجّل' : 'عميل من'}</th>
+                    <th scope="col" className={cx(table.th, 'text-end')}>الفواتير</th>
+                    <th scope="col" className={cx(table.th, 'text-end')}>{view === 'added' ? 'اشترى بـ' : 'اشترى في الشهر بـ'}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr key={row.id}>
+                      <td className={cx(table.td, 'font-medium text-ink')}>{row.name}</td>
+                      <td className={cx(table.td, 'num')} dir="ltr">{row.phone}</td>
+                      <td className={cx(table.td, 'num text-muted')}>{formatDate(row.createdAt)}</td>
+                      <td className={cx(table.td, 'num text-end')}>{num(row.invoices)}</td>
+                      <td className={cx(table.td, 'num text-end font-medium text-ink')}>{egp(row.spent)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Scroll>
+          )}
+        </Panel>
+      </div>
     </>
   );
 }

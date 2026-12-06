@@ -12,7 +12,7 @@ import { Badge, Button, Empty, ErrorNote, Field, Input, Loading, Modal, PageHead
 import { matrixFromVariants } from '@/components/matrix';
 import { MatrixEditor, matrixCells, type MatrixState } from '@/components/matrix-editor';
 import { ProductVisual } from '@/components/product-tile';
-import { useUser } from '@/components/shell';
+import { useUser, useCan } from '@/components/shell';
 import { LabelPrinter } from '@/components/labels';
 import { ImagePicker } from '@/components/image-picker';
 
@@ -214,6 +214,7 @@ export default function ProductsPage() {
 }
 
 function NewModelModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const seesCost = useCan('cost');
   const { busy, run } = useAction();
   const { data: categories } = useSWR<{ id: string; name: string }[]>('/categories', fetcher);
   const { data: facets } = useSWR<{ brands: string[]; seasons: string[] }>('/products/facets', fetcher);
@@ -277,9 +278,11 @@ function NewModelModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
           <Field label="سعر البيع">
             <Input type="number" min={0} dir="ltr" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} />
           </Field>
-          <Field label="التكلفة">
-            <Input type="number" min={0} dir="ltr" value={form.costPrice} onChange={(event) => setForm({ ...form, costPrice: event.target.value })} />
-          </Field>
+          {seesCost && (
+            <Field label="التكلفة">
+              <Input type="number" min={0} dir="ltr" value={form.costPrice} onChange={(event) => setForm({ ...form, costPrice: event.target.value })} />
+            </Field>
+          )}
         </div>
         <Field label="الماركة">
           <Input list="new-brands" value={form.brand} onChange={(event) => setForm({ ...form, brand: event.target.value })} />
@@ -447,6 +450,7 @@ function ModelModal({ product, canEdit, onClose, onSaved }: { product: Product; 
 
 function ModelDetails({ product, onSaved }: { product: Product; onSaved: () => void }) {
   const { busy, run } = useAction();
+  const seesCost = useCan('cost');
   const { data: categories } = useSWR<{ id: string; name: string }[]>('/categories', fetcher);
   const [form, setForm] = useState({
     name: product.name,
@@ -454,6 +458,7 @@ function ModelDetails({ product, onSaved }: { product: Product; onSaved: () => v
     price: String(Number(product.price)),
     salePrice: product.salePrice ? String(Number(product.salePrice)) : '',
     costPrice: product.costPrice ? String(Number(product.costPrice)) : '',
+    webPrice: product.webPrice ? String(Number(product.webPrice)) : '',
     description: product.description ?? '',
     brand: product.brand ?? '',
     season: product.season ?? '',
@@ -474,6 +479,7 @@ function ModelDetails({ product, onSaved }: { product: Product; onSaved: () => v
             price: Number(form.price),
             salePrice: form.salePrice ? Number(form.salePrice) : null,
             costPrice: form.costPrice ? Number(form.costPrice) : null,
+            webPrice: form.webPrice ? Number(form.webPrice) : null,
             description: form.description || null,
             brand: form.brand || null,
             season: form.season || null,
@@ -502,9 +508,14 @@ function ModelDetails({ product, onSaved }: { product: Product; onSaved: () => v
         <Field label="سعر العرض" hint="سيبه فاضي لو مفيش عرض. لازم يكون أقل من سعر البيع، والسعر القديم بيظهر مشطوب.">
           <Input type="number" min={0} dir="ltr" value={form.salePrice} onChange={(event) => setForm({ ...form, salePrice: event.target.value })} />
         </Field>
-        <Field label="التكلفة" hint="بتتحدّث لوحدها بالمتوسط مع كل فاتورة شراء.">
-          <Input type="number" min={0} dir="ltr" value={form.costPrice} onChange={(event) => setForm({ ...form, costPrice: event.target.value })} />
+        <Field label="سعر الموقع" hint="سيبه فاضي عشان الموقع يمشي بسعر المحل. لو اتكتب، الموقع بس هو اللي بيبيع بيه.">
+          <Input type="number" min={0} dir="ltr" value={form.webPrice} onChange={(event) => setForm({ ...form, webPrice: event.target.value })} />
         </Field>
+        {seesCost && (
+          <Field label="التكلفة" hint="بتتحدّث لوحدها بالمتوسط مع كل فاتورة شراء.">
+            <Input type="number" min={0} dir="ltr" value={form.costPrice} onChange={(event) => setForm({ ...form, costPrice: event.target.value })} />
+          </Field>
+        )}
         <Field label="الماركة">
           <Input list="edit-brands" value={form.brand} onChange={(event) => setForm({ ...form, brand: event.target.value })} />
           <datalist id="edit-brands">{facets?.brands.map((name) => <option key={name} value={name} />)}</datalist>

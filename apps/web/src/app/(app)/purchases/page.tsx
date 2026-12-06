@@ -39,7 +39,7 @@ interface Purchase {
     quantity: number;
     returnedQty: number;
     unitCost: string;
-    variant: { sku: string; barcode: string | null; color: string; colorHex: string | null; size: string; price: string | null; product: { name: string; modelCode?: string; price: string } };
+    variant: { sku: string; barcode: string | null; color: string; colorHex: string | null; size: string; price: string | null; product: { name: string; modelCode?: string; price: string; salePrice?: string | null } };
   }[];
 }
 

@@ -3,11 +3,10 @@ import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { prisma } from '../db.js';
 import { HttpError } from '../lib/http.js';
-import { requireAuth, requireCan } from '../lib/auth.js';
+import { can, requireAuth, requireCan } from '../lib/auth.js';
 import { createVariant, enqueueSync, moveStock } from '../lib/stock.js';
 import { audit } from '../lib/audit.js';
 import { buildSku } from './products.js';
-import { can } from '../lib/auth.js';
 import { customerStatement, supplierStatement, type Statement } from '../lib/ledger.js';
 
 /** Excel in and out. Admin only: the files carry cost prices. */
@@ -45,7 +44,8 @@ async function send(res: express.Response, workbook: ExcelJS.Workbook, filename:
 }
 
 /** Every piece in the shop, one row per colour and size. The same layout can be imported back. */
-excelRouter.get('/export/products.xlsx', async (_req, res) => {
+excelRouter.get('/export/products.xlsx', async (req, res) => {
+  const showCost = can(req.user, 'cost');
   const { workbook, worksheet } = sheet('الموديلات', [...productColumns, { header: 'الباركود', key: 'barcode', width: 14 }, { header: 'الكود', key: 'sku', width: 20 }]);
   const products = await prisma.product.findMany({ where: { active: true }, include: { category: true, variants: { orderBy: [{ color: 'asc' }, { createdAt: 'asc' }] } }, orderBy: { modelCode: 'asc' } });
   for (const product of products) {
@@ -55,7 +55,7 @@ excelRouter.get('/export/products.xlsx', async (_req, res) => {
         name: product.name,
         category: product.category?.name ?? '',
         price: Number(product.salePrice ?? product.price),
-        cost: product.costPrice === null ? '' : Number(product.costPrice),
+        cost: !showCost || product.costPrice === null ? '' : Number(product.costPrice),
         color: variant.color,
         size: variant.size,
         quantity: variant.quantity,
@@ -190,7 +190,7 @@ excelRouter.post('/import/products', express.raw({ type: XLSX, limit: '5mb' }), 
         if (!product) {
           const category = first.category ? await tx.category.upsert({ where: { name: first.category }, create: { name: first.category }, update: {} }) : null;
           product = await tx.product.create({
-            data: { modelCode: code, name: first.name, price: first.price!, costPrice: first.cost, categoryId: category?.id },
+            data: { modelCode: code, name: first.name, price: first.price!, costPrice: can(req.user, 'cost') ? first.cost : null, categoryId: category?.id },
             include: { variants: true },
           });
           result.models++;
