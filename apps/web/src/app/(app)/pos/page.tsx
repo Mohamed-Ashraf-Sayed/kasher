@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, CloudOff, FilePlus2, LayoutDashboard, Layers, LogOut, Minus, Plus, Printer, RefreshCw, ScanBarcode, ShoppingBag, Split, Store, Trash2, Truck, Undo2 } from 'lucide-react';
+import { ArrowRight, CloudOff, FilePlus2, LayoutDashboard, Layers, LogOut, Minus, Plus, Printer, RefreshCw, ScanBarcode, ShoppingBag, Split, Store, Trash2, Truck, Undo2, BadgeCheck, Ticket, UserRound } from 'lucide-react';
 import { ApiError, api, fetcher, session } from '@/lib/api';
 import { flushQueue, offlineQueue, type QueuedSale } from '@/lib/offline';
 import { printReceipt, printerSettings } from '@/lib/printer';
@@ -513,7 +513,13 @@ export default function PosPage() {
         )}
 
         {sections.length > 0 && (
-          <div className="flex shrink-0 gap-2 overflow-x-auto px-3 pt-3 pb-3 sm:px-4" role="group" aria-label="الأقسام">
+          <div
+            // Every section stays on screen: one row when they fit, otherwise two even rows.
+            style={{ '--cols': sections.length + 1 > 6 ? Math.ceil((sections.length + 1) / 2) : sections.length + 1 } as React.CSSProperties}
+            className="flex shrink-0 gap-2 px-3 pt-3 pb-3 max-sm:overflow-x-auto sm:grid sm:grid-cols-[repeat(var(--cols),minmax(0,1fr))] sm:px-4"
+            role="group"
+            aria-label="الأقسام"
+          >
             {[{ name: '', count: (products ?? []).length }, ...sections].map((entry) => (
               <button
                 key={entry.name || 'all'}
@@ -524,7 +530,7 @@ export default function PosPage() {
                   setCategory('');
                 }}
                 className={cx(
-                  'flex h-11 shrink-0 items-center gap-2 rounded-tag border px-4 text-[15px] font-semibold transition-colors select-none active:scale-[0.98]',
+                  'flex h-11 shrink-0 items-center justify-center gap-2 rounded-tag border px-3.5 text-[15px] font-semibold transition-colors select-none active:scale-[0.98]',
                   section === entry.name ? 'border-denim bg-denim text-white' : 'border-line-strong bg-surface text-ink hover:bg-hover',
                 )}
               >
@@ -535,7 +541,7 @@ export default function PosPage() {
           </div>
         )}
         {kinds.length > 1 && (
-          <div className="flex shrink-0 gap-2 overflow-x-auto px-3 pb-3 sm:px-4" role="group" aria-label="التصنيفات">
+          <div className="flex shrink-0 gap-2 px-3 pb-3 max-sm:overflow-x-auto sm:flex-wrap sm:px-4" role="group" aria-label="التصنيفات">
             {[{ name: '', count: 0 }, ...kinds].map((entry) => (
               <button
                 key={entry.name || 'all'}
@@ -616,19 +622,42 @@ export default function PosPage() {
         )}
         aria-label="الفاتورة"
       >
-        <div className="flex items-center justify-between gap-3 px-4 pt-4">
-          <h2 className="text-[17px] font-bold text-ink">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line px-4 py-3">
+          <h2 className="flex items-baseline gap-2 text-[18px] font-bold text-ink">
             الفاتورة
-            {cart.length > 0 && <span className="num ms-2 text-[13.5px] font-medium text-muted">{num(pieces)} قطعة</span>}
+            {cart.length > 0 && <span className="num rounded-full bg-denim-soft px-2 py-0.5 text-[13px] font-semibold text-denim-strong">{num(pieces)} قطعة</span>}
           </h2>
-          <Button size="sm" className="xl:hidden" onClick={() => setCartOpen(false)}>
-            <ArrowRight className="size-4" aria-hidden />
-            كمّل اختيار
-          </Button>
+          <div className="flex items-center gap-2">
+            {/* Shop sale or a delivery order: a switch, not two actions. */}
+            <div className="flex rounded-tag bg-subtle p-1 ring-1 ring-line ring-inset" role="group" aria-label="نوع العملية">
+              {([
+                ['store', 'بيع في المحل', Store],
+                ['online', 'طلب شحن', Truck],
+              ] as const).map(([value, label, Icon]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={mode === value}
+                  onClick={() => setMode(value)}
+                  className={cx(
+                    'flex h-9 items-center gap-1.5 rounded-[6px] px-3 text-[14px] font-semibold transition-colors select-none',
+                    mode === value ? 'bg-surface text-denim-strong shadow-[0_1px_2px_rgb(11_30_61/0.12),0_0_0_1px_var(--color-line)]' : 'text-muted hover:text-ink',
+                  )}
+                >
+                  <Icon className="size-4" aria-hidden />
+                  {label}
+                </button>
+              ))}
+            </div>
+            <Button size="sm" className="xl:hidden" onClick={() => setCartOpen(false)}>
+              <ArrowRight className="size-4" aria-hidden />
+              كمّل اختيار
+            </Button>
+          </div>
         </div>
         {/* Several invoices open at once: jump between them from here; a new one starts from the bar above. */}
         {parked.length > 0 && (
-          <div className="mx-4 mt-3 flex gap-2 overflow-x-auto" role="list" aria-label="الفواتير المفتوحة">
+          <div className="flex gap-2 overflow-x-auto border-b border-line px-4 py-2.5" role="list" aria-label="الفواتير المفتوحة">
             {parked.map((entry, index) => (
               <button
                 key={entry.id}
@@ -644,28 +673,8 @@ export default function PosPage() {
             ))}
           </div>
         )}
-        <div className="mx-4 mt-3 mb-4 grid grid-cols-2 gap-2" role="group" aria-label="نوع العملية">
-          {([
-            ['store', 'بيع في المحل', Store],
-            ['online', 'طلب شحن', Truck],
-          ] as const).map(([value, label, Icon]) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={mode === value}
-              onClick={() => setMode(value)}
-              className={cx(
-                'flex h-12 items-center justify-center gap-2 rounded-tag border text-[15px] font-semibold transition-colors select-none active:scale-[0.98]',
-                mode === value ? 'border-denim bg-denim text-white' : 'border-line-strong bg-surface text-ink hover:bg-hover',
-              )}
-            >
-              <Icon className="size-[18px]" aria-hidden />
-              {label}
-            </button>
-          ))}
-        </div>
 
-        <div className="flex-1 overflow-y-auto border-t border-line">
+        <div className="flex-1 overflow-y-auto">
           {cart.length === 0 ? (
             <div className="flex h-full min-h-40 flex-col items-center justify-center gap-3 px-6 text-center text-muted">
               <ShoppingBag className="size-10" strokeWidth={1.4} aria-hidden />
@@ -772,7 +781,7 @@ export default function PosPage() {
             <OpenShiftForm compact onOpened={() => reloadShift()} />
           </div>
         ) : (
-        <div className="border-t border-line bg-subtle p-4">
+        <div className="border-t border-line bg-surface px-4 pt-3.5 pb-4 shadow-[0_-8px_16px_-12px_rgb(11_30_61/0.12)]">
           {mode === 'store' && (
             <>
               <div className="mb-3 flex gap-1.5" role="group" aria-label="طريقة الدفع">
@@ -788,8 +797,8 @@ export default function PosPage() {
                       if (value === 'CREDIT' && buyer.phone.trim().length < 8) setExtra('buyer');
                     }}
                     className={cx(
-                      'h-10 min-w-0 flex-1 rounded-tag border text-[14px] font-medium transition-colors',
-                      !split && method === value ? 'border-denim bg-denim-soft text-denim' : 'border-line bg-surface text-muted hover:border-denim',
+                      'h-11 min-w-0 flex-1 rounded-tag border text-[14.5px] font-semibold transition-colors',
+                      !split && method === value ? 'border-denim bg-denim text-white' : 'border-line-strong bg-surface text-body hover:border-denim hover:text-denim-strong',
                     )}
                   >
                     {value === 'CREDIT' ? 'آجل' : paymentLabels[value]}
@@ -802,7 +811,7 @@ export default function PosPage() {
                   title="الدفع بأكتر من طريقة"
                   disabled={total <= 0}
                   onClick={() => setSplitting(true)}
-                  className={cx('flex h-10 w-11 shrink-0 items-center justify-center rounded-tag border transition-colors disabled:opacity-50', split ? 'border-denim bg-denim-soft text-denim' : 'border-line bg-surface text-muted hover:border-denim')}
+                  className={cx('flex h-11 w-11 shrink-0 items-center justify-center rounded-tag border transition-colors disabled:opacity-50', split ? 'border-denim bg-denim-soft text-denim' : 'border-line bg-surface text-muted hover:border-denim')}
                 >
                   <Split className="size-4" aria-hidden />
                 </button>
@@ -844,23 +853,28 @@ export default function PosPage() {
 
           {mode === 'store' && (
             <div className="mb-3">
-              <div className="flex gap-1">
+              <div className="grid grid-cols-3 gap-2">
                 {([
-                  ['coupon', coupon ? `كوبون ${coupon.code}` : 'كوبون'],
-                  ['buyer', buyer.phone ? buyer.name || buyer.phone : 'عميل'],
-                  ['seller', sellerId ? (staff?.find((entry) => entry.id === sellerId)?.name ?? 'بائع') : 'بائع'],
-                ] as const).map(([key, label]) => (
+                  ['coupon', coupon ? `كوبون ${coupon.code}` : 'كوبون', Ticket],
+                  ['buyer', buyer.phone ? buyer.name || buyer.phone : 'عميل', UserRound],
+                  ['seller', sellerId ? (staff?.find((entry) => entry.id === sellerId)?.name ?? 'بائع') : 'بائع', BadgeCheck],
+                ] as const).map(([key, label, Icon]) => (
                   <button
                     key={key}
                     type="button"
                     aria-expanded={extra === key}
                     onClick={() => setExtra(extra === key ? null : key)}
                     className={cx(
-                      'h-9 max-w-[36%] truncate rounded-tag px-3 text-sm font-medium transition-colors',
-                      (key === 'coupon' ? coupon : key === 'buyer' ? buyer.phone : sellerId) ? 'bg-denim-soft text-denim' : 'text-denim hover:bg-denim-soft',
+                      'flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-tag border px-2 text-[14px] font-semibold transition-colors',
+                      (key === 'coupon' ? coupon : key === 'buyer' ? buyer.phone : sellerId)
+                        ? 'border-denim bg-denim-soft text-denim-strong'
+                        : extra === key
+                          ? 'border-denim text-denim-strong'
+                          : 'border-dashed border-line-strong text-body hover:border-denim hover:text-denim-strong',
                     )}
                   >
-                    {label}
+                    <Icon className="size-4 shrink-0" aria-hidden />
+                    <span className="truncate">{label}</span>
                   </button>
                 ))}
               </div>
@@ -918,8 +932,9 @@ export default function PosPage() {
             </div>
           )}
 
-          <dl className="space-y-1 text-sm">
-            <div className="flex justify-between text-muted">
+          <div className="rounded-card bg-subtle px-3.5 py-3 ring-1 ring-line ring-inset">
+          <dl className="space-y-1.5 text-[14.5px]">
+            <div className="flex justify-between text-body">
               <dt>{num(pieces)} قطعة</dt>
               <dd className="num">{egp(subtotal)}</dd>
             </div>
@@ -961,9 +976,10 @@ export default function PosPage() {
             )}
           </dl>
 
-          <div className="mt-2 flex items-baseline justify-between border-t border-line-strong pt-2.5">
-            <span className="text-[17px] font-bold text-ink">الإجمالي</span>
-            <span className="num text-[26px] leading-8 font-bold text-ink">{egp(total)}</span>
+          <div className="mt-2.5 flex items-baseline justify-between border-t border-line-strong pt-2.5">
+            <span className="text-[16px] font-bold text-ink">الإجمالي</span>
+            <span className="num text-[28px] leading-9 font-bold text-ink">{egp(total)}</span>
+          </div>
           </div>
           <Button variant="primary" size="lg" busy={busy || charging} disabled={!canCheckout} onClick={() => (mode === 'store' && buyer.phone.trim().length < 8 ? setAsking(true) : checkout())} className="mt-3 h-14 w-full text-[17px] font-bold">
             {mode === 'store' ? 'تحصيل' : 'تسجيل طلب الشحن'}
