@@ -141,6 +141,8 @@ export function Shell({ children }: { children: ReactNode }) {
   };
 
   const current = items.find((item) => isActive(item.href));
+  // The cashier screen takes the whole window, like a till: no side rail and its own bar.
+  const bare = pathname.startsWith('/pos');
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
   return (
@@ -149,7 +151,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <ToastProvider>
           <div className="flex min-h-dvh flex-col lg:flex-row">
             {/* Desktop: the sections live on an ink rail down the side of the screen. */}
-            <aside className="hidden w-[15.5rem] shrink-0 flex-col bg-ink text-white lg:sticky lg:top-0 lg:flex lg:h-dvh print:hidden">
+            <aside className={cx('hidden w-[15.5rem] shrink-0 flex-col bg-ink text-white lg:sticky lg:top-0 lg:h-dvh print:hidden', !bare && 'lg:flex')}>
               <div className="px-5 pt-5">
                 <div className="flex items-center gap-3">
                   <BrandMark invert className="size-9" />
@@ -231,7 +233,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
             <div className="flex min-w-0 flex-1 flex-col">
               {/* Top bar: page name, search, notifications and the signed-in account. */}
-              <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface px-4 lg:px-6 print:hidden">
+              <header className={cx('sticky top-0 z-20 h-14 shrink-0 items-center gap-3 border-b border-line bg-surface px-4 lg:px-6 print:hidden', bare ? 'hidden' : 'flex')}>
                 <span className="flex items-center gap-2 lg:hidden">
                   <BrandMark className="size-8" />
                   <Wordmark className="text-sm text-ink" />
@@ -266,11 +268,11 @@ export function Shell({ children }: { children: ReactNode }) {
                 </div>
               </header>
 
-              <main className="min-w-0 flex-1 pb-16 lg:px-6 lg:pt-5 lg:pb-5">{children}</main>
+              <main className={cx('min-w-0 flex-1', !bare && 'pb-16 lg:px-6 lg:pt-5 lg:pb-5')}>{children}</main>
             </div>
 
             {/* Phone: the four everyday sections, and everything else one tap away. */}
-            <nav className="fixed inset-x-0 bottom-0 z-20 flex h-16 border-t border-line bg-surface lg:hidden print:hidden" aria-label="الأقسام">
+            <nav className={cx('fixed inset-x-0 bottom-0 z-20 h-16 border-t border-line bg-surface lg:hidden print:hidden', bare ? 'hidden' : 'flex')} aria-label="الأقسام">
               {items
                 .filter((item) => item.primary)
                 .map((item) => {

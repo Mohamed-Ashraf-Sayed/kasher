@@ -2,8 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
-import { ArrowRight, CloudOff, Minus, Plus, Printer, ScanBarcode, Split, Store, Trash2, Truck } from 'lucide-react';
-import { ApiError, api, fetcher } from '@/lib/api';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { ArrowRight, CloudOff, FilePlus2, LayoutDashboard, Layers, LogOut, Minus, Plus, Printer, RefreshCw, ScanBarcode, ShoppingBag, Split, Store, Trash2, Truck } from 'lucide-react';
+import { ApiError, api, fetcher, session } from '@/lib/api';
 import { flushQueue, offlineQueue, type QueuedSale } from '@/lib/offline';
 import { printReceipt, printerSettings } from '@/lib/printer';
 import { cleanScan, isScanEnd, scannerSettings } from '@/lib/devices';
@@ -11,7 +13,7 @@ import { useScannerCapture } from '@/lib/use-scanner';
 import { useUser } from '@/components/shell';
 import { egp, num, paymentLabels, priceNow, saleNumber, orderNumber, formatDateTime, sum } from '@/lib/format';
 import type { Customer, LoyaltySettings, OnlineOrder, PaymentMethod, Product, Sale, StoreSettings, Variant } from '@/lib/types';
-import { Button, Empty, Field, Input, Loading, Modal, Select, Swatch, cx, useAction, useToast } from '@/components/ui';
+import { BrandMark, Wordmark, Button, Empty, Field, Input, Loading, Modal, Select, Swatch, cx, useAction, useToast } from '@/components/ui';
 import { VariantMatrix, matrixFromVariants } from '@/components/matrix';
 import { ProductVisual } from '@/components/product-tile';
 import { Receipt } from '@/components/receipt';
@@ -429,28 +431,42 @@ export default function PosPage() {
       : customer.customerName.trim().length > 1 && customer.phone.trim().length >= 8 && customer.address.trim().length > 2);
 
   return (
-    <div className="flex flex-col gap-4 xl:h-[calc(100dvh-6rem)] xl:flex-row">
-      <section className="flex min-w-0 flex-1 flex-col px-4 pt-2 lg:px-0 xl:overflow-hidden">
-        <div className="relative">
-          <ScanBarcode className="pointer-events-none absolute start-4 top-1/2 size-5 -translate-y-1/2 text-muted" aria-hidden />
-          <input
-            ref={scanner}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              // A scanner set to end with Tab must not carry the cursor out of the box.
-              if (!isScanEnd(event.key, scannerSettings()) || (event.key === 'Tab' && !query.trim())) return;
-              event.preventDefault();
-              scan();
-            }}
-            aria-label="امسح الباركود أو ابحث عن موديل"
-            placeholder="امسح الباركود، أو اكتب اسم الموديل أو كوده"
-            className="h-12 w-full rounded-[10px] border border-line-strong bg-surface ps-12 pe-4 text-base shadow-xs placeholder:text-faint focus:border-denim focus:outline-none focus:ring-4 focus:ring-denim/10"
-          />
+    <div className="flex h-dvh flex-col bg-canvas">
+      <PosBar
+        cashier={user.name}
+        shiftOpen={shift === undefined ? null : Boolean(shift)}
+        openCount={parked.length}
+        canPark={cart.length > 0 && mode === 'store'}
+        onNew={park}
+        onOpenList={() => setShowParked(true)}
+      />
+      <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex gap-2 px-3 pt-3">
+          <div className="relative min-w-0 flex-1">
+            <ScanBarcode className="pointer-events-none absolute start-4 top-1/2 size-5 -translate-y-1/2 text-muted" aria-hidden />
+            <input
+              ref={scanner}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                // A scanner set to end with Tab must not carry the cursor out of the box.
+                if (!isScanEnd(event.key, scannerSettings()) || (event.key === 'Tab' && !query.trim())) return;
+                event.preventDefault();
+                scan();
+              }}
+              aria-label="امسح الباركود أو ابحث عن موديل"
+              placeholder="امسح الباركود، أو اكتب اسم الموديل أو كوده"
+              className="h-12 w-full rounded-tag border border-line-strong bg-surface ps-12 pe-4 text-base placeholder:text-faint focus:border-ink focus:outline-none focus:ring-[3px] focus:ring-ink/10"
+            />
+          </div>
+          <button type="button" onClick={() => mutate()} aria-label="حدّث الموديلات" title="حدّث الموديلات" className="flex size-12 shrink-0 items-center justify-center rounded-tag border border-line-strong bg-surface text-body hover:text-ink active:scale-[0.97]">
+            <RefreshCw className="size-[18px]" aria-hidden />
+          </button>
         </div>
 
         {queue.length > 0 && (
-          <div className="mt-3 rounded-tag border border-warn/40 bg-warn-soft px-4 py-2.5 text-sm text-warn" role="status">
+          <div className="mx-3 mt-3 rounded-tag border border-warn/40 bg-warn-soft px-4 py-2.5 text-sm text-warn" role="status">
             <p className="flex items-center gap-2 font-medium">
               <CloudOff className="size-4" aria-hidden />
               {num(queue.length)} فاتورة محفوظة على الجهاز ومستنية تتبعت للسيرفر
@@ -475,7 +491,7 @@ export default function PosPage() {
         )}
 
         {categories.length > 0 && (
-          <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label="الأقسام">
+          <div className="flex shrink-0 gap-2 overflow-x-auto px-3 py-3" role="group" aria-label="الأقسام">
             {['', ...categories].map((name) => (
               <button
                 key={name || 'all'}
@@ -483,23 +499,26 @@ export default function PosPage() {
                 aria-pressed={category === name}
                 onClick={() => setCategory(name)}
                 className={cx(
-                  'h-8 shrink-0 rounded-full border px-3.5 text-[13px] font-medium transition-colors',
-                  category === name ? 'border-ink bg-ink text-white' : 'border-line bg-surface text-body hover:border-line-strong hover:text-ink',
+                  'flex h-12 shrink-0 items-center gap-2 rounded-tag border px-4 text-[15px] font-semibold transition-colors select-none active:scale-[0.98]',
+                  category === name ? 'border-ink bg-ink text-white' : 'border-line-strong bg-surface text-ink hover:bg-hover',
                 )}
               >
-                {name || 'كل الأقسام'}
+                {name || 'الكل'}
+                <span className={cx('num text-[12px] font-medium', category === name ? 'text-white/70' : 'text-muted')}>
+                  {num(name ? (products ?? []).filter((product) => product.category?.name === name).length : (products ?? []).length)}
+                </span>
               </button>
             ))}
           </div>
         )}
 
-        <div className={cx('mt-4 flex-1 xl:overflow-y-auto xl:pb-0', cart.length > 0 && 'pb-16')}>
+        <div className={cx('min-h-0 flex-1 overflow-y-auto px-3 pb-3', categories.length === 0 && 'pt-3', cart.length > 0 && 'max-xl:pb-20')}>
           {!products ? (
             <Loading />
           ) : visible.length === 0 ? (
             <Empty title="مفيش موديل بالاسم ده" hint="جرّب كود الموديل، أو امسح الباركود اللي على التيكت." />
           ) : (
-            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-4">
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3 lg:grid-cols-[repeat(auto-fill,minmax(172px,1fr))]">
               {visible.map((product) => {
                 const stock = sum(product.variants, (variant) => variant.quantity);
                 return (
@@ -508,21 +527,25 @@ export default function PosPage() {
                       type="button"
                       disabled={stock === 0}
                       onClick={() => setPicking(product)}
-                      className="group block w-full overflow-hidden rounded-card border border-line bg-surface text-start shadow-xs transition-[border-color,box-shadow] hover:border-denim hover:shadow-card disabled:opacity-55"
+                      aria-label={`${product.name}، ${egp(priceNow(product))}`}
+                      className="group flex h-full w-full flex-col overflow-hidden rounded-card border border-line bg-surface text-start transition-transform select-none hover:border-ink active:scale-[0.97] disabled:opacity-55"
                     >
-                      <ProductVisual product={product} className="h-20 w-full" />
-                      <div className="p-3">
-                        <p className="num text-xs text-muted">{product.modelCode}</p>
-                        <p className="mt-0.5 truncate text-sm font-semibold text-ink">{product.name}</p>
-                        <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2">
-                          <span className="num text-[15px] font-semibold whitespace-nowrap text-ink">
-                            {egp(priceNow(product))}
-                            {product.salePrice && <s className="ms-1.5 text-sm font-normal text-muted">{num(product.price)}</s>}
-                          </span>
-                          <span className={cx('text-xs whitespace-nowrap', stock === 0 ? 'font-medium text-selvedge' : 'text-muted')}>
-                            {stock === 0 ? 'خلص' : `${num(stock)} قطعة`}
-                          </span>
+                      <div className="relative w-full bg-subtle">
+                        <ProductVisual product={product} className="aspect-[4/3] w-full" />
+                        <span className={cx('num absolute start-1.5 top-1.5 rounded-[6px] px-1.5 py-0.5 text-[11.5px] font-semibold', stock === 0 ? 'bg-selvedge text-white' : 'bg-surface/90 text-ink')}>
+                          {stock === 0 ? 'خلص' : `${num(stock)} قطعة`}
+                        </span>
+                        {product.salePrice && <span className="absolute end-1.5 top-1.5 rounded-[6px] bg-ink px-1.5 py-0.5 text-[11.5px] font-semibold text-white">عرض</span>}
+                      </div>
+                      <div className="flex flex-1 flex-col justify-between gap-1 p-2.5">
+                        <div>
+                          <p className="line-clamp-2 text-[15px] leading-snug font-bold text-ink">{product.name}</p>
+                          <p className="num mt-0.5 text-[12px] text-muted">{product.modelCode}</p>
                         </div>
+                        <p className="num text-[16px] font-bold whitespace-nowrap text-camel">
+                          {egp(priceNow(product))}
+                          {product.salePrice && <s className="ms-1.5 text-[13px] font-normal text-muted">{num(product.price)}</s>}
+                        </p>
                       </div>
                     </button>
                   </li>
@@ -537,7 +560,7 @@ export default function PosPage() {
         <button
           type="button"
           onClick={() => setCartOpen(true)}
-          className="animate-rise fixed inset-x-3 bottom-[4.75rem] z-10 flex h-13 items-center justify-between rounded-tag bg-denim px-5 font-display text-lg text-white shadow-lift lg:start-[18.5rem] lg:bottom-4 xl:hidden"
+          className="animate-rise fixed inset-x-3 bottom-3 z-10 flex h-14 items-center justify-between rounded-tag bg-denim px-5 text-lg font-bold text-white shadow-lift xl:hidden"
         >
           <span>الفاتورة — {num(pieces)} قطعة</span>
           <span className="num">{egp(total)}</span>
@@ -546,25 +569,24 @@ export default function PosPage() {
 
       <aside
         className={cx(
-          'w-full shrink-0 flex-col bg-surface xl:static xl:z-auto xl:flex xl:w-[400px] xl:overflow-hidden xl:rounded-card xl:shadow-xs',
+          'w-full shrink-0 flex-col bg-surface xl:static xl:z-auto xl:flex xl:w-[26.5rem] xl:overflow-hidden xl:border-s xl:border-line',
           cartOpen ? 'animate-rise fixed inset-0 z-30 flex' : 'hidden',
         )}
         aria-label="الفاتورة"
       >
-        <div className="flex items-center justify-between border-b border-line px-4 py-2.5 xl:hidden">
-          <h2 className="text-lg font-semibold">الفاتورة</h2>
-          <Button size="sm" onClick={() => setCartOpen(false)}>
+        <div className="flex items-center justify-between gap-3 px-3 pt-3">
+          <h2 className="text-[17px] font-bold text-ink">
+            الفاتورة
+            {cart.length > 0 && <span className="num ms-2 text-[13px] font-medium text-muted">{num(pieces)} قطعة</span>}
+          </h2>
+          <Button size="sm" className="xl:hidden" onClick={() => setCartOpen(false)}>
             <ArrowRight className="size-4" aria-hidden />
             كمّل اختيار
           </Button>
         </div>
-        {/* Several invoices open at once: start a new one without closing this one, and jump between them. */}
-        <div className="mx-3 mt-3 flex items-center gap-2">
-          <Button size="sm" className="shrink-0" disabled={cart.length === 0 || mode !== 'store'} onClick={park}>
-            <Plus className="size-4" aria-hidden />
-            فاتورة جديدة
-          </Button>
-          <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto" role="list" aria-label="الفواتير المفتوحة">
+        {/* Several invoices open at once: jump between them from here; a new one starts from the bar above. */}
+        {parked.length > 0 && (
+          <div className="mx-3 mt-2 flex gap-1.5 overflow-x-auto" role="list" aria-label="الفواتير المفتوحة">
             {parked.map((entry, index) => (
               <button
                 key={entry.id}
@@ -572,20 +594,15 @@ export default function PosPage() {
                 role="listitem"
                 onClick={() => resume(entry)}
                 title={entry.cart.map((line) => line.name).join('، ')}
-                className="flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] bg-denim-soft px-2.5 text-[13px] font-medium text-denim transition-colors hover:bg-denim hover:text-white"
+                className="flex h-9 shrink-0 items-center gap-1.5 rounded-tag bg-camel-soft px-2.5 text-[13px] font-semibold text-camel transition-colors hover:bg-ink hover:text-white"
               >
                 <span className="max-w-24 truncate">{entry.buyer.name || `فاتورة ${num(parked.length - index)}`}</span>
                 <span className="num text-[11.5px] opacity-80">{num(sum(entry.cart, (line) => (line.unitPrice - line.unitDiscount) * line.quantity))}</span>
               </button>
             ))}
           </div>
-          {parked.length > 0 && (
-            <Button size="sm" variant="quiet" className="shrink-0" aria-label="كل الفواتير المفتوحة" onClick={() => setShowParked(true)}>
-              <span className="num rounded-full bg-denim px-1.5 text-[11px] leading-5 text-white">{parked.length}</span>
-            </Button>
-          )}
-        </div>
-        <div className="m-3 grid grid-cols-2 gap-1 rounded-[10px] bg-canvas p-1" role="group" aria-label="نوع العملية">
+        )}
+        <div className="m-3 grid grid-cols-2 gap-2" role="group" aria-label="نوع العملية">
           {([
             ['store', 'بيع في المحل', Store],
             ['online', 'طلب شحن', Truck],
@@ -596,19 +613,22 @@ export default function PosPage() {
               aria-pressed={mode === value}
               onClick={() => setMode(value)}
               className={cx(
-                'flex h-8 items-center justify-center gap-2 rounded-tag text-[13px] font-medium transition-colors',
-                mode === value ? 'bg-ink text-white' : 'text-body hover:bg-hover',
+                'flex h-12 items-center justify-center gap-2 rounded-tag border text-[15px] font-semibold transition-colors select-none active:scale-[0.98]',
+                mode === value ? 'border-ink bg-ink text-white' : 'border-line-strong bg-surface text-ink hover:bg-hover',
               )}
             >
-              <Icon className="size-4" aria-hidden />
+              <Icon className="size-[18px]" aria-hidden />
               {label}
             </button>
           ))}
         </div>
 
-        <div className="flex-1 overflow-y-auto">
+        <div className="flex-1 overflow-y-auto border-t border-line">
           {cart.length === 0 ? (
-            <Empty title="الفاتورة فاضية" hint="امسح باركود أول قطعة، أو اختار الموديل ومقاسه من القايمة." />
+            <div className="flex h-full min-h-40 flex-col items-center justify-center gap-3 px-6 text-center text-muted">
+              <ShoppingBag className="size-10" strokeWidth={1.4} aria-hidden />
+              <p className="text-[14px]">امسح باركود القطعة، أو اضغط على الموديل واختار مقاسه</p>
+            </div>
           ) : (
             <ul className="divide-y divide-line">
               {cart.map((line) => (
@@ -899,13 +919,17 @@ export default function PosPage() {
             )}
           </dl>
 
-          <Button variant="primary" size="lg" busy={busy || charging} disabled={!canCheckout} onClick={() => (mode === 'store' && buyer.phone.trim().length < 8 ? setAsking(true) : checkout())} className="mt-3 w-full justify-between">
-            <span>{mode === 'store' ? 'تحصيل' : 'تسجيل طلب الشحن'}</span>
-            <span className="num">{egp(total)}</span>
+          <div className="mt-2 flex items-baseline justify-between border-t border-line-strong pt-2.5">
+            <span className="text-[17px] font-bold text-ink">الإجمالي</span>
+            <span className="num text-[26px] leading-8 font-extrabold text-ink">{egp(total)}</span>
+          </div>
+          <Button variant="primary" size="lg" busy={busy || charging} disabled={!canCheckout} onClick={() => (mode === 'store' && buyer.phone.trim().length < 8 ? setAsking(true) : checkout())} className="mt-3 h-14 w-full text-[17px] font-bold">
+            {mode === 'store' ? 'تحصيل' : 'تسجيل طلب الشحن'}
           </Button>
         </div>
         )}
       </aside>
+      </div>
 
       {picking && (
         <VariantPicker
@@ -972,6 +996,63 @@ export default function PosPage() {
         </Modal>
       )}
     </div>
+  );
+}
+
+/** The till's own bar: the shop's mark, who is on the till, and the few things a cashier reaches for. */
+function PosBar({ cashier, shiftOpen, openCount, canPark, onNew, onOpenList }: { cashier: string; shiftOpen: boolean | null; openCount: number; canPark: boolean; onNew: () => void; onOpenList: () => void }) {
+  const router = useRouter();
+  const [clock, setClock] = useState('');
+  useEffect(() => {
+    const tick = () => setClock(new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' }).format(new Date()));
+    tick();
+    const timer = window.setInterval(tick, 20_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const ghost = 'flex h-9 shrink-0 items-center gap-1.5 rounded-tag border border-white/15 px-3 text-[13.5px] font-semibold text-white transition-colors hover:bg-white/10 disabled:opacity-40';
+  return (
+    <header className="flex h-14 shrink-0 items-center gap-2 border-b-[3px] border-camel-bright bg-ink px-3 text-white print:hidden">
+      <BrandMark invert className="size-8" />
+      <Wordmark className="text-[16px]" />
+      <div className="ms-3 hidden min-w-0 items-center gap-3 text-[12.5px] text-white/55 md:flex">
+        <span className="truncate">
+          الكاشير: <b className="font-semibold text-white">{cashier || '\u00a0'}</b>
+        </span>
+        <span className="num">{clock}</span>
+      </div>
+      <div className="ms-auto flex min-w-0 items-center gap-1.5">
+        {shiftOpen !== null && (
+          <Link href="/shift" className={ghost}>
+            <span className={cx('size-2 rounded-full', shiftOpen ? 'bg-[#4fd08c]' : 'bg-white/35')} aria-hidden />
+            <span className="hidden sm:inline">{shiftOpen ? 'الوردية مفتوحة' : 'مفيش وردية'}</span>
+          </Link>
+        )}
+        <button type="button" disabled={!canPark} onClick={onNew} className="flex h-9 shrink-0 items-center gap-1.5 rounded-tag bg-camel-bright px-3 text-[13.5px] font-bold text-ink transition-colors hover:bg-[#e2b672] disabled:opacity-45">
+          <FilePlus2 className="size-4" aria-hidden />
+          <span className="hidden sm:inline">فاتورة جديدة</span>
+        </button>
+        <button type="button" disabled={openCount === 0} onClick={onOpenList} className={ghost} aria-label="الفواتير المفتوحة">
+          <Layers className="size-4" aria-hidden />
+          <span className="hidden lg:inline">الفواتير المفتوحة</span>
+          {openCount > 0 && <span className="num rounded-[5px] bg-camel-bright px-1.5 text-[11px] leading-5 font-bold text-ink">{openCount}</span>}
+        </button>
+        <Link href="/" aria-label="باقي السيستم" title="باقي السيستم" className="flex size-9 shrink-0 items-center justify-center rounded-tag text-white/70 hover:bg-white/10 hover:text-white">
+          <LayoutDashboard className="size-[18px]" aria-hidden />
+        </Link>
+        <button
+          type="button"
+          aria-label="تسجيل الخروج"
+          title="تسجيل الخروج"
+          onClick={() => {
+            session.clear();
+            router.replace('/login');
+          }}
+          className="flex size-9 shrink-0 items-center justify-center rounded-tag text-white/70 hover:bg-white/10 hover:text-white"
+        >
+          <LogOut className="size-[18px]" aria-hidden />
+        </button>
+      </div>
+    </header>
   );
 }
 
