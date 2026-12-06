@@ -95,7 +95,7 @@ td:nth-child(n+3){font-variant-numeric:tabular-nums;white-space:nowrap}tfoot td{
         )}
       </div>
 
-      <div className="mt-4 max-h-[46vh] overflow-auto rounded-[14px] border border-line">
+      <div className="mt-4 max-h-[46vh] overflow-auto rounded-[10px] border border-line">
         {!data ? (
           <Loading />
         ) : data.rows.length === 0 ? (

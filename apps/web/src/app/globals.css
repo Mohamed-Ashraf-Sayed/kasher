@@ -1,56 +1,65 @@
 @import "tailwindcss";
 
 /*
- * VERO design system.
- * Floating white panels on a cool grey canvas, generous rounding, quiet hairlines,
- * one confident blue for actions and the highlighted data point, ink in three strengths.
+ * VERO design system — «أتيليه».
+ * The shop's own mark is a black wordmark, so the system is black and white: an ink side rail,
+ * white work surfaces edged with hairlines instead of shadows, and one camel accent
+ * (the colour of a hang-tag string) for the marker, counters and the highlighted data point.
  */
 @theme {
   /* Surfaces */
-  --color-canvas: #eef1f6;
+  --color-canvas: #f3f3f1;
   --color-surface: #ffffff;
-  --color-subtle: #f5f7fa;
-  --color-line: #eaedf2;
-  --color-line-strong: #dfe3ea;
-  --color-hover: #f3f5f9;
+  --color-subtle: #f6f6f4;
+  --color-line: #e7e7e3;
+  --color-line-strong: #d8d8d2;
+  --color-hover: #f1f1ee;
 
   /* Text */
-  --color-ink: #16191f;
-  --color-body: #3a404b;
-  --color-muted: #6b7280;
-  --color-faint: #9aa1ad;
+  --color-ink: #131416;
+  --color-body: #3b3d41;
+  --color-muted: #62656b;
+  --color-faint: #9a9da2;
 
-  /* Brand blue: primary actions, selection, the highlighted bar */
-  --color-denim: #2f6fed;
-  --color-denim-strong: #2259cc;
-  --color-denim-soft: #eaf1ff;
-  --color-denim-deep: #16191f;
+  /* Primary: ink. Actions, selection and links are black, as on the shop's tags. */
+  --color-denim: #131416;
+  --color-denim-strong: #000000;
+  --color-denim-soft: #eeeeea;
+  --color-denim-deep: #131416;
+
+  /* The one accent: camel. `camel` is safe as text on white, `camel-bright` is for the ink rail. */
+  --color-camel: #8f611f;
+  --color-camel-bright: #d6a65c;
+  --color-camel-soft: #f6eedf;
+  --color-chart: #b5803a;
+  --color-chart-soft: #e9d3ae;
 
   /* States */
-  --color-selvedge: #e5484d;
-  --color-selvedge-soft: #fdecec;
-  --color-ok: #1a9e5c;
-  --color-ok-soft: #e7f7ee;
-  --color-warn: #c2770e;
-  --color-warn-soft: #fff4e2;
+  --color-selvedge: #c8322b;
+  --color-selvedge-soft: #fbeae8;
+  --color-ok: #1b8a53;
+  --color-ok-soft: #e6f4ec;
+  --color-warn: #a4660b;
+  --color-warn-soft: #fbf0dc;
 
   /* Chart series in fixed order */
-  --color-series-1: #2f6fed;
-  --color-series-2: #0ea5b7;
-  --color-series-3: #e08a00;
-  --color-series-4: #e0457b;
+  --color-series-1: #b5803a;
+  --color-series-2: #131416;
+  --color-series-3: #2c7a7b;
+  --color-series-4: #c2476b;
 
-  /* Inter for Latin and figures; Arabic falls through to IBM Plex Sans Arabic. */
-  --font-sans: var(--font-inter), var(--font-plex), system-ui, sans-serif;
-  --font-display: var(--font-inter), var(--font-plex), system-ui, sans-serif;
-  --font-mono: var(--font-inter), var(--font-plex), ui-monospace, monospace;
+  /* Cairo for Arabic and Latin alike, with figures of equal width where columns need them. */
+  --font-sans: var(--font-cairo), system-ui, sans-serif;
+  --font-display: var(--font-cairo), system-ui, sans-serif;
+  --font-mono: var(--font-cairo), ui-monospace, monospace;
 
-  --radius-tag: 10px;
-  --radius-card: 20px;
-  --shadow-xs: 0 1px 2px rgb(16 24 40 / 0.03);
-  --shadow-card: 0 1px 3px rgb(16 24 40 / 0.05), 0 12px 32px -16px rgb(16 24 40 / 0.12);
+  --radius-tag: 8px;
+  --radius-card: 12px;
+  /* Panels sit on the canvas by a hairline, not a shadow. */
+  --shadow-xs: 0 0 0 1px var(--color-line);
+  --shadow-card: 0 0 0 1px var(--color-line), 0 8px 24px -16px rgb(19 20 22 / 0.18);
   --shadow-control: 0 0 0 1px var(--color-line-strong);
-  --shadow-lift: 0 24px 60px -18px rgb(16 24 40 / 0.28), 0 0 0 1px rgb(16 24 40 / 0.05);
+  --shadow-lift: 0 24px 60px -20px rgb(19 20 22 / 0.35), 0 0 0 1px rgb(19 20 22 / 0.08);
 }
 
 html {
@@ -61,7 +70,7 @@ html {
 body {
   font-family: var(--font-sans);
   font-size: 14px;
-  line-height: 1.55;
+  line-height: 1.6;
   font-feature-settings: 'tnum' 0;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -96,6 +105,12 @@ h1, h2, h3 {
 /* Kept as a hook for the login artwork only. */
 .selvedge {
   background: var(--color-denim);
+}
+
+/* The signature: a line of stitches, as on a sewn label. */
+.stitch {
+  height: 2px;
+  background: repeating-linear-gradient(90deg, currentColor 0 7px, transparent 7px 12px);
 }
 
 /* Receipt paper edge. */
@@ -227,3 +242,4 @@ input[type='number']::-webkit-inner-spin-button {
   stroke-dasharray: 1;
   animation: draw-line 0.9s cubic-bezier(0.3, 0.7, 0.2, 1) both;
 }
+

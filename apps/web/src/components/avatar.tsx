@@ -2,7 +2,7 @@ import { cx } from './ui';
 
 /** Soft background and figure colour pairs; each person always gets the same one. */
 const tones = [
-  { background: '#dbe6ff', figure: '#2f6fed', shade: '#1f4fc0' },
+  { background: '#ecdcc0', figure: '#a8742f', shade: '#7d5520' },
   { background: '#d5f2e6', figure: '#1a9e5c', shade: '#127a46' },
   { background: '#ffe7cc', figure: '#d9822b', shade: '#a85f17' },
   { background: '#fbdde3', figure: '#d6456a', shade: '#a82e4f' },

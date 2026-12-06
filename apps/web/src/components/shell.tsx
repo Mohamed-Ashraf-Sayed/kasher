@@ -147,54 +147,58 @@ export function Shell({ children }: { children: ReactNode }) {
     <UserContext.Provider value={user}>
       <OfflineSupport>
         <ToastProvider>
-          <div className="flex min-h-dvh flex-col gap-4 lg:flex-row lg:p-4">
-            {/* Desktop: the sections live in a floating panel. */}
-            <aside className="hidden w-[16.5rem] shrink-0 flex-col rounded-card bg-surface shadow-xs lg:sticky lg:top-4 lg:flex lg:h-[calc(100dvh-2rem)] print:hidden">
-              <div className="flex items-center gap-3 px-5 pt-6 pb-5">
-                <BrandMark className="size-10 rounded-[11px]" />
-                <div className="leading-tight">
-                  <Wordmark className="text-[19px] tracking-[0.06em] text-ink" />
-                  <p className="text-[12px] text-muted">نقطة البيع والمخزون</p>
+          <div className="flex min-h-dvh flex-col lg:flex-row">
+            {/* Desktop: the sections live on an ink rail down the side of the screen. */}
+            <aside className="hidden w-[15.5rem] shrink-0 flex-col bg-ink text-white lg:sticky lg:top-0 lg:flex lg:h-dvh print:hidden">
+              <div className="px-5 pt-5">
+                <div className="flex items-center gap-3">
+                  <BrandMark invert className="size-9" />
+                  <div className="leading-tight">
+                    <Wordmark className="text-[18px] text-white" />
+                    <p className="text-[11.5px] text-white/50">نقطة البيع والمخزون</p>
+                  </div>
                 </div>
+                {/* The one flourish: a row of stitches, as on the label sewn into a collar. */}
+                <div className="stitch mt-4 text-camel-bright/70" aria-hidden />
               </div>
 
-              <nav className="flex-1 overflow-y-auto px-4 pb-4" aria-label="الأقسام">
+              <nav className="flex-1 overflow-y-auto px-3 pt-3 pb-4" aria-label="الأقسام">
                 {groups.map((group) => {
                   const key = group.title ?? 'home';
                   const closed = collapsed[key];
                   return (
-                    <div key={key} className="mb-3 border-b border-line pb-3 last:border-0">
+                    <div key={key} className="mb-2">
                       {group.title && (
                         <button
                           type="button"
                           onClick={() => setCollapsed({ ...collapsed, [key]: !closed })}
                           aria-expanded={!closed}
-                          className="mb-1 flex w-full items-center justify-between px-2 py-1 text-[13px] text-muted hover:text-ink"
+                          className="mt-2 mb-1 flex w-full items-center justify-between px-3 py-1 text-[12px] font-semibold text-white/45 hover:text-white/80"
                         >
                           {group.title}
-                          <ChevronDown className={cx('size-4 transition-transform', closed && 'rotate-90')} aria-hidden />
+                          <ChevronDown className={cx('size-3.5 transition-transform', closed && 'rotate-90')} aria-hidden />
                         </button>
                       )}
                       {!closed && (
-                        <ul className="space-y-1">
+                        <ul className="space-y-0.5">
                           {group.items.map((item) => {
                             const active = isActive(item.href);
                             const pending = pendingFor(item);
                             return (
                               <li key={item.href} className="relative">
-                                {active && <span className="absolute -start-4 top-2 bottom-2 w-[3px] rounded-e-full bg-denim" aria-hidden />}
+                                {active && <span className="absolute -start-3 top-1.5 bottom-1.5 w-[3px] rounded-e-full bg-camel-bright" aria-hidden />}
                                 <Link
                                   href={item.href}
                                   aria-current={active ? 'page' : undefined}
                                   className={cx(
-                                    'flex h-11 items-center gap-3 rounded-[12px] px-3 text-[15px] transition-colors',
-                                    active ? 'bg-subtle font-medium text-ink' : 'text-body hover:bg-subtle hover:text-ink',
+                                    'flex h-10 items-center gap-3 rounded-tag px-3 text-[14.5px] transition-colors',
+                                    active ? 'bg-white/10 font-semibold text-white' : 'text-white/70 hover:bg-white/5 hover:text-white',
                                   )}
                                 >
-                                  <item.icon className={cx('size-5 shrink-0', active ? 'text-ink' : 'text-muted')} strokeWidth={1.7} aria-hidden />
+                                  <item.icon className={cx('size-[18px] shrink-0', active ? 'text-camel-bright' : 'text-white/50')} strokeWidth={1.8} aria-hidden />
                                   <span className="flex-1 truncate">{item.label}</span>
                                   {pending > 0 && (
-                                    <span className="num flex h-5 min-w-5 items-center justify-center rounded-full bg-denim px-1.5 text-[11px] font-semibold text-white" aria-label={`${pending} طلب جديد`}>
+                                    <span className="num flex h-5 min-w-5 items-center justify-center rounded-[6px] bg-camel-bright px-1.5 text-[11px] font-bold text-ink" aria-label={`${pending} طلب جديد`}>
                                       {pending}
                                     </span>
                                   )}
@@ -209,62 +213,60 @@ export function Shell({ children }: { children: ReactNode }) {
                 })}
               </nav>
 
-              {/* The till's state, where the reference keeps its promo card: the one thing a cashier must not forget. */}
+              {/* The till's state: the one thing a cashier must not forget. */}
               {canSell && shift !== undefined && (
-                <div className="mx-4 mb-4 rounded-[16px] bg-subtle p-4">
-                  <p className="flex items-center gap-2 text-[15px] font-semibold text-ink">
-                    <span className="relative flex size-2.5" aria-hidden>
-                      {shift && <span className="animate-ping-soft absolute inset-0 rounded-full bg-ok" />}
-                      <span className={cx('relative size-2.5 rounded-full', shift ? 'bg-ok' : 'bg-faint')} />
-                    </span>
-                    {shift ? 'الوردية مفتوحة' : 'مفيش وردية مفتوحة'}
-                  </p>
-                  <p className="mt-1 text-[12.5px] leading-relaxed text-muted">{shift ? 'متنساش تقفلها بعدّ الدرج آخر اليوم.' : 'افتح وردية برصيد الدرج عشان تبدأ تبيع.'}</p>
-                  <Link href="/shift" className="mt-3 flex h-10 items-center justify-center rounded-[12px] bg-denim text-sm font-medium text-white transition-colors hover:bg-denim-strong">
-                    {shift ? 'روح للوردية' : 'افتح وردية'}
-                  </Link>
-                </div>
+                <Link href="/shift" className="group mx-3 mb-3 flex items-center gap-3 rounded-tag border border-white/10 px-3 py-2.5 transition-colors hover:bg-white/5">
+                  <span className="relative flex size-2.5 shrink-0" aria-hidden>
+                    {shift && <span className="animate-ping-soft absolute inset-0 rounded-full bg-[#4fd08c]" />}
+                    <span className={cx('relative size-2.5 rounded-full', shift ? 'bg-[#4fd08c]' : 'bg-white/30')} />
+                  </span>
+                  <span className="min-w-0 flex-1 leading-tight">
+                    <span className="block text-[13.5px] font-semibold text-white">{shift ? 'الوردية مفتوحة' : 'مفيش وردية مفتوحة'}</span>
+                    <span className="block truncate text-[11.5px] text-white/50">{shift ? 'اقفلها بعدّ الدرج آخر اليوم' : 'افتح وردية عشان تبدأ تبيع'}</span>
+                  </span>
+                  <ChevronDown className="size-4 rotate-90 text-white/40 group-hover:text-white" aria-hidden />
+                </Link>
               )}
             </aside>
 
-            <div className="flex min-w-0 flex-1 flex-col gap-4">
+            <div className="flex min-w-0 flex-1 flex-col">
               {/* Top bar: page name, search, notifications and the signed-in account. */}
-              <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-4 bg-surface px-4 shadow-xs lg:top-4 lg:rounded-card lg:px-6 print:hidden">
+              <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface px-4 lg:px-6 print:hidden">
                 <span className="flex items-center gap-2 lg:hidden">
                   <BrandMark className="size-8" />
                   <Wordmark className="text-sm text-ink" />
                 </span>
-                <p className="hidden text-[19px] font-semibold text-ink lg:block" aria-hidden>{current?.label ?? 'VERO'}</p>
+                <p className="hidden text-[17px] font-bold text-ink lg:block" aria-hidden>{current?.label ?? 'VERO'}</p>
                 <button
                   type="button"
                   onClick={() => setSearching(true)}
-                  className="ms-auto flex h-10 items-center gap-2.5 rounded-[12px] bg-subtle px-3.5 text-[14px] text-muted transition-colors hover:text-ink lg:ms-4 lg:w-[26rem]"
+                  className="ms-auto flex h-9 items-center gap-2.5 rounded-tag border border-line bg-subtle px-3 text-[13.5px] text-muted transition-colors hover:border-line-strong hover:text-ink lg:ms-4 lg:w-[24rem]"
                 >
-                  <Search className="size-[18px] shrink-0" aria-hidden />
+                  <Search className="size-4 shrink-0" aria-hidden />
                   <span className="hidden flex-1 truncate text-start sm:block">ابحث عن موديل، باركود، أو شاشة…</span>
-                  <kbd dir="ltr" className="num hidden rounded-md bg-surface px-1.5 text-[11px] leading-5 text-muted shadow-xs lg:block">⌘ K</kbd>
+                  <kbd dir="ltr" className="num hidden rounded-[5px] border border-line bg-surface px-1.5 text-[11px] leading-5 text-muted lg:block">⌘ K</kbd>
                 </button>
                 <div className="hidden flex-1 lg:block" />
                 {user.id && <AlertsBell newOrders={counts?.new ?? 0} canSell={canSell} canReport={user.capabilities.includes('reports')} />}
                 {canSell && !pathname.startsWith('/pos') && (
-                  <Link href="/pos" className="hidden h-10 items-center gap-1.5 rounded-[12px] bg-denim px-4 text-sm font-medium text-white transition-colors hover:bg-denim-strong sm:inline-flex">
+                  <Link href="/pos" className="hidden h-9 items-center gap-1.5 rounded-tag bg-ink px-3.5 text-[13.5px] font-semibold text-white transition-colors hover:bg-black sm:inline-flex">
                     <Plus className="size-4" aria-hidden />
                     بيع جديد
                   </Link>
                 )}
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2.5 border-s border-line ps-3">
                   <MyPhoto user={user} onChange={setUser} />
                   <div className="hidden leading-tight xl:block">
                     <p className="text-[13px] font-semibold text-ink">{user.name || '\u00a0'}</p>
                     <p className="text-[11.5px] text-muted">{user.id ? roleLabels[user.role] : '\u00a0'}</p>
                   </div>
-                  <button type="button" onClick={signOut} aria-label="تسجيل الخروج" className="rounded-full p-2 text-muted hover:bg-subtle hover:text-ink">
+                  <button type="button" onClick={signOut} aria-label="تسجيل الخروج" className="rounded-tag p-2 text-muted hover:bg-subtle hover:text-ink">
                     <LogOut className="size-[18px]" />
                   </button>
                 </div>
               </header>
 
-              <main className="min-w-0 flex-1 pb-16 lg:pb-0">{children}</main>
+              <main className="min-w-0 flex-1 pb-16 lg:px-6 lg:pt-5 lg:pb-5">{children}</main>
             </div>
 
             {/* Phone: the four everyday sections, and everything else one tap away. */}

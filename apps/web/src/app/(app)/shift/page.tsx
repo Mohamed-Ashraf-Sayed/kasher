@@ -368,7 +368,7 @@ function DailyReport() {
             <div className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-4">
               <div className="col-span-2">
                 <p className="text-sm text-muted">صافي مبيعات المحل</p>
-                <p className="num mt-0.5 text-4xl font-semibold tracking-tight">{egp(report.net)}</p>
+                <p className="num mt-0.5 text-4xl font-semibold">{egp(report.net)}</p>
                 <p className="text-sm text-muted">
                   {num(report.sales.count)} فاتورة — {num(report.sales.pieces)} قطعة
                 </p>

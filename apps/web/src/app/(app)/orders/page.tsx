@@ -97,7 +97,7 @@ function Orders() {
         })}
       </div>
 
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-[14px] bg-surface p-2.5 shadow-xs">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-[10px] bg-surface p-2.5 shadow-xs">
         <h2 className="ps-2 text-[17px] font-semibold text-ink">{tabs.find((item) => item.key === tab)!.label}</h2>
         <SearchField value={query} onChange={setQuery} placeholder="اسم العميل، الموبايل، أو رقم التتبع" label="ابحث في الطلبات" className="w-full sm:w-80" />
       </div>

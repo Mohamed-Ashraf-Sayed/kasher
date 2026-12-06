@@ -292,7 +292,7 @@ function CompleteModal({ reservation, onClose, onDone }: { reservation: Reservat
           </li>
         ))}
       </ul>
-      <dl className="mt-3 space-y-1.5 rounded-[14px] bg-subtle px-4 py-3">
+      <dl className="mt-3 space-y-1.5 rounded-[10px] bg-subtle px-4 py-3">
         <div className="flex justify-between"><dt className="text-muted">الإجمالي</dt><dd className="num">{egp(reservation.total)}</dd></div>
         <div className="flex justify-between"><dt className="text-muted">العربون المدفوع</dt><dd className="num text-ok">{egp(reservation.deposit)}</dd></div>
         <div className="flex justify-between text-[17px] font-semibold"><dt>الباقي</dt><dd className="num">{egp(rest)}</dd></div>

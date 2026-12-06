@@ -10,9 +10,9 @@ export { cx };
 type ButtonVariant = 'primary' | 'secondary' | 'quiet' | 'danger';
 
 const buttonStyles: Record<ButtonVariant, string> = {
-  primary: 'bg-denim text-white shadow-[0_1px_2px_rgb(16_24_40/0.12)] hover:bg-denim-strong',
+  primary: 'bg-denim text-white hover:bg-denim-strong',
   secondary: 'bg-surface text-ink border border-line-strong hover:bg-subtle',
-  quiet: 'text-denim hover:bg-denim-soft',
+  quiet: 'text-ink hover:bg-denim-soft',
   danger: 'bg-surface text-selvedge border border-selvedge/25 hover:bg-selvedge-soft',
 };
 
@@ -31,8 +31,8 @@ export function Button({ variant = 'secondary', size = 'md', busy, className, ch
         'inline-flex items-center justify-center gap-2 rounded-tag font-medium whitespace-nowrap transition-colors',
         'disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none',
         size === 'sm' && 'h-8 px-3 text-[13px]',
-        size === 'md' && 'h-10 rounded-[12px] px-4 text-sm',
-        size === 'lg' && 'h-12 rounded-[14px] px-5 text-base font-semibold',
+        size === 'md' && 'h-10 px-4 text-sm',
+        size === 'lg' && 'h-12 px-5 text-base font-semibold',
         buttonStyles[variant],
         className,
       )}
@@ -45,7 +45,7 @@ export function Button({ variant = 'secondary', size = 'md', busy, className, ch
 }
 
 const fieldBox =
-  'h-10 w-full rounded-tag border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-faint focus:border-denim focus:outline-none focus:ring-4 focus:ring-denim-soft disabled:bg-subtle disabled:text-muted';
+  'h-10 w-full rounded-tag border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-faint focus:border-ink focus:outline-none focus:ring-[3px] focus:ring-ink/10 disabled:bg-subtle disabled:text-muted';
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -81,7 +81,7 @@ const tones: Record<Tone, string> = {
 
 export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
   return (
-    <span className={cx('inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset', tones[tone])}>
+    <span className={cx('inline-flex items-center gap-1 rounded-[6px] px-2 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset', tones[tone])}>
       {children}
     </span>
   );
@@ -101,8 +101,8 @@ export function PageHeader({ title, description, actions }: { title: string; des
   return (
     <header className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pt-2">
       <div className="min-w-0">
-        <h1 className="text-[24px] font-semibold tracking-tight text-ink">{title}</h1>
-        {description && <p className="mt-1 max-w-[72ch] text-[15px] text-muted">{description}</p>}
+        <h1 className="text-[22px] font-bold text-ink">{title}</h1>
+        {description && <p className="mt-0.5 max-w-[72ch] text-[14px] text-muted">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
@@ -130,28 +130,28 @@ export function StatCard({
       <div className="flex items-center gap-3">
         <span
           className={cx(
-            'flex size-10 shrink-0 items-center justify-center rounded-full',
+            'flex size-9 shrink-0 items-center justify-center rounded-tag',
             accent ? 'bg-denim text-white' : tone === 'alert' ? 'bg-selvedge-soft text-selvedge' : tone === 'warn' ? 'bg-warn-soft text-warn' : 'bg-subtle text-ink',
           )}
         >
           <Icon className="size-5" strokeWidth={1.8} />
         </span>
-        <h3 className="flex-1 text-[15px] font-medium text-ink">{label}</h3>
+        <h3 className="flex-1 text-[14px] font-medium text-body">{label}</h3>
       </div>
-      <p className="num mt-4 text-[28px] leading-9 font-medium tracking-tight text-ink">{value}</p>
+      <p className="num mt-4 text-[28px] leading-9 font-bold text-ink">{value}</p>
       {footer && <div className="mt-2 text-[13px] text-muted">{footer}</div>}
     </article>
   );
 }
 
 export function StatGrid({ children }: { children: ReactNode }) {
-  return <div className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{children}</div>;
+  return <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">{children}</div>;
 }
 
 /** Search box styled for toolbars. */
 export function SearchField({ value, onChange, placeholder, label, className }: { value: string; onChange: (value: string) => void; placeholder: string; label: string; className?: string }) {
   return (
-    <label className={cx('flex h-10 items-center gap-2 rounded-tag border border-line-strong bg-surface px-3 text-muted focus-within:border-denim focus-within:ring-4 focus-within:ring-denim-soft', className)}>
+    <label className={cx('flex h-10 items-center gap-2 rounded-tag border border-line-strong bg-surface px-3 text-muted focus-within:border-ink focus-within:ring-[3px] focus-within:ring-ink/10', className)}>
       <Search className="size-[18px] shrink-0" aria-hidden />
       <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={label} className="w-full min-w-0 bg-transparent text-[14px] text-ink placeholder:text-muted focus:outline-none" />
     </label>
@@ -162,8 +162,8 @@ export function SearchField({ value, onChange, placeholder, label, className }: 
 export function TableCard({ title, tools, children, className }: { title: string; tools?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={cx('rounded-card bg-surface p-3 shadow-xs sm:p-4', className)}>
-      <div className="flex flex-wrap items-center gap-2 rounded-[14px] bg-subtle p-2.5 sm:gap-3">
-        <h2 className="me-auto ps-2 text-[17px] font-semibold text-ink">{title}</h2>
+      <div className="flex flex-wrap items-center gap-2 border-b border-line pb-3 sm:gap-3">
+        <h2 className="me-auto ps-1 text-[16px] font-bold text-ink">{title}</h2>
         {tools}
       </div>
       <div className="mt-2">{children}</div>
@@ -176,9 +176,9 @@ export const table = {
   wrap: 'overflow-x-auto',
   table: 'w-full border-separate border-spacing-0 text-[14px]',
   headRow: 'bg-subtle',
-  th: 'px-4 py-3 text-start text-[13px] font-medium whitespace-nowrap text-muted first:rounded-s-[12px] last:rounded-e-[12px]',
+  th: 'border-b border-line-strong px-4 py-2.5 text-start text-[12.5px] font-semibold whitespace-nowrap text-muted',
   row: 'cursor-pointer transition-colors hover:bg-hover',
-  td: 'border-b border-line px-4 py-3.5 align-middle',
+  td: 'border-b border-line px-4 py-3 align-middle',
 };
 
 export function Panel({ className, children }: { className?: string; children: ReactNode }) {
@@ -190,7 +190,7 @@ export function PanelHeader({ title, hint, action }: { title: string; hint?: str
   return (
     <div className="flex items-center justify-between gap-3 px-6 pt-5 pb-3">
       <div className="min-w-0">
-        <h2 className="text-[17px] font-semibold text-ink">{title}</h2>
+        <h2 className="text-[16px] font-bold text-ink">{title}</h2>
         {hint && <p className="text-[12.5px] text-muted">{hint}</p>}
       </div>
       {action}
@@ -252,7 +252,7 @@ export function Modal({ title, onClose, children, footer, wide }: ModalProps) {
   }, [onClose]);
 
   return (
-    <div className="animate-fade fixed inset-0 z-40 flex items-end justify-center bg-ink/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-6" onMouseDown={onClose}>
+    <div className="animate-fade fixed inset-0 z-40 flex items-end justify-center bg-ink/55 p-0 sm:items-center sm:p-6" onMouseDown={onClose}>
       <div
         ref={panel}
         tabIndex={-1}
@@ -261,12 +261,12 @@ export function Modal({ title, onClose, children, footer, wide }: ModalProps) {
         aria-labelledby={titleId}
         onMouseDown={(event) => event.stopPropagation()}
         className={cx(
-          'animate-rise flex max-h-[92dvh] w-full flex-col rounded-t-[22px] bg-surface shadow-lift outline-none sm:rounded-[22px]',
+          'animate-rise flex max-h-[92dvh] w-full flex-col rounded-t-[16px] bg-surface shadow-lift outline-none sm:rounded-[10px]',
           wide ? 'sm:max-w-4xl' : 'sm:max-w-lg',
         )}
       >
         <div className="flex items-center justify-between border-b border-line px-6 py-4">
-          <h2 id={titleId} className="text-[18px] font-semibold">
+          <h2 id={titleId} className="text-[17px] font-bold">
             {title}
           </h2>
           <button type="button" onClick={onClose} aria-label="إغلاق" className="rounded-tag p-1.5 text-muted hover:bg-canvas hover:text-ink">
@@ -274,7 +274,7 @@ export function Modal({ title, onClose, children, footer, wide }: ModalProps) {
           </button>
         </div>
         <div className="overflow-y-auto px-6 py-5">{children}</div>
-        {footer && <div className="flex flex-wrap justify-end gap-2 rounded-b-[22px] border-t border-line bg-subtle px-6 py-3.5">{footer}</div>}
+        {footer && <div className="flex flex-wrap justify-end gap-2 rounded-b-[14px] border-t border-line bg-subtle px-6 py-3.5">{footer}</div>}
       </div>
     </div>
   );
@@ -343,24 +343,24 @@ export function useAction() {
 
 /** The VERO wordmark. One place, so the brand is drawn the same everywhere. */
 export function Wordmark({ className }: { className?: string }) {
-  return <span className={cx('font-bold tracking-[0.14em]', className)}>VERO</span>;
+  return <span dir="ltr" className={cx('font-extrabold tracking-[0.22em]', className)}>VERO</span>;
 }
 
-/** The mark used beside the wordmark and as the app icon. */
-export function BrandMark({ className }: { className?: string }) {
+/** The mark used beside the wordmark and as the app icon: the V cut like a collar, ink on white or white on ink. */
+export function BrandMark({ className, invert }: { className?: string; invert?: boolean }) {
   return (
-    <span className={cx('inline-flex items-center justify-center rounded-lg bg-gradient-to-br from-[#5b8cff] to-denim text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.25)]', className)} aria-hidden>
-      <svg viewBox="0 0 24 24" className="size-[58%]" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+    <span className={cx('inline-flex items-center justify-center rounded-[8px]', invert ? 'bg-white text-ink' : 'bg-ink text-white', className)} aria-hidden>
+      <svg viewBox="0 0 24 24" className="size-[58%]" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="square" strokeLinejoin="miter">
         <path d="M5 6l7 13 7-13" />
       </svg>
     </span>
   );
 }
 
-/** Filter/section switch: pills, the selected one filled in ink with a small dot. */
+/** Filter/section switch: a segmented control, the selected segment filled in ink. */
 export function Tabs<T extends string>({ value, onChange, items, label }: { value: T; onChange: (value: T) => void; items: { value: T; label: string; count?: number }[]; label?: string }) {
   return (
-    <div className="inline-flex max-w-full gap-1 overflow-x-auto rounded-full border border-line-strong bg-surface p-1" role="tablist" aria-label={label}>
+    <div className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-[10px] border border-line-strong bg-surface p-[3px]" role="tablist" aria-label={label}>
       {items.map((item) => {
         const active = item.value === value;
         return (
@@ -371,14 +371,13 @@ export function Tabs<T extends string>({ value, onChange, items, label }: { valu
             aria-selected={active}
             onClick={() => onChange(item.value)}
             className={cx(
-              'flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors',
+              'flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors',
               active ? 'bg-ink text-white' : 'text-body hover:bg-hover',
             )}
           >
-            {active && <span className="size-1.5 rounded-full bg-white" aria-hidden />}
             {item.label}
             {item.count !== undefined && (
-              <span className={cx('num rounded-full px-1.5 text-[11px] leading-[18px]', active ? 'bg-white/20 text-white' : 'bg-hover text-muted')}>{item.count}</span>
+              <span className={cx('num rounded-[5px] px-1.5 text-[11px] leading-[18px]', active ? 'bg-white/20 text-white' : 'bg-hover text-muted')}>{item.count}</span>
             )}
           </button>
         );

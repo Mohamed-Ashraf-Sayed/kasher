@@ -186,8 +186,8 @@ export function Sparkline({ values, width = 96, height = 34, className }: { valu
     <svg width={width} height={height} className={`overflow-visible ${className ?? ''}`} aria-hidden>
       <defs>
         <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="var(--color-denim)" stopOpacity={0.28} />
-          <stop offset="1" stopColor="var(--color-denim)" stopOpacity={0} />
+          <stop offset="0" stopColor="var(--color-chart)" stopOpacity={0.28} />
+          <stop offset="1" stopColor="var(--color-chart)" stopOpacity={0} />
         </linearGradient>
       </defs>
       <path d={`${line} L0 ${height} L${width} ${height}Z`} fill={`url(#${id})`} />
@@ -283,8 +283,8 @@ export function AreaChart({ current, previous, dates, format, replayKey }: AreaC
         >
           <defs>
             <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="var(--color-denim)" stopOpacity={0.3} />
-              <stop offset="1" stopColor="var(--color-denim)" stopOpacity={0} />
+              <stop offset="0" stopColor="var(--color-chart)" stopOpacity={0.3} />
+              <stop offset="1" stopColor="var(--color-chart)" stopOpacity={0} />
             </linearGradient>
           </defs>
           {ticks.map((tick, index) => (
@@ -330,7 +330,7 @@ export function AreaChart({ current, previous, dates, format, replayKey }: AreaC
           </p>
           <p className="mt-1 flex items-baseline justify-between gap-3">
             <span className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-denim" aria-hidden />
+              <span className="size-2 rounded-full bg-chart" aria-hidden />
               الفترة دي
             </span>
             <span className="num font-semibold">{format(current[hover])}</span>
@@ -392,7 +392,7 @@ export function Donut({ values, label, total }: { values: number[]; label: strin
         })}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="num text-[15px] font-semibold tracking-tight text-ink">{total}</span>
+        <span className="num text-[15px] font-semibold text-ink">{total}</span>
         <span className="text-[10.5px] text-faint">{label}</span>
       </div>
     </div>
@@ -420,7 +420,7 @@ export function BusyHours({ heat }: { heat: number[][] }) {
               {hours.map((hour) => {
                 const value = heat[weekday][hour];
                 return (
-                  <td key={hour} title={`${weekdayNames[weekday]} ${hourLabel(hour)}: ${value} فاتورة`} className="h-[15px] min-w-[13px] rounded-[3px]" style={{ background: value ? `color-mix(in srgb, var(--color-denim) ${Math.round(18 + (value / max) * 82)}%, transparent)` : 'var(--color-hover)' }}>
+                  <td key={hour} title={`${weekdayNames[weekday]} ${hourLabel(hour)}: ${value} فاتورة`} className="h-[15px] min-w-[13px] rounded-[3px]" style={{ background: value ? `color-mix(in srgb, var(--color-chart) ${Math.round(18 + (value / max) * 82)}%, transparent)` : 'var(--color-hover)' }}>
                     <span className="sr-only">{value}</span>
                   </td>
                 );
@@ -486,17 +486,17 @@ export function CapsuleBars({ points, highlight, format }: { points: MonthPoint[
         <svg width={width} height={BAR_HEIGHT} role="img" aria-describedby={tableId} className="block select-none">
           <defs>
             <pattern id={`${pattern}-hatch`} width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-              <rect width="7" height="7" fill="#f1f3f7" />
-              <line x1="0" y1="0" x2="0" y2="7" stroke="#e0e4eb" strokeWidth="3" />
+              <rect width="7" height="7" fill="#f3f3f0" />
+              <line x1="0" y1="0" x2="0" y2="7" stroke="#e2e2dc" strokeWidth="3" />
             </pattern>
             <linearGradient id={`${pattern}-blue`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#2f6fed" />
-              <stop offset="1" stopColor="#8fb3ff" stopOpacity="0.55" />
+              <stop offset="0" stopColor="var(--color-chart)" />
+              <stop offset="1" stopColor="#e3c48f" stopOpacity="0.55" />
             </linearGradient>
           </defs>
           {ticks.map((tick, index) => (
             <g key={tick}>
-              <line x1={0} x2={width - BAR_PAD.axis} y1={y(tick)} y2={y(tick)} stroke="#eaedf2" strokeDasharray={index ? '4 5' : undefined} />
+              <line x1={0} x2={width - BAR_PAD.axis} y1={y(tick)} y2={y(tick)} stroke="#e7e7e3" strokeDasharray={index ? '4 5' : undefined} />
               <text x={width - BAR_PAD.axis + 10} y={y(tick) + 4} textAnchor="start" direction="ltr" fontSize="12" className="num fill-muted">
                 {short(tick)}
               </text>
@@ -510,7 +510,7 @@ export function CapsuleBars({ points, highlight, format }: { points: MonthPoint[
               <g key={point.label + index} onMouseEnter={() => setHover(index)} onMouseLeave={() => setHover(null)}>
                 {!active && <rect x={x(index) - bar / 2} y={BAR_PAD.top + plotHeight - height} width={bar} height={height} rx={bar / 2} fill={`url(#${pattern}-hatch)`} />}
                 {active && <rect x={x(index) - bar / 2} y={BAR_PAD.top + plotHeight - height} width={bar} height={height} rx={bar / 2} fill={`url(#${pattern}-blue)`} />}
-                {active && <circle cx={x(index)} cy={BAR_PAD.top + plotHeight - height + 6} r={6} fill="#fff" stroke="#2f6fed" strokeWidth={3} />}
+                {active && <circle cx={x(index)} cy={BAR_PAD.top + plotHeight - height + 6} r={6} fill="#fff" stroke="var(--color-chart)" strokeWidth={3} />}
                 <text x={x(index)} y={BAR_HEIGHT - 8} textAnchor="middle" fontSize="12.5" className={active ? 'fill-ink font-medium' : 'fill-muted'}>
                   {point.label}
                 </text>
@@ -522,7 +522,7 @@ export function CapsuleBars({ points, highlight, format }: { points: MonthPoint[
       )}
       {width > 0 && points[shown] && (
         <div
-          className="num pointer-events-none absolute rounded-[8px] bg-denim px-2 py-0.5 text-[12px] font-medium whitespace-nowrap text-white shadow-[0_4px_12px_-4px_rgb(47_111_237/0.6)]"
+          className="num pointer-events-none absolute rounded-[8px] bg-chart px-2 py-0.5 text-[12px] font-medium whitespace-nowrap text-white shadow-[0_4px_12px_-4px_rgb(143_97_31/0.55)]"
           style={{
             left: x(shown),
             top: Math.max(0, BAR_PAD.top + plotHeight - Math.max(bar, BAR_PAD.top + plotHeight - y(points[shown].value)) - 34),
@@ -577,14 +577,14 @@ export function SegmentGauge({ value, label }: { value: number; label: string })
               height={48}
               rx={10}
               transform={`rotate(${90 - (theta * 180) / Math.PI} ${px} ${py})`}
-              fill={on ? '#2f6fed' : '#eef1f6'}
+              fill={on ? 'var(--color-chart)' : '#ecece8'}
               opacity={on ? fade : 1}
             />
           );
         })}
       </svg>
       <div className="absolute inset-x-0 bottom-1 text-center">
-        <p dir="ltr" className="num text-[34px] leading-10 font-semibold tracking-tight text-ink">{(Math.min(9.999, value) * 100).toFixed(1)}%</p>
+        <p dir="ltr" className="num text-[34px] leading-10 font-semibold text-ink">{(Math.min(9.999, value) * 100).toFixed(1)}%</p>
         <p className="text-[12px] text-muted">{label}</p>
       </div>
     </div>

@@ -62,7 +62,7 @@ export default function ProductsPage() {
         actions={
           isAdmin && (
             <>
-              <Link href="/stocktake" className="inline-flex h-10 items-center gap-2 rounded-[12px] border border-line-strong bg-surface px-4 text-sm font-medium text-ink hover:bg-subtle">
+              <Link href="/stocktake" className="inline-flex h-10 items-center gap-2 rounded-tag border border-line-strong bg-surface px-4 text-sm font-medium text-ink hover:bg-subtle">
                 <ScanBarcode className="size-4" aria-hidden />
                 جرد بالسكانر
               </Link>

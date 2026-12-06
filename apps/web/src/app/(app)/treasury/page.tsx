@@ -80,7 +80,7 @@ export default function TreasuryPage() {
         <div className="space-y-4">
           <section className="rounded-card bg-denim-deep p-5 text-white shadow-xs">
             <p className="text-[13px] text-white/70">إجمالي الفلوس في كل الحسابات</p>
-            <p className="num mt-1 text-[30px] leading-10 font-semibold tracking-tight">{egp(total)}</p>
+            <p className="num mt-1 text-[30px] leading-10 font-semibold">{egp(total)}</p>
           </section>
 
           <section className="rounded-card bg-surface p-2 shadow-xs">
@@ -97,7 +97,7 @@ export default function TreasuryPage() {
                         type="button"
                         onClick={() => setSelected(entry.id)}
                         aria-current={active}
-                        className={cx('flex w-full items-center gap-3 rounded-[14px] px-3 py-3 text-start transition-colors', active ? 'bg-denim-soft' : 'hover:bg-hover', !entry.active && 'opacity-55')}
+                        className={cx('flex w-full items-center gap-3 rounded-[10px] px-3 py-3 text-start transition-colors', active ? 'bg-denim-soft' : 'hover:bg-hover', !entry.active && 'opacity-55')}
                       >
                         <span className={cx('flex size-10 shrink-0 items-center justify-center rounded-full', active ? 'bg-denim text-white' : 'bg-subtle text-ink')}>
                           <Icon className="size-5" strokeWidth={1.8} aria-hidden />
@@ -142,7 +142,7 @@ export default function TreasuryPage() {
             <Loading />
           ) : (
             <>
-              <div className="flex flex-wrap items-center gap-2 rounded-[14px] bg-subtle p-2.5 sm:gap-3">
+              <div className="flex flex-wrap items-center gap-2 rounded-[10px] bg-subtle p-2.5 sm:gap-3">
                 <h2 className="me-auto ps-2 text-[17px] font-semibold text-ink">حركة {account.name}</h2>
                 <Input type="date" dir="ltr" className="w-36!" aria-label="من تاريخ" value={from} max={to} onChange={(event) => setFrom(event.target.value)} />
                 <Input type="date" dir="ltr" className="w-36!" aria-label="إلى تاريخ" value={to} min={from} onChange={(event) => setTo(event.target.value)} />

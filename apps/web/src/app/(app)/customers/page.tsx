@@ -203,7 +203,7 @@ function CustomerModal({ id, onClose, onSaved }: { id: string; onClose: () => vo
         </>
       }
     >
-      <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-[14px] bg-subtle px-4 py-3">
+      <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-[10px] bg-subtle px-4 py-3">
         <div>
           <p className="text-[12.5px] text-muted">{customer.balance < 0 ? 'له رصيد عندك' : 'الباقي عليه'}</p>
           <p className={cx('num text-[22px] font-semibold', customer.balance > 0 ? 'text-selvedge' : customer.balance < 0 ? 'text-ok' : 'text-ink')}>{egp(Math.abs(customer.balance))}</p>

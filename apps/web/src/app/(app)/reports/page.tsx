@@ -120,7 +120,7 @@ function Profit() {
       <div className="grid gap-4 lg:grid-cols-[1fr_1.1fr]">
         <Panel className="p-6">
           <p className="text-sm text-muted">صافي الربح</p>
-          <p className={cx('num mt-0.5 text-5xl font-semibold tracking-tight', report.netProfit < 0 && 'text-selvedge')}>{egp(report.netProfit)}</p>
+          <p className={cx('num mt-0.5 text-5xl font-semibold', report.netProfit < 0 && 'text-selvedge')}>{egp(report.netProfit)}</p>
           <dl className="mt-5">
             <Line label="مبيعات المحل" hint={`${num(report.store.invoices)} فاتورة`} value={report.store.revenue} sign="+" />
             <Line label="مبيعات الأونلاين" hint={`${num(report.online.orders)} طلب`} value={report.online.revenue} sign="+" />

@@ -58,7 +58,7 @@ export function CommandPalette({ items, onClose }: { items: NavItem[]; onClose: 
 
   return (
     <div className="animate-fade fixed inset-0 z-50 flex items-start justify-center bg-ink/50 p-4 pt-[12vh] backdrop-blur-[2px]" onMouseDown={onClose}>
-      <div role="dialog" aria-modal="true" aria-label="بحث" onMouseDown={(event) => event.stopPropagation()} className="animate-rise w-full max-w-xl overflow-hidden rounded-xl bg-surface shadow-lift">
+      <div role="dialog" aria-modal="true" aria-label="بحث" onMouseDown={(event) => event.stopPropagation()} className="animate-rise w-full max-w-xl overflow-hidden rounded-[10px] bg-surface shadow-lift">
         <div className="flex items-center gap-3 border-b border-line px-4">
           <Search className="size-[18px] shrink-0 text-faint" aria-hidden />
           <input

@@ -279,7 +279,7 @@ function ScannerSetup() {
               }}
               aria-label="امسح أي باركود للتجربة"
               placeholder="دوس هنا وامسح أي تيكت"
-              className="h-12 w-full rounded-xl border border-line-strong bg-surface pr-12 pl-4 text-right text-base placeholder:text-faint focus:border-denim focus:outline-none focus:ring-4 focus:ring-denim/10"
+              className="h-12 w-full rounded-[10px] border border-line-strong bg-surface pr-12 pl-4 text-right text-base placeholder:text-faint focus:border-denim focus:outline-none focus:ring-4 focus:ring-denim/10"
             />
           </div>
 

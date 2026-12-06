@@ -61,7 +61,7 @@ function Group({ icon: Icon, tone, title, count, children }: { icon: LucideIcon;
   return (
     <section className="border-b border-line px-4 py-3 last:border-0">
       <h3 className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-ink">
-        <span className={cx('flex size-7 items-center justify-center rounded-full', tone)}>
+        <span className={cx('flex size-7 items-center justify-center rounded-[7px]', tone)}>
           <Icon className="size-4" aria-hidden />
         </span>
         {title}
@@ -145,26 +145,26 @@ export function AlertsBell({ newOrders, canSell, canReport }: { newOrders: numbe
         onClick={toggle}
         aria-label={unseen > 0 ? `التنبيهات، ${unseen} جديد` : 'التنبيهات'}
         aria-expanded={open}
-        className="relative flex size-10 items-center justify-center rounded-full bg-subtle text-body hover:text-ink"
+        className="relative flex size-9 items-center justify-center rounded-tag border border-line bg-subtle text-body hover:border-line-strong hover:text-ink"
       >
         <Bell className="size-[18px]" aria-hidden />
         {unseen > 0 && (
-          <span className="num absolute -end-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-selvedge px-1 text-[10.5px] font-semibold text-white ring-2 ring-surface" aria-hidden>
+          <span className="num absolute -end-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-[6px] bg-selvedge px-1 text-[10.5px] font-bold text-white ring-2 ring-surface" aria-hidden>
             {unseen > 99 ? '99+' : unseen}
           </span>
         )}
       </button>
 
       {open && (
-        <div role="dialog" aria-label="التنبيهات" className="absolute end-0 top-12 z-40 flex max-h-[min(34rem,calc(100dvh-6rem))] w-[23rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-card bg-surface shadow-lift">
+        <div role="dialog" aria-label="التنبيهات" className="absolute end-0 top-11 z-40 flex max-h-[min(34rem,calc(100dvh-6rem))] w-[23rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-card bg-surface shadow-lift">
           <p className="border-b border-line px-4 py-3 text-[15px] font-semibold text-ink">التنبيهات</p>
           <div className="min-h-0 flex-1 overflow-y-auto">
             {!data && <p className="px-4 py-6 text-center text-sm text-muted">بيحمّل…</p>}
             {empty && <p className="px-4 py-8 text-center text-sm text-muted">مفيش تنبيهات دلوقتي</p>}
 
             {canSell && newOrders > 0 && (
-              <Group icon={PackageCheck} tone="bg-denim-soft text-denim" title="طلبات أونلاين جديدة" count={newOrders}>
-                <Link href="/orders?tab=new" onClick={() => setOpen(false)} className="text-[13px] text-denim hover:underline">
+              <Group icon={PackageCheck} tone="bg-camel-soft text-camel" title="طلبات أونلاين جديدة" count={newOrders}>
+                <Link href="/orders?tab=new" onClick={() => setOpen(false)} className="text-[13px] font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
                   افتح الطلبات الجديدة
                 </Link>
               </Group>
@@ -192,7 +192,7 @@ export function AlertsBell({ newOrders, canSell, canReport }: { newOrders: numbe
                   ))}
                 </ul>
                 {canReport && data.lowCount > 8 && (
-                  <Link href="/reports?tab=reorder" onClick={() => setOpen(false)} className="mt-1 inline-block text-[13px] text-denim hover:underline">
+                  <Link href="/reports?tab=reorder" onClick={() => setOpen(false)} className="mt-1 inline-block text-[13px] font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
                     كل الموديلات اللي محتاجة طلب
                   </Link>
                 )}
@@ -230,7 +230,7 @@ export function AlertsBell({ newOrders, canSell, canReport }: { newOrders: numbe
                   </>
                 )}
                 {canReport && (
-                  <Link href="/reports?tab=customers" onClick={() => setOpen(false)} className="mt-1 inline-block text-[13px] text-denim hover:underline">
+                  <Link href="/reports?tab=customers" onClick={() => setOpen(false)} className="mt-1 inline-block text-[13px] font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
                     تقرير العملاء الجدد
                   </Link>
                 )}

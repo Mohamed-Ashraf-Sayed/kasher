@@ -64,12 +64,12 @@ export default function DashboardPage() {
     <div className="mx-auto max-w-[96rem] px-4 pb-6 lg:px-0">
       <header className="mb-5 flex flex-wrap items-end justify-between gap-4 pt-2">
         <div>
-          <h1 className="text-[24px] font-semibold tracking-tight text-ink">أهلاً بيك، {user.name || '…'}!</h1>
+          <h1 className="text-[22px] font-bold text-ink">ملخص المحل</h1>
           <p className="mt-1 text-[15px] text-muted">{new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())}</p>
         </div>
         {data?.showMoney && (
           <div className="flex items-center gap-2">
-            <Select aria-label="الفترة" value={range} onChange={(event) => setRange(event.target.value)} className="h-11 w-auto! rounded-[12px] ps-4 pe-9 text-[14px] font-medium">
+            <Select aria-label="الفترة" value={range} onChange={(event) => setRange(event.target.value)} className="h-11 w-auto! rounded-tag ps-4 pe-9 text-[14px] font-medium">
               {ranges.map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
@@ -81,7 +81,7 @@ export default function DashboardPage() {
                 type="button"
                 disabled={busy}
                 onClick={() => run(() => download(`/export/sales.xlsx?from=${daysAgoIso(Number(range) - 1)}&to=${todayIso()}`, `vero-sales-${range}d.xlsx`))}
-                className="flex h-11 items-center gap-2 rounded-[12px] border border-line-strong bg-surface px-4 text-[14px] font-medium text-ink transition-colors hover:bg-subtle disabled:opacity-60"
+                className="flex h-11 items-center gap-2 rounded-tag border border-line-strong bg-surface px-4 text-[14px] font-medium text-ink transition-colors hover:bg-subtle disabled:opacity-60"
               >
                 <Download className="size-[18px]" aria-hidden />
                 تصدير
@@ -122,7 +122,7 @@ function Kpi({ icon: Icon, label, hint, value, delta, accent }: { icon: Componen
           <Info className="size-[18px]" aria-label={hint} />
         </span>
       </div>
-      <p className="num mt-4 text-[32px] leading-10 font-medium tracking-tight text-ink">{value}</p>
+      <p className="num mt-4 text-[32px] leading-10 font-medium text-ink">{value}</p>
       <div className="mt-3">
         <Delta value={delta} />
       </div>
@@ -140,7 +140,7 @@ const SeeAll = ({ href, children }: { href: string; children: ReactNode }) => (
 function Money({ value, size = 'lg' }: { value: number; size?: 'lg' | 'md' }) {
   const [whole, cents] = value.toFixed(2).split('.');
   return (
-    <span className={cx('num font-semibold tracking-tight text-ink', size === 'lg' ? 'text-[38px] leading-[44px]' : 'text-[18px]')}>
+    <span className={cx('num font-semibold text-ink', size === 'lg' ? 'text-[38px] leading-[44px]' : 'text-[18px]')}>
       {num(Number(whole))}
       <span className="text-faint">.{cents}</span>
       <span className={cx('ms-1.5 font-medium text-muted', size === 'lg' ? 'text-[18px]' : 'text-[13px]')}>ج.م</span>
@@ -187,8 +187,8 @@ function Overview({ data }: { data: Dashboard }) {
   );
 
   return (
-    <div className="grid gap-4">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi icon={Wallet} accent label="إجمالي المبيعات" hint="المحل والأونلاين في الفترة المختارة" value={egp(Math.round(totals.now.sales))} delta={change(totals.now.sales, totals.before.sales)} />
         <Kpi icon={Receipt} label="فواتير المحل" hint="عدد فواتير البيع في المحل" value={num(totals.now.invoices)} delta={change(totals.now.invoices, totals.before.invoices)} />
         <Kpi icon={ShoppingBag} label="طلبات الأونلاين" hint="طلبات الموقع غير الملغية" value={num(totals.now.orders)} delta={change(totals.now.orders, totals.before.orders)} />
@@ -259,7 +259,7 @@ function Overview({ data }: { data: Dashboard }) {
       </div>
 
       <section className={cx(card, 'p-4 sm:p-5')}>
-        <div className="flex flex-wrap items-center gap-3 rounded-[14px] bg-subtle p-3">
+        <div className="flex flex-wrap items-center gap-3 rounded-[10px] bg-subtle p-3">
           <h2 className="me-auto ps-2 text-[18px] font-semibold text-ink">آخر المبيعات</h2>
           <label className="flex h-10 w-full items-center gap-2 rounded-[10px] border border-line-strong bg-surface px-3 text-muted focus-within:border-denim sm:w-64">
             <Search className="size-[18px] shrink-0" aria-hidden />
@@ -412,7 +412,7 @@ function StockOnly({ data }: { data: Dashboard }) {
         ].map(([label, value, hint]) => (
           <article key={label} className={cx(card, 'p-5')}>
             <h3 className="text-[16px] font-medium text-ink">{label}</h3>
-            <p className="num mt-3 text-[32px] leading-10 font-medium tracking-tight text-ink">{value}</p>
+            <p className="num mt-3 text-[32px] leading-10 font-medium text-ink">{value}</p>
             <p className="mt-2 text-[13px] text-muted">{hint}</p>
           </article>
         ))}

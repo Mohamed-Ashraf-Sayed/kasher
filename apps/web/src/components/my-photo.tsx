@@ -64,7 +64,7 @@ export function MyPhoto({ user, onChange }: { user: User; onChange: (user: User)
       <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => upload(event.target.files?.[0]).finally(() => (event.target.value = ''))} />
 
       {open && (
-        <div role="menu" className="animate-rise absolute end-0 top-12 z-30 w-48 rounded-[14px] bg-surface p-1.5 shadow-lift ring-1 ring-line">
+        <div role="menu" className="animate-rise absolute end-0 top-12 z-30 w-48 rounded-[10px] bg-surface p-1.5 shadow-lift ring-1 ring-line">
           <button type="button" role="menuitem" onClick={() => input.current?.click()} className="flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-start text-[13px] text-ink hover:bg-hover">
             <Camera className="size-4 text-muted" aria-hidden />
             {user.avatarUrl ? 'غيّر صورتك' : 'حط صورتك'}

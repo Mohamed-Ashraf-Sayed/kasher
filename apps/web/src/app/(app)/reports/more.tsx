@@ -14,7 +14,7 @@ function Figure({ label, value, hint, tone }: { label: string; value: string; hi
   return (
     <div className="rounded-card bg-surface p-5 shadow-xs">
       <p className="text-[13px] text-muted">{label}</p>
-      <p className={cx('num mt-1 text-[26px] leading-8 font-semibold tracking-tight', tone === 'ok' ? 'text-ok' : tone === 'alert' ? 'text-selvedge' : 'text-ink')}>{value}</p>
+      <p className={cx('num mt-1 text-[26px] leading-8 font-semibold', tone === 'ok' ? 'text-ok' : tone === 'alert' ? 'text-selvedge' : 'text-ink')}>{value}</p>
       {hint && <p className="mt-1 text-[12.5px] text-muted">{hint}</p>}
     </div>
   );
@@ -94,7 +94,7 @@ export function SalesReport() {
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <Panel className="p-4">
-          <div className="flex flex-wrap items-center gap-3 rounded-[14px] bg-subtle p-2.5">
+          <div className="flex flex-wrap items-center gap-3 rounded-[10px] bg-subtle p-2.5">
             <h2 className="me-auto ps-2 text-[17px] font-semibold text-ink">إيه اللي بيتباع</h2>
             <Tabs
               label="طريقة العرض"
@@ -297,7 +297,7 @@ export function Valuation() {
           </ul>
         </Panel>
         <Panel className="p-4">
-          <h2 className="rounded-[14px] bg-subtle px-4 py-3 text-[17px] font-semibold text-ink">أكبر الموديلات قيمة</h2>
+          <h2 className="rounded-[10px] bg-subtle px-4 py-3 text-[17px] font-semibold text-ink">أكبر الموديلات قيمة</h2>
           <Scroll className="mt-3">
             <table className={cx(table.table, 'min-w-[520px]')}>
               <thead className="sticky top-0 z-10">
@@ -359,7 +359,7 @@ export function Reorder() {
         <Figure label="قطع ناقصة عن الحد" value={num(data.reduce((sum, row) => sum + row.short, 0))} hint="أقل كمية ترجّع كل مقاس فوق حده" />
       </div>
       <Panel className="p-4">
-        <h2 className="rounded-[14px] bg-subtle px-4 py-3 text-[17px] font-semibold text-ink">قائمة إعادة الطلب</h2>
+        <h2 className="rounded-[10px] bg-subtle px-4 py-3 text-[17px] font-semibold text-ink">قائمة إعادة الطلب</h2>
         {data.length === 0 ? (
           <Empty title="مفيش نواقص" hint="كل المقاسات فوق حد إعادة الطلب." />
         ) : (
@@ -435,7 +435,7 @@ export function SupplierAging() {
       <Panel className="mb-4 p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <h2 className="text-[15px] font-semibold text-ink">اللي عليك للموردين حسب عمره</h2>
-          <p className="num text-[26px] font-semibold tracking-tight text-ink">{egp(data.totals.balance)}</p>
+          <p className="num text-[26px] font-semibold text-ink">{egp(data.totals.balance)}</p>
         </div>
         <div className="mt-4 flex h-4 overflow-hidden rounded-full bg-hover" role="img" aria-label="توزيع الديون حسب العمر">
           {ages.map(([key], index) => (data.totals[key] > 0 ? <div key={key} style={{ width: `${(data.totals[key] / total) * 100}%`, background: seriesColor(index) }} /> : null))}
@@ -568,7 +568,7 @@ export function CustomersReport() {
   const [view, setView] = useState<'added' | 'returning'>('added');
   const { data } = useSWR<CustomersData>(`/reports/customers?month=${month}`, fetcher, { keepPreviousData: true });
   const picker = (
-    <label className="mb-4 flex w-fit items-center gap-3 rounded-[14px] bg-surface px-4 py-2.5 text-sm text-body shadow-xs">
+    <label className="mb-4 flex w-fit items-center gap-3 rounded-[10px] bg-surface px-4 py-2.5 text-sm text-body shadow-xs">
       الشهر
       <input
         type="month"

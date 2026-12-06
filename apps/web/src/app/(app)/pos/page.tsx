@@ -429,7 +429,7 @@ export default function PosPage() {
       : customer.customerName.trim().length > 1 && customer.phone.trim().length >= 8 && customer.address.trim().length > 2);
 
   return (
-    <div className="flex flex-col gap-4 xl:h-[calc(100dvh-7rem)] xl:flex-row">
+    <div className="flex flex-col gap-4 xl:h-[calc(100dvh-6rem)] xl:flex-row">
       <section className="flex min-w-0 flex-1 flex-col px-4 pt-2 lg:px-0 xl:overflow-hidden">
         <div className="relative">
           <ScanBarcode className="pointer-events-none absolute start-4 top-1/2 size-5 -translate-y-1/2 text-muted" aria-hidden />
@@ -445,7 +445,7 @@ export default function PosPage() {
             }}
             aria-label="امسح الباركود أو ابحث عن موديل"
             placeholder="امسح الباركود، أو اكتب اسم الموديل أو كوده"
-            className="h-12 w-full rounded-xl border border-line-strong bg-surface ps-12 pe-4 text-base shadow-xs placeholder:text-faint focus:border-denim focus:outline-none focus:ring-4 focus:ring-denim/10"
+            className="h-12 w-full rounded-[10px] border border-line-strong bg-surface ps-12 pe-4 text-base shadow-xs placeholder:text-faint focus:border-denim focus:outline-none focus:ring-4 focus:ring-denim/10"
           />
         </div>
 
@@ -1113,7 +1113,7 @@ export function ReceiptModal({ sale, onClose }: { sale: Sale; onClose: () => voi
     >
       {/* For the cashier only: the change to hand back. It is not part of the printed receipt. */}
       {change > 0 && (
-        <p className="mx-auto mb-4 flex max-w-[340px] items-center justify-between rounded-[12px] bg-ok/10 px-4 py-3 text-[14px] text-ok">
+        <p className="mx-auto mb-4 flex max-w-[340px] items-center justify-between rounded-tag bg-ok/10 px-4 py-3 text-[14px] text-ok">
           <span>
             ادفع للعميل باقي من <span className="num">{num(sale.paid)}</span>
           </span>
