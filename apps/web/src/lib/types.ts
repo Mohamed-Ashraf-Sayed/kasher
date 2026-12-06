@@ -92,6 +92,8 @@ export interface Sale {
   pointsRedeemed?: number;
   pointsDiscount?: string;
   pointsEarned?: number;
+  /** Returns taken on this invoice so far, oldest first. */
+  returns?: { id: string; amount: string; method: PaymentMethod; reason: string | null; pieces: number; createdAt: string }[];
   items: SaleItem[];
 }
 

@@ -756,6 +756,36 @@ describe('الأصناف والولاء والعمولات والتقارير', 
     await terms({});
     assert.equal((await back(cashier)).status, 200);
   });
+
+  it('مرتجع صنف واحد من فاتورة فيها صنفين: المخزون يرجع، الدرج ينقص، والسبب يتسجل', async () => {
+    if (!(await call(cashier, '/api/shifts/current')).data) await call(cashier, '/api/shifts/open', { openingCash: 0 });
+    const stock = async (id: string) => (await prisma.variant.findUniqueOrThrow({ where: { id } })).quantity;
+    const shiftId = (await call(cashier, '/api/shifts/current')).data.id;
+    const drawer = async () => (await summarizeShift(shiftId)).expectedCash;
+    const before = { M: await stock(model.M.id), L: await stock(model.L.id) };
+    const cashBefore = await drawer();
+    const sold = await call(cashier, '/api/sales', { items: [{ variantId: model.M.id, quantity: 1 }, { variantId: model.L.id, quantity: 1 }], paymentMethod: 'CASH' });
+    assert.equal(sold.status, 201);
+    const lineM = sold.data.items.find((item: any) => item.size === 'M');
+    const cashAfterSale = await drawer();
+    assert.equal(cashAfterSale, cashBefore + Number(sold.data.total));
+
+    const back = await call(cashier, `/api/sales/${sold.data.id}/return`, { items: [{ itemId: lineM.id, quantity: 1 }], reason: 'المقاس غير مناسب' });
+    assert.equal(back.status, 200);
+    assert.equal(await stock(model.M.id), before.M, 'القطعة المرتجعة رجعت للمخزون');
+    assert.equal(await stock(model.L.id), before.L - 1, 'الصنف التاني فضل مبيوع');
+    const cashAfterReturn = await drawer();
+    assert.equal(cashAfterReturn, cashAfterSale - Number(lineM.unitPrice), 'قيمة المرتجع اتخصمت من الدرج');
+
+    const record = await prisma.saleReturn.findFirstOrThrow({ where: { saleId: sold.data.id } });
+    assert.equal(record.reason, 'المقاس غير مناسب');
+    assert.equal(record.pieces, 1);
+    assert.equal(Number(record.amount), Number(lineM.unitPrice));
+    const move = await prisma.stockMovement.findFirstOrThrow({ where: { refId: sold.data.id, reason: 'SALE_RETURN' } });
+    assert.equal(move.note, 'المقاس غير مناسب');
+    const again = await call(cashier, `/api/sales/${sold.data.id}/return`, { items: [{ itemId: lineM.id, quantity: 1 }], reason: 'تجربة' });
+    assert.equal(again.status, 400, 'القطعة مش بترجع مرتين');
+  });
 });
 
 describe('التنبيهات وعملاء الشهر وسعر الموقع', () => {

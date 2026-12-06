@@ -271,8 +271,13 @@ model SaleReturn {
   shiftId   String?
   shift     Shift?        @relation(fields: [shiftId], references: [id], onDelete: SetNull)
   userId    String
+  // Money handed back. Zero when the pieces were swapped for others of the same value or more.
   amount    Decimal       @db.Decimal(10, 2)
   method    PaymentMethod
+  // Why the customer brought it back, as the cashier recorded it.
+  reason    String?
+  // How many pieces came back on this return.
+  pieces    Int           @default(0)
   createdAt DateTime      @default(now())
 
   @@index([createdAt])

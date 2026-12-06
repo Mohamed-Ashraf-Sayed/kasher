@@ -21,7 +21,7 @@ export async function summarizeShift(shiftId: string) {
     prisma.sale.aggregate({ where: { shiftId }, _sum: { total: true }, _count: true }),
     // By how each invoice was actually settled: one invoice can be part cash, part card, part on account.
     prisma.salePayment.groupBy({ by: ['method'], where: { sale: { shiftId } }, _sum: { amount: true } }),
-    prisma.saleReturn.groupBy({ by: ['method'], where: { shiftId }, _sum: { amount: true }, _count: true }),
+    prisma.saleReturn.groupBy({ by: ['method'], where: { shiftId, amount: { gt: 0 } }, _sum: { amount: true }, _count: true }),
     prisma.cashMovement.findMany({ where: { shiftId }, orderBy: { createdAt: 'asc' } }),
     // Money customers paid on their accounts, and deposits on holds, taken at this till.
     prisma.customerPayment.groupBy({ by: ['method'], where: { shiftId }, _sum: { amount: true }, _count: true }),
