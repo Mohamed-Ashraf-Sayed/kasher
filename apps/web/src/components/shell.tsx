@@ -17,6 +17,11 @@ import {
   Plus,
   Printer,
   MonitorSmartphone,
+  TrendingUp,
+  Scale,
+  BookOpenText,
+  ListTree,
+  Handshake,
   Receipt,
   ScanBarcode,
   Search,
@@ -78,6 +83,16 @@ export const navGroups: { title: string | null; items: NavItem[] }[] = [
     items: [
       { href: '/products', label: 'الموديلات والجرد', short: 'الموديلات', icon: Boxes, primary: true },
       { href: '/purchases', label: 'المشتريات والموردين', short: 'المشتريات', icon: Factory, needs: 'purchasing' },
+    ],
+  },
+  {
+    title: 'الحسابات',
+    items: [
+      { href: '/accounting/income', label: 'قائمة الدخل', short: 'قائمة الدخل', icon: TrendingUp, needs: 'reports' },
+      { href: '/accounting/balance', label: 'الميزانية العمومية', short: 'الميزانية', icon: Scale, needs: 'reports' },
+      { href: '/accounting/journal', label: 'قيود اليومية', short: 'القيود', icon: BookOpenText, needs: 'reports' },
+      { href: '/accounting/chart', label: 'دليل الحسابات', short: 'الدليل', icon: ListTree, needs: 'reports' },
+      { href: '/accounting/partners', label: 'الشركاء ورأس المال', short: 'الشركاء', icon: Handshake, needs: 'reports' },
     ],
   },
   {
