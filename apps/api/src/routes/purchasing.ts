@@ -14,20 +14,137 @@ export const purchasingRouter = Router();
 purchasingRouter.use(requireAuth);
 purchasingRouter.use(['/suppliers', '/purchases'], requireCan('purchasing'));
 
+interface AgedInvoice {
+  id: string | null;
+  seq: number | null;
+  invoiceNo: string | null;
+  date: Date;
+  dueDate: Date;
+  total: number;
+  returned: number;
+  paid: number;
+  remaining: number;
+  overdueDays: number;
+}
+
+type SupplierMoney = {
+  openingBalance: unknown;
+  termDays: number;
+  createdAt: Date;
+  purchases: { id: string; seq: number; invoiceNo: string | null; total: unknown; paid: unknown; returned: unknown; createdAt: Date }[];
+  payments: { amount: unknown }[];
+};
+
+/**
+ * What is still owed on each invoice. Money paid with an invoice settles that invoice; payments made
+ * afterwards settle the oldest debt first, starting with the balance brought in when the system started.
+ */
+export function ageSupplier(supplier: SupplierMoney, now = new Date()) {
+  const opening = Number(supplier.openingBalance);
+  let pool = supplier.payments.reduce((sum, payment) => sum + Number(payment.amount), 0) + Math.max(0, -opening);
+  const due = (date: Date) => new Date(date.getTime() + supplier.termDays * 86_400_000);
+  const debts: AgedInvoice[] = [];
+  if (opening > 0) debts.push({ id: null, seq: null, invoiceNo: null, date: supplier.createdAt, dueDate: supplier.createdAt, total: opening, returned: 0, paid: 0, remaining: opening, overdueDays: 0 });
+  for (const purchase of [...supplier.purchases].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
+    const total = Number(purchase.total);
+    const returned = Number(purchase.returned);
+    const paid = Number(purchase.paid);
+    debts.push({ id: purchase.id, seq: purchase.seq, invoiceNo: purchase.invoiceNo, date: purchase.createdAt, dueDate: due(purchase.createdAt), total, returned, paid, remaining: money(total - returned - paid), overdueDays: 0 });
+  }
+  // An invoice returned or paid beyond its value leaves credit for the others.
+  for (const debt of debts) if (debt.remaining < 0) (pool -= debt.remaining), (debt.remaining = 0);
+  for (const debt of debts) {
+    const part = Math.min(pool, debt.remaining);
+    debt.paid = money(debt.paid + part);
+    debt.remaining = money(debt.remaining - part);
+    pool = money(pool - part);
+    debt.overdueDays = debt.remaining > 0 ? Math.max(0, Math.floor((now.getTime() - debt.dueDate.getTime()) / 86_400_000)) : 0;
+  }
+  const aging = { notDue: 0, d30: 0, d60: 0, older: 0 };
+  for (const debt of debts) if (debt.remaining > 0) aging[debt.overdueDays === 0 ? 'notDue' : debt.overdueDays <= 30 ? 'd30' : debt.overdueDays <= 60 ? 'd60' : 'older'] += debt.remaining;
+  const owed = money(debts.reduce((sum, debt) => sum + debt.remaining, 0));
+  return {
+    invoices: debts,
+    // Negative when the shop has paid more than it owes.
+    balance: money(owed - pool),
+    overdue: money(aging.d30 + aging.d60 + aging.older),
+    aging: { notDue: money(aging.notDue), d30: money(aging.d30), d60: money(aging.d60), older: money(aging.older) },
+  };
+}
+
+const moneyInclude = {
+  purchases: { select: { id: true, seq: true, invoiceNo: true, total: true, paid: true, returned: true, createdAt: true } },
+  payments: { select: { amount: true, paidAt: true } },
+} as const;
+
 purchasingRouter.get('/suppliers', async (_req, res) => {
-  const suppliers = await prisma.supplier.findMany({
-    include: { purchases: { select: { total: true, paid: true, returned: true } }, payments: { select: { amount: true } } },
-    orderBy: { name: 'asc' },
-  });
+  const suppliers = await prisma.supplier.findMany({ include: moneyInclude, orderBy: [{ active: 'desc' }, { name: 'asc' }] });
   res.json(
     suppliers.map(({ purchases, payments, ...supplier }) => {
-      const bought = purchases.reduce((sum, purchase) => sum + Number(purchase.total), 0);
-      const sentBack = purchases.reduce((sum, purchase) => sum + Number(purchase.returned), 0);
-      const paid = purchases.reduce((sum, purchase) => sum + Number(purchase.paid), 0) + payments.reduce((sum, payment) => sum + Number(payment.amount), 0);
-      const openingBalance = Number(supplier.openingBalance);
-      return { ...supplier, openingBalance, invoices: purchases.length, bought: money(bought), balance: money(openingBalance + bought - sentBack - paid) };
+      const aged = ageSupplier({ ...supplier, purchases, payments });
+      const last = (dates: Date[]) => (dates.length ? new Date(Math.max(...dates.map((date) => date.getTime()))) : null);
+      return {
+        ...supplier,
+        openingBalance: Number(supplier.openingBalance),
+        creditLimit: supplier.creditLimit === null ? null : Number(supplier.creditLimit),
+        invoices: purchases.length,
+        bought: money(purchases.reduce((sum, purchase) => sum + Number(purchase.total), 0)),
+        balance: aged.balance,
+        overdue: aged.overdue,
+        lastPurchaseAt: last(purchases.map((purchase) => purchase.createdAt)),
+        lastPaymentAt: last(payments.map((payment) => payment.paidAt)),
+      };
     }),
   );
+});
+
+/** Everything about one supplier's account: what is owed per invoice, how old it is, and what was paid. */
+purchasingRouter.get('/suppliers/:id/account', async (req, res) => {
+  const supplier = await prisma.supplier.findUnique({
+    where: { id: String(req.params.id) },
+    include: { ...moneyInclude, payments: { orderBy: { paidAt: 'desc' } } },
+  });
+  if (!supplier) throw notFound('المورد');
+  const aged = ageSupplier(supplier);
+  const items = await prisma.purchaseItem.findMany({
+    where: { purchase: { supplierId: supplier.id } },
+    select: { quantity: true, returnedQty: true, unitCost: true, variant: { select: { product: { select: { id: true, name: true, modelCode: true } } } } },
+  });
+  const models = new Map<string, { name: string; modelCode: string; pieces: number; value: number }>();
+  for (const item of items) {
+    const product = item.variant.product;
+    const row = models.get(product.id) ?? { name: product.name, modelCode: product.modelCode, pieces: 0, value: 0 };
+    row.pieces += item.quantity - item.returnedQty;
+    row.value = money(row.value + (item.quantity - item.returnedQty) * Number(item.unitCost));
+    models.set(product.id, row);
+  }
+  const months: { month: string; bought: number; paid: number }[] = [];
+  const today = new Date();
+  for (let back = 5; back >= 0; back--) {
+    const start = new Date(today.getFullYear(), today.getMonth() - back, 1);
+    const end = new Date(today.getFullYear(), today.getMonth() - back + 1, 1);
+    const within = (date: Date) => date >= start && date < end;
+    months.push({
+      month: `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}`,
+      bought: money(supplier.purchases.filter((purchase) => within(purchase.createdAt)).reduce((sum, purchase) => sum + Number(purchase.total) - Number(purchase.returned), 0)),
+      paid: money(
+        supplier.purchases.filter((purchase) => within(purchase.createdAt)).reduce((sum, purchase) => sum + Number(purchase.paid), 0) +
+          supplier.payments.filter((payment) => within(payment.paidAt) && payment.method !== 'DISCOUNT').reduce((sum, payment) => sum + Number(payment.amount), 0),
+      ),
+    });
+  }
+  const { purchases, payments, ...details } = supplier;
+  res.json({
+    supplier: { ...details, openingBalance: Number(details.openingBalance), creditLimit: details.creditLimit === null ? null : Number(details.creditLimit) },
+    balance: aged.balance,
+    overdue: aged.overdue,
+    aging: aged.aging,
+    invoices: aged.invoices.filter((invoice) => invoice.remaining > 0 || invoice.id).reverse().slice(0, 80),
+    payments: payments.slice(0, 80).map((payment) => ({ id: payment.id, seq: payment.seq, amount: Number(payment.amount), method: payment.method, reference: payment.reference, note: payment.note, paidAt: payment.paidAt })),
+    bought: money(purchases.reduce((sum, purchase) => sum + Number(purchase.total) - Number(purchase.returned), 0)),
+    topModels: [...models.values()].sort((a, b) => b.value - a.value).slice(0, 6),
+    months,
+  });
 });
 
 const supplierSchema = z.object({
@@ -36,6 +153,24 @@ const supplierSchema = z.object({
   notes: z.string().trim().nullish(),
   /** What the shop already owed this supplier when they were added. */
   openingBalance: z.number().optional(),
+  contact: z.string().trim().max(60).nullish(),
+  address: z.string().trim().max(160).nullish(),
+  taxNumber: z.string().trim().max(40).nullish(),
+  category: z.string().trim().max(40).nullish(),
+  termDays: z.number().int().min(0).max(365).optional(),
+  creditLimit: z.number().min(0).nullish(),
+  active: z.boolean().optional(),
+});
+
+/** Details a screen did not send stay as they were. */
+const extras = (body: z.infer<typeof supplierSchema>) => ({
+  contact: body.contact === undefined ? undefined : body.contact || null,
+  address: body.address === undefined ? undefined : body.address || null,
+  taxNumber: body.taxNumber === undefined ? undefined : body.taxNumber || null,
+  category: body.category === undefined ? undefined : body.category || null,
+  termDays: body.termDays,
+  creditLimit: body.creditLimit,
+  active: body.active,
 });
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -43,7 +178,7 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 purchasingRouter.post('/suppliers', async (req, res) => {
   const body = supplierSchema.parse(req.body);
   res.status(201).json(
-    await prisma.supplier.create({ data: { name: body.name, phone: body.phone || null, notes: body.notes || null, openingBalance: body.openingBalance ?? 0 } }),
+    await prisma.supplier.create({ data: { name: body.name, phone: body.phone || null, notes: body.notes || null, openingBalance: body.openingBalance ?? 0, ...extras(body) } }),
   );
 });
 
@@ -53,7 +188,7 @@ purchasingRouter.patch('/suppliers/:id', async (req, res) => {
   if (!before) throw notFound('المورد');
   const supplier = await prisma.supplier.update({
     where: { id: before.id },
-    data: { name: body.name, phone: body.phone || null, notes: body.notes || null, openingBalance: body.openingBalance },
+    data: { name: body.name, phone: body.phone || null, notes: body.notes || null, openingBalance: body.openingBalance, ...extras(body) },
   });
   if (body.openingBalance !== undefined && body.openingBalance !== Number(before.openingBalance)) {
     await audit(prisma, req.user, 'supplier.opening', `الرصيد الافتتاحي للمورد ${supplier.name} اتغيّر من ${Number(before.openingBalance)} إلى ${body.openingBalance} ج.م`);
@@ -79,7 +214,14 @@ async function payOut(tx: Parameters<typeof postEntry>[0], input: { accountId?: 
 /** Pay a supplier against what is owed. */
 purchasingRouter.post('/suppliers/:id/payments', async (req, res) => {
   const body = z
-    .object({ amount: z.number().positive(), note: z.string().trim().max(200).optional(), paidAt: day.optional(), ...source })
+    .object({
+      amount: z.number().positive(),
+      note: z.string().trim().max(200).optional(),
+      paidAt: day.optional(),
+      method: z.enum(['CASH', 'TRANSFER', 'CHEQUE', 'DISCOUNT']).default('CASH'),
+      reference: z.string().trim().max(60).optional(),
+      ...source,
+    })
     .parse(req.body);
   const payment = await prisma.$transaction(async (tx) => {
     const supplier = await tx.supplier.findUnique({ where: { id: String(req.params.id) } });
@@ -89,12 +231,15 @@ purchasingRouter.post('/suppliers/:id/payments', async (req, res) => {
         supplierId: supplier.id,
         amount: body.amount,
         note: body.note || null,
-        accountId: body.accountId ?? null,
+        method: body.method,
+        reference: body.reference || null,
+        accountId: body.method === 'DISCOUNT' ? null : (body.accountId ?? null),
         paidAt: body.paidAt ? new Date(`${body.paidAt}T12:00:00`) : new Date(),
       },
     });
-    await payOut(tx, { ...body, note: `سداد للمورد ${supplier.name}`, refId: created.id, userId: req.user!.id, kind: 'SUPPLIER_PAYMENT' });
-    await audit(tx, req.user, 'supplier.payment', `سداد ${body.amount} ج.م للمورد ${supplier.name}`);
+    // A discount the supplier allowed lowers what is owed without any money leaving.
+    if (body.method !== 'DISCOUNT') await payOut(tx, { ...body, note: `سداد للمورد ${supplier.name}`, refId: created.id, userId: req.user!.id, kind: 'SUPPLIER_PAYMENT' });
+    await audit(tx, req.user, 'supplier.payment', `${body.method === 'DISCOUNT' ? 'خصم مكتسب' : 'سداد'} ${body.amount} ج.م ${body.method === 'DISCOUNT' ? 'من' : 'لـ'}المورد ${supplier.name} — سند رقم ${created.seq}`);
     return created;
   });
   res.status(201).json(payment);

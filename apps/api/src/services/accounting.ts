@@ -54,6 +54,7 @@ const SYSTEM: [key: string, code: string, name: string, group: LedgerGroup][] = 
   ['SALES_RETURNS', '4103', 'مردودات المبيعات', 'REVENUE'],
   ['SHIPPING_INCOME', '4201', 'إيراد الشحن', 'REVENUE'],
   ['OTHER_INCOME', '4301', 'إيرادات أخرى', 'REVENUE'],
+  ['PURCHASE_DISCOUNT', '4302', 'خصم مكتسب من الموردين', 'REVENUE'],
   ['COGS', '5101', 'تكلفة البضاعة المباعة', 'COGS'],
   ['STOCK_ADJ', '5102', 'هالك وتسويات المخزون', 'COGS'],
   ['STOCK_REVALUE', '5103', 'فروق تقييم المخزون', 'COGS'],
@@ -297,6 +298,10 @@ export async function buildJournal(): Promise<Entry[]> {
   }
 
   for (const payment of supplierPayments) {
+    if (payment.method === 'DISCOUNT') {
+      post(`supplier-discount-${payment.id}`, payment.paidAt, 'خصم مكتسب', `خصم من المورد ${payment.supplier.name}${payment.note ? ` — ${payment.note}` : ''}`, [['SUPPLIERS', Number(payment.amount)], ['PURCHASE_DISCOUNT', -Number(payment.amount)]]);
+      continue;
+    }
     const from = take(payment.id, 'SUPPLIER_PAYMENT');
     post(`supplier-payment-${payment.id}`, payment.paidAt, 'سداد مورد', `سداد للمورد ${payment.supplier.name}${payment.note ? ` — ${payment.note}` : ''}`, [['SUPPLIERS', Number(payment.amount)], ...from, ['SUSPENSE', -money(Number(payment.amount) + sumOf(from))]]);
   }

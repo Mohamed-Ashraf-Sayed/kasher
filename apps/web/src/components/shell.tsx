@@ -17,6 +17,7 @@ import {
   Plus,
   Printer,
   MonitorSmartphone,
+  ReceiptText,
   IdCard,
   Fingerprint,
   TrendingUp,
@@ -84,7 +85,8 @@ export const navGroups: { title: string | null; items: NavItem[] }[] = [
     title: 'المخزون',
     items: [
       { href: '/products', label: 'الموديلات والجرد', short: 'الموديلات', icon: Boxes, primary: true },
-      { href: '/purchases', label: 'المشتريات والموردين', short: 'المشتريات', icon: Factory, needs: 'purchasing' },
+      { href: '/purchases', label: 'فواتير المشتريات', short: 'المشتريات', icon: Factory, needs: 'purchasing' },
+      { href: '/suppliers', label: 'حسابات الموردين', short: 'الموردون', icon: ReceiptText, needs: 'purchasing' },
     ],
   },
   {

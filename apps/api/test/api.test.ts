@@ -1018,3 +1018,43 @@ describe('الموظفين والبصمة', () => {
     assert.equal(summary.net, Math.round((6000 - (6000 / 30) * summary.absent) * 100) / 100);
   });
 });
+
+describe('حسابات الموردين', () => {
+  it('أجل السداد، أعمار الفواتير، سند بطريقة دفع، وخصم مكتسب', async () => {
+    const supplier = (await call(admin, '/api/suppliers', { name: 'مصنع الأعمار', termDays: 15, creditLimit: 20000, contact: 'أستاذ سامي', category: 'قمصان', openingBalance: 1000 })).data;
+    const model = (await call(admin, '/api/products')).data[0];
+    const bought = await call(admin, '/api/purchases', { supplierId: supplier.id, items: [{ variantId: model.variants[0].id, quantity: 10, unitCost: 200 }] });
+    assert.equal(bought.status, 201);
+    // Make the invoice 40 days old: with 15 days allowed it is 25 days overdue.
+    await prisma.purchase.update({ where: { id: bought.data.id }, data: { createdAt: new Date(Date.now() - 40 * 86_400_000) } });
+
+    let account = (await call(admin, `/api/suppliers/${supplier.id}/account`)).data;
+    assert.equal(account.balance, 3000);
+    assert.equal(account.aging.d30, 2000);
+    assert.equal(account.invoices.find((invoice: any) => invoice.id === bought.data.id).overdueDays, 25);
+
+    // A payment settles the opening balance first, then the oldest invoice.
+    const paid = await call(admin, `/api/suppliers/${supplier.id}/payments`, { amount: 1500, method: 'TRANSFER', reference: 'TR-77' });
+    assert.equal(paid.status, 201);
+    assert.ok(paid.data.seq > 0);
+    const discount = await call(admin, `/api/suppliers/${supplier.id}/payments`, { amount: 100, method: 'DISCOUNT', note: 'خصم تعجيل' });
+    assert.equal(discount.status, 201);
+    account = (await call(admin, `/api/suppliers/${supplier.id}/account`)).data;
+    assert.equal(account.balance, 1400);
+    assert.equal(account.invoices.find((invoice: any) => invoice.id === bought.data.id).remaining, 1400);
+    assert.equal(account.payments[0].method === 'DISCOUNT' || account.payments[1].method === 'DISCOUNT', true);
+
+    const listed = (await call(admin, '/api/suppliers')).data.find((row: any) => row.id === supplier.id);
+    assert.equal(listed.balance, 1400);
+    assert.equal(listed.overdue, 1400);
+    assert.equal(listed.termDays, 15);
+    const statement = (await call(admin, `/api/suppliers/${supplier.id}/statement`)).data;
+    assert.equal(statement.closing, 1400, 'كشف الحساب بنفس الرصيد');
+
+    // The discount is income in the books, and the books still balance.
+    const chart = (await call(admin, '/api/accounting/chart')).data;
+    assert.ok(chart.find((row: any) => row.key === 'PURCHASE_DISCOUNT').balance >= 100);
+    const sheet = (await call(admin, '/api/accounting/balance-sheet')).data;
+    assert.ok(Math.abs(sheet.totals.assets - sheet.totals.liabilities - sheet.totals.equity) < 0.01);
+  });
+});

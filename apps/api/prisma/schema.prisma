@@ -545,6 +545,16 @@ model Supplier {
   notes          String?
   // What the shop owed this supplier before the system was used.
   openingBalance Decimal           @default(0) @db.Decimal(12, 2)
+  // Who to ask for, where they are, and what they supply.
+  contact        String?
+  address        String?
+  taxNumber      String?
+  category       String?
+  // Days allowed before an invoice falls due. Zero: due on receipt.
+  termDays       Int               @default(0)
+  // The most the shop wants to owe this supplier. Null: no limit.
+  creditLimit    Decimal?          @db.Decimal(12, 2)
+  active         Boolean           @default(true)
   createdAt      DateTime          @default(now())
   purchases      Purchase[]
   payments       SupplierPayment[]
@@ -589,6 +599,12 @@ model PurchaseItem {
 
 model SupplierPayment {
   id         String   @id @default(cuid())
+  // Voucher number.
+  seq        Int      @unique @default(autoincrement())
+  // CASH, TRANSFER, CHEQUE, or DISCOUNT for a discount the supplier allowed (no money moves).
+  method     String   @default("CASH")
+  // Transfer or cheque number.
+  reference  String?
   supplierId String
   supplier   Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
   amount     Decimal  @db.Decimal(12, 2)
