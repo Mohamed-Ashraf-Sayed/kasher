@@ -685,3 +685,68 @@ model StocktakeCount {
 
   @@unique([stocktakeId, variantId])
 }
+
+// ---- Accounting ----
+// The chart of accounts. Day-to-day entries are worked out from the shop's own documents (invoices,
+// purchases, expenses…), so the books can never drift from them; this table names the accounts they land in.
+enum LedgerGroup {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  COGS
+  // Running the shop: rent, salaries, bills, delivery.
+  OPEX
+  // General and administrative: office, fees, licences.
+  ADMIN
+}
+
+model LedgerAccount {
+  id        String      @id @default(cuid())
+  // What the books call it: a fixed name (TILL, INVENTORY…), `TREASURY:<account id>`,
+  // `EXP:<expense category>`, or `CUSTOM:<id>` for accounts the owner adds.
+  key       String      @unique
+  code      String
+  name      String
+  group     LedgerGroup
+  system    Boolean     @default(false)
+  createdAt DateTime    @default(now())
+}
+
+model Partner {
+  id           String   @id @default(cuid())
+  name         String
+  phone        String?
+  // Share of the profit, out of 100.
+  sharePercent Decimal  @db.Decimal(5, 2)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+}
+
+// Entries a person records: opening balances, capital, drawings, profit distribution, and corrections.
+model JournalEntry {
+  id        String        @id @default(cuid())
+  seq       Int           @unique @default(autoincrement())
+  date      DateTime
+  // OPENING, CAPITAL, WITHDRAWAL, DISTRIBUTION or MANUAL.
+  kind      String
+  memo      String
+  userId    String?
+  createdAt DateTime      @default(now())
+  lines     JournalLine[]
+
+  @@index([date])
+}
+
+model JournalLine {
+  id         String       @id @default(cuid())
+  entryId    String
+  entry      JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  accountKey String
+  debit      Decimal      @default(0) @db.Decimal(14, 2)
+  credit     Decimal      @default(0) @db.Decimal(14, 2)
+  // Whose capital or current account this line belongs to.
+  partnerId  String?
+
+  @@index([accountKey])
+}

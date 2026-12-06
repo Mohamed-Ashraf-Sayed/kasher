@@ -886,3 +886,91 @@ describe('التنبيهات وعملاء الشهر وسعر الموقع', () 
 
 
 const money2 = (value: number) => Math.round(value * 100) / 100;
+
+describe('الدورة المحاسبية', () => {
+  const get = (path: string) => call(admin, `/api/accounting/${path}`);
+
+  it('كل القيود متزنة، والميزانية متزنة، والحسابات مطابقة لشاشاتها', async () => {
+    const journal = (await get('journal')).data;
+    assert.ok(journal.count > 20);
+    for (const entry of journal.entries) {
+      const gap = entry.lines.reduce((sum: number, line: any) => sum + line.debit - line.credit, 0);
+      assert.ok(Math.abs(gap) < 0.01, `قيد مش متزن: ${entry.memo}`);
+    }
+    const trial = (await get('trial-balance')).data;
+    assert.equal(trial.totals.debit, trial.totals.credit);
+    assert.equal(trial.totals.closingDebit, trial.totals.closingCredit);
+    const sheet = (await get('balance-sheet')).data;
+    assert.ok(Math.abs(sheet.totals.assets - sheet.totals.liabilities - sheet.totals.equity) < 0.01, 'الأصول = الالتزامات + حقوق الملكية');
+
+    const chart = (await get('chart')).data;
+    const balanceOf = (key: string) => chart.find((row: any) => row.key === key)?.balance ?? 0;
+    // Each control account says what its own screen says.
+    for (const account of (await call(admin, '/api/accounts')).data.accounts) assert.equal(balanceOf(`TREASURY:${account.id}`), account.balance, account.name);
+    const open = await prisma.shift.findMany({ where: { closedAt: null } });
+    let drawers = 0;
+    for (const shift of open) drawers += (await summarizeShift(shift.id)).expectedCash;
+    assert.ok(Math.abs(balanceOf('TILL') - drawers) < 0.01, 'الدرج');
+    const customers = (await call(admin, '/api/customers')).data;
+    assert.ok(Math.abs(balanceOf('CUSTOMERS') - customers.reduce((sum: number, row: any) => sum + row.balance, 0)) < 0.01, 'العملاء');
+    const suppliers = (await call(admin, '/api/suppliers')).data;
+    assert.ok(Math.abs(balanceOf('SUPPLIERS') - suppliers.reduce((sum: number, row: any) => sum + row.balance, 0)) < 0.01, 'الموردين');
+    const valuation = (await call(admin, '/api/reports/valuation')).data;
+    assert.ok(balanceOf('INVENTORY') >= valuation.cost - 0.01, 'المخزون بالتكلفة (ومعاه المحجوز)');
+
+    const income = (await get('income')).data;
+    assert.equal(income.net, Math.round((income.revenue.total - income.cogs.total - income.operating.total - income.admin.total) * 100) / 100);
+  });
+
+  it('مصروف تشغيلي وعمومي، رأس مال، مسحوبات، وتوزيع أرباح بالنسب', async () => {
+    const accounts = (await call(admin, '/api/accounts')).data.accounts;
+    const safe = accounts.find((account: any) => account.type === 'SAFE');
+    const before = (await get('income')).data;
+
+    const a = await call(admin, '/api/accounting/partners', { name: 'شريك أول', sharePercent: 60 });
+    const b = await call(admin, '/api/accounting/partners', { name: 'شريك تاني', sharePercent: 30 });
+    assert.equal(a.status, 201);
+    const capital = await call(admin, `/api/accounting/partners/${a.data.id}/capital`, { amount: 50000, into: `TREASURY:${safe.id}` });
+    assert.equal(capital.status, 201);
+    assert.equal((await call(admin, '/api/accounts')).data.accounts.find((account: any) => account.id === safe.id).balance, safe.balance + 50000, 'رأس المال دخل الخزنة');
+
+    await call(admin, '/api/expenses', { category: 'إيجار', amount: 3000, accountId: safe.id });
+    await call(admin, '/api/expenses', { category: 'رسوم بنكية', amount: 200, accountId: safe.id });
+    const after = (await get('income')).data;
+    assert.equal(after.operating.total, before.operating.total + 3000);
+    assert.equal(after.admin.total, before.admin.total + 200);
+    assert.equal(after.net, Math.round((before.net - 3200) * 100) / 100);
+
+    let state = (await get('partners')).data;
+    assert.equal(state.undistributed, after.net);
+    const refused = await call(admin, '/api/accounting/distributions', { amount: 1000 });
+    assert.equal(refused.status, 400, 'النسب لازم تكمّل 100');
+    await call(admin, `/api/accounting/partners/${b.data.id}`, { sharePercent: 40 }, 'PATCH');
+    if (state.undistributed > 1000) {
+      assert.equal((await call(admin, '/api/accounting/distributions', { amount: state.undistributed + 1 })).status, 400, 'أكتر من المتاح');
+      const done = await call(admin, '/api/accounting/distributions', { amount: 1000 });
+      assert.equal(done.status, 201);
+      assert.deepEqual(done.data.parts.map((part: any) => part.amount), [600, 400]);
+      const out = await call(admin, `/api/accounting/partners/${a.data.id}/withdraw`, { amount: 250, accountId: safe.id });
+      assert.equal(out.status, 201);
+      state = (await get('partners')).data;
+      const first = state.partners.find((partner: any) => partner.id === a.data.id);
+      assert.equal(first.capital, 50000);
+      assert.equal(first.current, 350);
+      assert.equal(state.distributed, 1000);
+    }
+
+    const manual = await call(admin, '/api/accounting/entries', { memo: 'شراء تجهيزات', lines: [{ key: 'FIXED_ASSETS', debit: 4000 }, { key: `TREASURY:${safe.id}`, credit: 4000 }] });
+    assert.equal(manual.status, 201);
+    assert.equal((await call(admin, '/api/accounting/entries', { memo: 'غلط', lines: [{ key: 'FIXED_ASSETS', debit: 10 }, { key: 'LOANS', credit: 9 }] })).status, 400, 'قيد مش متزن');
+    assert.equal((await call(admin, '/api/accounting/entries', { memo: 'غلط', lines: [{ key: 'CUSTOMERS', debit: 10 }, { key: 'LOANS', credit: 10 }] })).status, 400, 'حساب بيتحرك من شاشته');
+    assert.equal((await call(cashier, '/api/accounting/journal')).status, 403);
+
+    const sheet = (await get('balance-sheet')).data;
+    assert.ok(Math.abs(sheet.totals.assets - sheet.totals.liabilities - sheet.totals.equity) < 0.01);
+    assert.equal((await call(admin, `/api/accounting/entries/${manual.data.id}`, undefined, 'DELETE')).status, 204);
+    const safeNow = (await call(admin, '/api/accounts')).data.accounts.find((account: any) => account.id === safe.id).balance;
+    const chart = (await get('chart')).data;
+    assert.equal(chart.find((row: any) => row.key === `TREASURY:${safe.id}`).balance, safeNow, 'حذف القيد رجّع الخزنة');
+  });
+});
