@@ -18,6 +18,10 @@ sharedRouter.get('/settings/permissions', async (_req, res) => {
   res.json(await getSetting('permissions'));
 });
 
+sharedRouter.get('/settings/returns', async (_req, res) => {
+  res.json(await getSetting('returns'));
+});
+
 sharedRouter.get('/settings/loyalty', async (_req, res) => {
   res.json(await getSetting('loyalty'));
 });
@@ -54,6 +58,20 @@ adminRouter.put('/settings/permissions', requireCan('settings'), async (req, res
     .parse(req.body);
   await setSetting('permissions', body);
   await audit(prisma, req.user, 'settings.permissions', `تعديل صلاحيات الكاشير: أقصى خصم ${body.cashierMaxDiscountPercent}%`);
+  res.json(body);
+});
+
+adminRouter.put('/settings/returns', requireCan('settings'), async (req, res) => {
+  const body = z
+    .object({
+      exchangeDays: z.number().int().min(0).max(365),
+      refundAllowed: z.boolean(),
+      refundDays: z.number().int().min(0).max(365),
+      discountedReturnable: z.boolean(),
+    })
+    .parse(req.body);
+  await setSetting('returns', body);
+  await audit(prisma, req.user, 'settings.returns', `تعديل شروط المرتجع: استبدال ${body.exchangeDays} يوم، ${body.refundAllowed ? `استرجاع ${body.refundDays} يوم` : 'من غير استرجاع فلوس'}`);
   res.json(body);
 });
 

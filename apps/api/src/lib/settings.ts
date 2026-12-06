@@ -32,6 +32,18 @@ export interface PermissionSettings {
   cashierCanCancelOrders: boolean;
 }
 
+/** The shop's own terms for taking pieces back at the till. A manager's account is not held to them. */
+export interface ReturnSettings {
+  /** Days after the sale in which a piece can be swapped for another. 0 closes exchanges. */
+  exchangeDays: number;
+  /** Whether money is handed back at all; off means exchange only. */
+  refundAllowed: boolean;
+  /** Days after the sale in which money is handed back. */
+  refundDays: number;
+  /** Whether pieces sold with a discount can come back. */
+  discountedReturnable: boolean;
+}
+
 /** WhatsApp message texts. {name} {number} {total} {tracking} {carrier} are filled in per order. */
 export interface MessageSettings {
   shipped: string;
@@ -68,6 +80,7 @@ export interface WooSettings {
 const defaults = {
   store: { name: 'VERO', phone: '', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0, monthlyTarget: 100000, fastSellPieces: 5, lowModelPieces: 5, staleDays: 60 } as StoreSettings,
   permissions: { cashierMaxDiscountPercent: 10, cashierCanRefund: true, cashierCanCancelOrders: false } as PermissionSettings,
+  returns: { exchangeDays: 14, refundAllowed: true, refundDays: 14, discountedReturnable: true } as ReturnSettings,
   messages: {
     shipped: 'أهلاً {name}، طلبك رقم {number} من VERO خرج مع {carrier}. رقم التتبع: {tracking}. الإجمالي {total} ج.م.',
     delivered: 'أهلاً {name}، نتمنى طلبك من VERO يكون عجبك. لو محتاج استبدال أو استرجاع كلّمنا خلال فترة المرتجع.',

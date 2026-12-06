@@ -732,6 +732,30 @@ describe('الأصناف والولاء والعمولات والتقارير', 
     assert.equal(row.retail, pieces * 500);
     assert.ok(valuation.cost > 0 && valuation.retail > valuation.cost);
   });
+
+  it('شروط المرتجع بتاعة المحل: مدة الاسترجاع، استبدال بس، والمدير يقدر يعدّيها', async () => {
+    const terms = (changes: object) => call(admin, '/api/settings/returns', { exchangeDays: 14, refundAllowed: true, refundDays: 14, discountedReturnable: true, ...changes }, 'PUT');
+    if (!(await call(cashier, '/api/shifts/current')).data) await call(cashier, '/api/shifts/open', { openingCash: 0 });
+    const sold = await call(cashier, '/api/sales', { items: [{ variantId: model.L.id, quantity: 2 }], paymentMethod: 'CASH' });
+    assert.equal(sold.status, 201);
+    const line = sold.data.items[0].id;
+    const back = (token: string) => call(token, `/api/sales/${sold.data.id}/return`, { items: [{ itemId: line, quantity: 1 }] });
+
+    await terms({ refundAllowed: false });
+    const refused = await back(cashier);
+    assert.equal(refused.status, 400);
+    assert.match(refused.data.error, /استبدال بس/);
+
+    await terms({ refundDays: 3 });
+    await prisma.sale.update({ where: { id: sold.data.id }, data: { createdAt: new Date(Date.now() - 10 * 86_400_000) } });
+    const late = await back(cashier);
+    assert.equal(late.status, 400);
+    assert.match(late.data.error, /خلال 3 يوم/);
+    assert.equal((await back(admin)).status, 200, 'المدير بيعدّي الشروط');
+
+    await terms({});
+    assert.equal((await back(cashier)).status, 200);
+  });
 });
 
 describe('التنبيهات وعملاء الشهر وسعر الموقع', () => {

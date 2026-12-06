@@ -233,6 +233,13 @@ export interface LoyaltySettings {
   minRedeem: number;
 }
 
+export interface ReturnSettings {
+  exchangeDays: number;
+  refundAllowed: boolean;
+  refundDays: number;
+  discountedReturnable: boolean;
+}
+
 export interface PermissionSettings {
   cashierMaxDiscountPercent: number;
   cashierCanRefund: boolean;

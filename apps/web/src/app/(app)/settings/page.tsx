@@ -5,7 +5,7 @@ import useSWR from 'swr';
 import { Copy } from 'lucide-react';
 import { api, fetcher, uploadAvatar } from '@/lib/api';
 import { formatDateTime, num } from '@/lib/format';
-import { roleLabels, type LoyaltySettings, type PermissionSettings, type Role, type StoreSettings } from '@/lib/types';
+import { roleLabels, type LoyaltySettings, type PermissionSettings, type ReturnSettings, type Role, type StoreSettings } from '@/lib/types';
 import { Badge, Button, Empty, ErrorNote, Field, Input, Loading, PageHeader, Panel, Select, useAction, useToast } from '@/components/ui';
 import { useUser } from '@/components/shell';
 import { Avatar } from '@/components/avatar';
@@ -25,6 +25,7 @@ export default function SettingsPage() {
     <div className="mx-auto max-w-4xl space-y-4 px-4 pb-6 lg:px-0">
       <PageHeader title="الإعدادات والربط" description="سياسة المرتجع، الصلاحيات والكوبونات، ربط موقع WordPress، الحسابات، والنسخ الاحتياطي." />
       <StoreSection />
+      <ReturnsSection />
       <PermissionsSection />
       <LoyaltySection />
       <CouponsSection />
@@ -462,6 +463,42 @@ function LoyaltySection() {
       <Button variant="primary" busy={busy} className="mt-5" disabled={!(form.spendPerPoint > 0) || !(form.pointValue > 0) || !(form.minRedeem >= 1)} onClick={async () => (await run(() => api('/settings/loyalty', { method: 'PUT', body: form }), 'اتحفظت إعدادات النقاط')) && mutate()}>
         حفظ
       </Button>
+    </Section>
+  );
+}
+
+function ReturnsSection() {
+  const { busy, run } = useAction();
+  const { data, mutate } = useSWR<ReturnSettings>('/settings/returns', fetcher);
+  const [form, setForm] = useState<ReturnSettings | null>(null);
+  useEffect(() => {
+    if (data) setForm(data);
+  }, [data]);
+  if (!form) return <Loading />;
+
+  return (
+    <Section title="شروط المرتجع والاستبدال" description="الكاشير بيشوف الشروط دي وهو بيعمل مرتجع، والسيستم بيرفض اللي يخالفها. حساب المدير وصاحب المحل يقدر يعدّيها لو فيه استثناء.">
+      <div className="space-y-4">
+        <div className="grid max-w-md grid-cols-2 gap-4">
+          <Field label="الاستبدال خلال (يوم)" hint="صفر يعني مفيش استبدال.">
+            <Input type="number" min={0} max={365} dir="ltr" value={form.exchangeDays} onChange={(event) => setForm({ ...form, exchangeDays: Number(event.target.value) })} />
+          </Field>
+          <Field label="استرجاع الفلوس خلال (يوم)">
+            <Input type="number" min={0} max={365} dir="ltr" disabled={!form.refundAllowed} value={form.refundDays} onChange={(event) => setForm({ ...form, refundDays: Number(event.target.value) })} />
+          </Field>
+        </div>
+        <label className="flex cursor-pointer items-center gap-2">
+          <input type="checkbox" className="size-5 accent-denim" checked={form.refundAllowed} onChange={(event) => setForm({ ...form, refundAllowed: event.target.checked })} />
+          المحل بيرجّع فلوس (لو مقفولة يبقى استبدال بس)
+        </label>
+        <label className="flex cursor-pointer items-center gap-2">
+          <input type="checkbox" className="size-5 accent-denim" checked={form.discountedReturnable} onChange={(event) => setForm({ ...form, discountedReturnable: event.target.checked })} />
+          القطع اللي اتباعت بخصم ينفع ترجع
+        </label>
+        <Button variant="primary" busy={busy} onClick={async () => (await run(() => api('/settings/returns', { method: 'PUT', body: form }), 'اتحفظت شروط المرتجع')) && mutate()}>
+          حفظ الشروط
+        </Button>
+      </div>
     </Section>
   );
 }

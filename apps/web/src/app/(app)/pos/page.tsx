@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, CloudOff, FilePlus2, LayoutDashboard, Layers, LogOut, Minus, Plus, Printer, RefreshCw, ScanBarcode, ShoppingBag, Split, Store, Trash2, Truck } from 'lucide-react';
+import { ArrowRight, CloudOff, FilePlus2, LayoutDashboard, Layers, LogOut, Minus, Plus, Printer, RefreshCw, ScanBarcode, ShoppingBag, Split, Store, Trash2, Truck, Undo2 } from 'lucide-react';
 import { ApiError, api, fetcher, session } from '@/lib/api';
 import { flushQueue, offlineQueue, type QueuedSale } from '@/lib/offline';
 import { printReceipt, printerSettings } from '@/lib/printer';
@@ -17,6 +17,7 @@ import { BrandMark, Wordmark, Button, Empty, Field, Input, Loading, Modal, Selec
 import { VariantMatrix, matrixFromVariants } from '@/components/matrix';
 import { ProductVisual } from '@/components/product-tile';
 import { Receipt } from '@/components/receipt';
+import { SaleModal } from '@/components/sale-return';
 import { OpenShiftForm, type ShiftSummary } from '@/components/shift';
 
 interface CartLine {
@@ -80,6 +81,7 @@ export default function PosPage() {
   const [charging, setCharging] = useState(false);
   /** The step after the order is rung up: who is buying. */
   const [asking, setAsking] = useState(false);
+  const [returning, setReturning] = useState(false);
   const [queue, setQueue] = useState<QueuedSale[]>([]);
   const [discounting, setDiscounting] = useState<string | null>(null);
   /** Set when the invoice is paid more than one way. */
@@ -215,7 +217,7 @@ export default function PosPage() {
   }
 
   // A scan made while the cursor is somewhere else on the screen still reaches the invoice.
-  useScannerCapture((code) => scan(code), !asking);
+  useScannerCapture((code) => scan(code), !asking && !returning);
 
   const changeQuantity = (variantId: string, delta: number) =>
     setCart((lines) =>
@@ -457,7 +459,9 @@ export default function PosPage() {
         canPark={cart.length > 0 && mode === 'store'}
         onNew={park}
         onOpenList={() => setShowParked(true)}
+        onReturn={() => setReturning(true)}
       />
+      {returning && <ReturnFinder onClose={() => setReturning(false)} onChanged={() => mutate()} />}
       <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
       <section className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex gap-2 px-3 pt-3 sm:px-4 sm:pt-4">
@@ -1038,10 +1042,74 @@ export default function PosPage() {
 }
 
 /** The till's own bar: the shop's mark, who is on the till, and the few things a cashier reaches for. */
+/**
+ * A customer is back with a piece: find the invoice by its number (printed on the receipt) or the customer's mobile,
+ * then take pieces back under the shop's terms.
+ */
+function ReturnFinder({ onClose, onChanged }: { onClose: () => void; onChanged: () => void }) {
+  const [query, setQuery] = useState('');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const term = query.trim();
+  const { data: sales, mutate } = useSWR<Sale[]>(term.length >= 1 ? `/sales?q=${encodeURIComponent(term)}` : '/sales?q=', fetcher, { keepPreviousData: true });
+  const open = sales?.find((sale) => sale.id === openId);
+
+  if (open) {
+    return (
+      <SaleModal
+        sale={open}
+        onClose={() => setOpenId(null)}
+        onChanged={() => {
+          mutate();
+          onChanged();
+        }}
+      />
+    );
+  }
+  return (
+    <Modal title="مرتجع من عميل" onClose={onClose} footer={<Button onClick={onClose}>إغلاق</Button>}>
+      <Field label="رقم الفاتورة أو موبايل العميل">
+        <Input autoFocus dir="ltr" inputMode="numeric" placeholder="1042" value={query} onChange={(event) => setQuery(event.target.value)} className="h-12 text-base" />
+      </Field>
+      <p className="mt-4 mb-1 text-sm font-semibold text-ink">{term ? 'نتيجة البحث' : 'آخر الفواتير'}</p>
+      {!sales ? (
+        <Loading />
+      ) : sales.length === 0 ? (
+        <p className="py-6 text-center text-sm text-muted">مفيش فاتورة بالرقم أو الموبايل ده.</p>
+      ) : (
+        <ul className="max-h-[46dvh] divide-y divide-line overflow-y-auto">
+          {sales.slice(0, 30).map((sale) => {
+            const left = sum(sale.items, (item) => item.quantity - item.returnedQty);
+            return (
+              <li key={sale.id}>
+                <button type="button" disabled={left === 0} onClick={() => setOpenId(sale.id)} className="flex w-full items-center gap-3 px-1 py-3 text-start transition-colors hover:bg-hover disabled:opacity-50">
+                  <span className="num w-16 shrink-0 font-bold text-ink" dir="ltr">
+                    {saleNumber(sale.seq)}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-ink">{[...new Set(sale.items.map((item) => item.name))].join('، ')}</span>
+                    <span className="num block text-[13.5px] text-muted">
+                      {formatDateTime(sale.createdAt)}
+                      {sale.customerName ? ` — ${sale.customerName}` : ''}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-end">
+                    <span className="num block font-semibold text-ink">{egp(sale.total)}</span>
+                    {left === 0 && <span className="block text-[13px] text-selvedge">رجعت كلها</span>}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Modal>
+  );
+}
+
 /** The section a model sits in: its classification's parent, or the classification itself when it has none. */
 const sectionOf = (product: Product) => product.category?.parent?.name ?? product.category?.name ?? '';
 
-function PosBar({ cashier, shiftOpen, openCount, canPark, onNew, onOpenList }: { cashier: string; shiftOpen: boolean | null; openCount: number; canPark: boolean; onNew: () => void; onOpenList: () => void }) {
+function PosBar({ cashier, shiftOpen, openCount, canPark, onNew, onOpenList, onReturn }: { cashier: string; shiftOpen: boolean | null; openCount: number; canPark: boolean; onNew: () => void; onOpenList: () => void; onReturn: () => void }) {
   const router = useRouter();
   const [clock, setClock] = useState('');
   useEffect(() => {
@@ -1076,6 +1144,10 @@ function PosBar({ cashier, shiftOpen, openCount, canPark, onNew, onOpenList }: {
           <Layers className="size-4" aria-hidden />
           <span className="hidden lg:inline">الفواتير المفتوحة</span>
           {openCount > 0 && <span className="num rounded-[5px] bg-camel-bright px-1.5 text-[12px] leading-5 font-bold text-ink">{openCount}</span>}
+        </button>
+        <button type="button" disabled={!shiftOpen} onClick={onReturn} className={ghost} aria-label="مرتجع">
+          <Undo2 className="size-4" aria-hidden />
+          <span className="hidden sm:inline">مرتجع</span>
         </button>
         <Link href="/" aria-label="باقي السيستم" title="باقي السيستم" className="flex size-9 shrink-0 items-center justify-center rounded-tag text-white/70 hover:bg-white/10 hover:text-white">
           <LayoutDashboard className="size-[18px]" aria-hidden />

@@ -188,12 +188,38 @@ salesRouter.get('/sales', async (req, res) => {
   res.json(sales);
 });
 
+/**
+ * The shop's return terms (Settings → شروط المرتجع). They bind the cashier; a manager's account may go past them,
+ * which is how an exception is made.
+ */
+async function assertReturnTerms(
+  sale: { createdAt: Date; discount: unknown; items: { id: string; name: string; listPrice: unknown }[] },
+  entries: { itemId: string }[],
+  user: AuthUser,
+  kind: 'refund' | 'exchange',
+) {
+  if (can(user, 'unlimited')) return;
+  const terms = await getSetting('returns');
+  const age = Math.floor((Date.now() - sale.createdAt.getTime()) / 86_400_000);
+  if (kind === 'refund') {
+    if (!terms.refundAllowed) throw new HttpError(400, 'المحل مش بيرجّع فلوس، استبدال بس');
+    if (age > terms.refundDays) throw new HttpError(400, `الفاتورة عدّى عليها ${age} يوم، واسترجاع الفلوس خلال ${terms.refundDays} يوم بس`);
+  } else if (age > terms.exchangeDays) {
+    throw new HttpError(400, terms.exchangeDays > 0 ? `الفاتورة عدّى عليها ${age} يوم، والاستبدال خلال ${terms.exchangeDays} يوم بس` : 'المحل مش بيستبدل');
+  }
+  if (!terms.discountedReturnable) {
+    const discounted = Number(sale.discount) > 0 ? sale.items.find((item) => entries.some((entry) => entry.itemId === item.id)) : sale.items.find((item) => item.listPrice !== null && entries.some((entry) => entry.itemId === item.id));
+    if (discounted) throw new HttpError(400, `${discounted.name} اتباع بخصم، وقطع الخصم مش بترجع`);
+  }
+}
+
 const returnsSchema = z.array(z.object({ itemId: z.string(), quantity: z.number().int().positive() }));
 
 /** Put returned pieces back on the shelf and work out what they were actually paid for. */
-async function takeBack(tx: Tx, saleId: string, entries: z.infer<typeof returnsSchema>, user: AuthUser) {
+async function takeBack(tx: Tx, saleId: string, entries: z.infer<typeof returnsSchema>, user: AuthUser, kind: 'refund' | 'exchange') {
   const sale = await tx.sale.findUnique({ where: { id: saleId }, include: { items: true } });
   if (!sale) throw notFound('الفاتورة');
+  await assertReturnTerms(sale, entries, user, kind);
   // A discounted invoice refunds what was actually paid for each piece.
   const gross = Number(sale.subtotal);
   const paidRatio = gross > 0 ? (gross - Number(sale.discount) - Number(sale.pointsDiscount)) / gross : 1;
@@ -216,7 +242,7 @@ salesRouter.post('/sales/:id/return', async (req, res) => {
 
   const sale = await prisma.$transaction(async (tx) => {
     const shift = await requireShift(tx, req.user!.id);
-    const { sale: existing, value } = await takeBack(tx, String(req.params.id), items, req.user!);
+    const { sale: existing, value } = await takeBack(tx, String(req.params.id), items, req.user!, 'refund');
     // Money goes back the way it came unless the cashier says otherwise.
     await recordRefund(tx, { sale: existing, amount: value, method: method ?? existing.paymentMethod, shiftId: shift.id, user: req.user! });
     await audit(tx, req.user, 'sale.return', `مرتجع بقيمة ${value} ج.م من فاتورة رقم ${existing.seq}`);
@@ -237,12 +263,15 @@ salesRouter.post('/sales/:id/exchange', async (req, res) => {
 
   const result = await prisma.$transaction(async (tx) => {
     const shift = await requireShift(tx, req.user!.id);
-    const { sale: original, value: credit } = await takeBack(tx, String(req.params.id), body.returns, req.user!);
+    const { sale: original, value: credit } = await takeBack(tx, String(req.params.id), body.returns, req.user!, 'exchange');
     const lines = await buildLines(tx, body.items);
     const subtotal = money(lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0));
     const usedCredit = Math.min(credit, subtotal);
     const total = money(subtotal - usedCredit);
     const refundDue = money(credit - usedCredit);
+    if (refundDue > 0 && !can(req.user, 'unlimited') && !(await getSetting('returns')).refundAllowed) {
+      throw new HttpError(400, `المحل مش بيرجّع فلوس: اختار قطع بقيمة ${credit} ج.م أو أكتر`);
+    }
     const paid = body.paid ?? total;
     if (paid < total) throw new HttpError(400, 'المبلغ المدفوع أقل من فرق السعر');
     const payments = resolvePayments(total, undefined, body.paymentMethod);
