@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { ArrowRight, ScanBarcode } from 'lucide-react';
+import { cleanScan, isScanEnd, scannerSettings } from '@/lib/devices';
 import { ApiError, api, fetcher } from '@/lib/api';
 import { formatDateTime, num, sum } from '@/lib/format';
 import { Badge, Button, Empty, ErrorNote, Loading, PageHeader, Panel, Swatch, cx, useAction, useToast } from '@/components/ui';
@@ -125,7 +126,7 @@ function Counting({ id, onClosed }: { id: string; onClosed: () => void }) {
   }, [lines]);
 
   async function scan() {
-    const value = code.trim();
+    const value = cleanScan(code, scannerSettings());
     if (!value) return;
     setCode('');
     try {
@@ -171,7 +172,11 @@ function Counting({ id, onClosed }: { id: string; onClosed: () => void }) {
             autoFocus
             value={code}
             onChange={(event) => setCode(event.target.value)}
-            onKeyDown={(event) => event.key === 'Enter' && scan()}
+            onKeyDown={(event) => {
+              if (!isScanEnd(event.key, scannerSettings()) || (event.key === 'Tab' && !code.trim())) return;
+              event.preventDefault();
+              scan();
+            }}
             aria-label="امسح باركود القطعة"
             placeholder="امسح باركود القطعة — كل مسحة بتزوّد العدّ واحد"
             className="h-14 w-full rounded-tag border border-line bg-surface ps-12 pe-4 text-lg placeholder:text-muted/70 focus:border-denim focus:outline-none focus:ring-2 focus:ring-denim/20"

@@ -6,6 +6,8 @@ import { ArrowRight, CloudOff, Minus, Plus, Printer, ScanBarcode, Store, Trash2,
 import { ApiError, api, fetcher } from '@/lib/api';
 import { flushQueue, offlineQueue, type QueuedSale } from '@/lib/offline';
 import { printReceipt, printerSettings } from '@/lib/printer';
+import { cleanScan, isScanEnd, scannerSettings } from '@/lib/devices';
+import { useScannerCapture } from '@/lib/use-scanner';
 import { useUser } from '@/components/shell';
 import { egp, num, paymentLabels, priceNow, saleNumber, orderNumber, formatDateTime, sum } from '@/lib/format';
 import type { Customer, OnlineOrder, PaymentMethod, Product, Sale, StoreSettings, Variant } from '@/lib/types';
@@ -145,8 +147,8 @@ export default function PosPage() {
   }
 
   /** Enter in the search box: an exact barcode or SKU goes straight to the cart. */
-  function scan() {
-    const code = query.trim().toLowerCase();
+  function scan(raw = query) {
+    const code = cleanScan(raw, scannerSettings()).toLowerCase();
     if (!code) return;
     for (const product of products ?? []) {
       const variant = product.variants.find((v) => v.sku.toLowerCase() === code || v.barcode?.toLowerCase() === code);
@@ -156,9 +158,13 @@ export default function PosPage() {
         return;
       }
     }
-    if (visible.length === 1) setPicking(visible[0]);
+    if (raw !== query) notify('مفيش صنف بالكود ده', 'error');
+    else if (visible.length === 1) setPicking(visible[0]);
     else if (visible.length === 0) notify('مفيش صنف بالكود ده', 'error');
   }
+
+  // A scan made while the cursor is somewhere else on the screen still reaches the invoice.
+  useScannerCapture((code) => scan(code));
 
   const changeQuantity = (variantId: string, delta: number) =>
     setCart((lines) =>
@@ -344,7 +350,12 @@ export default function PosPage() {
             ref={scanner}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => event.key === 'Enter' && scan()}
+            onKeyDown={(event) => {
+              // A scanner set to end with Tab must not carry the cursor out of the box.
+              if (!isScanEnd(event.key, scannerSettings()) || (event.key === 'Tab' && !query.trim())) return;
+              event.preventDefault();
+              scan();
+            }}
             aria-label="امسح الباركود أو ابحث عن موديل"
             placeholder="امسح الباركود، أو اكتب اسم الموديل أو كوده"
             className="h-12 w-full rounded-xl border border-line-strong bg-surface ps-12 pe-4 text-base shadow-xs placeholder:text-faint focus:border-denim focus:outline-none focus:ring-4 focus:ring-denim/10"

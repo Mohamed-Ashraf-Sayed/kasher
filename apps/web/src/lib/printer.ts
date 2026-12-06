@@ -1,4 +1,4 @@
-import { OPEN_DRAWER, receiptJob, toMono } from './escpos';
+import { OPEN_DRAWER, concat, receiptJob, toMono } from './escpos';
 import JsBarcode from 'jsbarcode';
 import { num, saleNumber } from './format';
 import type { StoreSettings } from './types';
@@ -18,9 +18,11 @@ export interface PrinterSettings {
   baudRate: number;
   autoPrint: boolean;
   openDrawer: boolean;
+  /** How many receipts come out for each sale. */
+  copies: number;
 }
 
-const defaults: PrinterSettings = { enabled: false, paper: 80, baudRate: 9600, autoPrint: true, openDrawer: true };
+const defaults: PrinterSettings = { enabled: false, paper: 80, baudRate: 9600, autoPrint: true, openDrawer: true, copies: 1 };
 
 export function printerSettings(): PrinterSettings {
   try {
@@ -59,7 +61,7 @@ export const printerChosen = async () => directPrintSupported() && (await serial
 
 async function send(bytes: Uint8Array) {
   const [port] = await serial()!.getPorts();
-  if (!port) throw new Error('الطابعة مش متوصّلة — اختارها من صفحة الوردية');
+  if (!port) throw new Error('الطابعة مش متوصّلة — اختارها من «الطابعات والاسكنر»');
   await port.open({ baudRate: printerSettings().baudRate });
   try {
     const writer = port.writable!.getWriter();
@@ -265,6 +267,10 @@ function drawReceipt(sale: ReceiptSale, store: StoreSettings | undefined, paper:
 /** Print a receipt straight to the thermal printer; with `kickDrawer`, the drawer opens first. */
 export async function printReceipt(sale: ReceiptSale, store: StoreSettings | undefined, kickDrawer: boolean) {
   await document.fonts.ready;
-  const image = drawReceipt(sale, store, printerSettings().paper);
-  await send(receiptJob(image, { openDrawer: kickDrawer }));
+  const { paper, copies } = printerSettings();
+  const image = drawReceipt(sale, store, paper);
+  const count = Math.min(3, Math.max(1, Math.floor(copies) || 1));
+  // The drawer opens with the first copy only.
+  const jobs = Array.from({ length: count }, (_, index) => receiptJob(image, { openDrawer: kickDrawer && index === 0 }));
+  await send(concat(jobs));
 }

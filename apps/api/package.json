@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "db:push": "prisma db push",
     "db:seed": "tsx --env-file=.env prisma/seed.ts",
+    "db:demo-images": "tsx --env-file=.env prisma/demo-images.ts",
     "test": "node test/run.mjs"
   },
   "dependencies": {

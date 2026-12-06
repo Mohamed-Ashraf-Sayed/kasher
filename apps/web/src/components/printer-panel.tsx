@@ -56,7 +56,7 @@ export function PrinterPanel() {
   };
 
   return (
-    <Panel className="mt-4">
+    <Panel>
       <div className="flex flex-wrap items-center justify-between gap-3 px-6 pt-5 pb-3">
         <div>
           <h2 className="font-semibold">طابعة الإيصالات ودرج الكاشير</h2>
@@ -88,6 +88,15 @@ export function PrinterPanel() {
                       {rate}
                     </option>
                   ))}
+                </Select>
+              </Field>
+            </div>
+            <div className="w-36">
+              <Field label="عدد النسخ">
+                <Select value={settings.copies} onChange={(event) => update({ copies: Number(event.target.value) })}>
+                  <option value={1}>نسخة واحدة</option>
+                  <option value={2}>نسختين</option>
+                  <option value={3}>3 نسخ</option>
                 </Select>
               </Field>
             </div>

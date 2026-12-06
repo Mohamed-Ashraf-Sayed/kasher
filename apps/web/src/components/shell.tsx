@@ -16,6 +16,7 @@ import {
   LogOut,
   PackageCheck,
   Plus,
+  Printer,
   Receipt,
   ScanBarcode,
   Search,
@@ -60,6 +61,7 @@ export const navGroups: { title: string | null; items: NavItem[] }[] = [
       { href: '/sales', label: 'الفواتير', short: 'الفواتير', icon: Receipt, needs: 'sell' },
       { href: '/customers', label: 'العملاء', short: 'العملاء', icon: Users, needs: 'sell' },
       { href: '/shift', label: 'الوردية', short: 'الوردية', icon: Wallet, needs: 'sell' },
+      { href: '/devices', label: 'الطابعات والاسكنر', short: 'الأجهزة', icon: Printer },
     ],
   },
   {
