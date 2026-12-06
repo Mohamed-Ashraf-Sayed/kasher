@@ -59,6 +59,18 @@ export interface LoyaltySettings {
   pointValue: number;
   /** Fewest points that can be redeemed at once. */
   minRedeem: number;
+  /** The most of one invoice that points may pay for, in percent. */
+  maxRedeemPercent: number;
+  /** Points given once, on a customer's first invoice. */
+  welcomePoints: number;
+  /** Levels by lifetime points, lowest first; a level multiplies what its customers earn. */
+  tiers: LoyaltyTier[];
+}
+
+export interface LoyaltyTier {
+  name: string;
+  minPoints: number;
+  multiplier: number;
 }
 
 /** Which account money lands in for each way of paying that is not cash, and which account is the main safe. */
@@ -92,7 +104,19 @@ const defaults = {
     shipped: 'أهلاً {name}، طلبك رقم {number} من VERO خرج مع {carrier}. رقم التتبع: {tracking}. الإجمالي {total} ج.م.',
     delivered: 'أهلاً {name}، نتمنى طلبك من VERO يكون عجبك. لو محتاج استبدال أو استرجاع كلّمنا خلال فترة المرتجع.',
   } as MessageSettings,
-  loyalty: { enabled: false, spendPerPoint: 100, pointValue: 1, minRedeem: 20 } as LoyaltySettings,
+  loyalty: {
+    enabled: false,
+    spendPerPoint: 100,
+    pointValue: 1,
+    minRedeem: 20,
+    maxRedeemPercent: 50,
+    welcomePoints: 0,
+    tiers: [
+      { name: 'برونزي', minPoints: 0, multiplier: 1 },
+      { name: 'فضي', minPoints: 150, multiplier: 1.25 },
+      { name: 'ذهبي', minPoints: 500, multiplier: 1.5 },
+    ],
+  } as LoyaltySettings,
   accounts: { safe: null, CARD: null, WALLET: null, INSTAPAY: null } as AccountSettings,
   attendance: { deviceSerials: [], graceMinutes: 10 } as AttendanceSettings,
   woo: { enabled: false, url: '', consumerKey: '', consumerSecret: '', webhookSecret: '' } as WooSettings,

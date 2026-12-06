@@ -32,7 +32,7 @@ import {
   Truck,
   Users,
   Wallet,
-  type LucideIcon, BookmarkCheck, Landmark } from 'lucide-react';
+  type LucideIcon, BookmarkCheck, Landmark, Award, Coins } from 'lucide-react';
 import { api, fetcher, session } from '@/lib/api';
 import { roleLabels, type Capability, type User } from '@/lib/types';
 import { BrandMark, ToastProvider, Wordmark, cx } from './ui';
@@ -72,6 +72,13 @@ export const navGroups: { title: string | null; items: NavItem[] }[] = [
       { href: '/shift', label: 'الوردية', short: 'الوردية', icon: Wallet, needs: 'sell' },
       { href: '/devices', label: 'الطابعات والاسكنر', short: 'الأجهزة', icon: Printer },
       { href: '/showroom', label: 'شاشة العميل', short: 'شاشة العميل', icon: MonitorSmartphone },
+    ],
+  },
+  {
+    title: 'الولاء',
+    items: [
+      { href: '/loyalty/overview', label: 'برنامج النقاط', short: 'النقاط', icon: Award, needs: 'sell' },
+      { href: '/loyalty/members', label: 'أرصدة العملاء', short: 'الأرصدة', icon: Coins, needs: 'sell' },
     ],
   },
   {

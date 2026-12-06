@@ -4,6 +4,7 @@ import { HttpError, money, notFound } from '../lib/http.js';
 import { enqueueSync, moveStock } from '../lib/stock.js';
 import { getSetting } from '../lib/settings.js';
 import { priceOf, upsertCustomer } from '../lib/pricing.js';
+import { movePoints, pointsFor } from './loyalty.js';
 
 export const orderInclude = {
   items: true,
@@ -183,8 +184,10 @@ export async function closeExpiredOrders() {
       closed++;
       // Website and shipped orders earn points like the shop: on what the customer kept, once returns are no longer possible.
       const kept = order.items.reduce((sum, item) => sum + (item.quantity - item.returnedQty) * Number(item.unitPrice), 0);
-      const points = loyalty.enabled && loyalty.spendPerPoint > 0 ? Math.floor(kept / loyalty.spendPerPoint) : 0;
-      if (order.customerId && points > 0) await tx.customer.update({ where: { id: order.customerId }, data: { points: { increment: points } } });
+      if (!order.customerId || !loyalty.enabled) return;
+      const customer = await tx.customer.findUnique({ where: { id: order.customerId }, select: { lifetimePoints: true } });
+      const points = await pointsFor(kept, customer?.lifetimePoints ?? 0);
+      if (points > 0) await movePoints(tx, { customerId: order.customerId, points, kind: 'EARN', note: 'طلب شحن اتقفل' });
     });
   }
   return closed;

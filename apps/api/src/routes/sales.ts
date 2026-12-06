@@ -8,7 +8,8 @@ import { audit } from '../lib/audit.js';
 import { couponDiscount, priceOf, upsertCustomer } from '../lib/pricing.js';
 import { getSetting } from '../lib/settings.js';
 import { requireShift } from '../services/shifts.js';
-import { assertMayOwe, bankPayments, mainMethod, partOf, pointsFor, recordRefund, resolvePayments } from '../services/payments.js';
+import { assertMayOwe, bankPayments, mainMethod, partOf, recordRefund, resolvePayments } from '../services/payments.js';
+import { movePoints, pointsFor } from '../services/loyalty.js';
 
 export const salesRouter = Router();
 salesRouter.use(requireAuth);
@@ -121,7 +122,8 @@ salesRouter.post('/sales', async (req, res) => {
       if (body.redeemPoints > customer.points) throw new HttpError(400, `${customer.name} معاه ${customer.points} نقطة بس`);
       if (body.redeemPoints < loyalty.minRedeem) throw new HttpError(400, `أقل عدد نقاط يتستخدم ${loyalty.minRedeem}`);
       pointsDiscount = money(body.redeemPoints * loyalty.pointValue);
-      if (pointsDiscount > money(subtotal - discount)) throw new HttpError(400, 'قيمة النقاط أكبر من الفاتورة — قلّل عدد النقاط');
+      const ceiling = money(((subtotal - discount) * loyalty.maxRedeemPercent) / 100);
+      if (pointsDiscount > ceiling) throw new HttpError(400, `النقاط تغطي ${loyalty.maxRedeemPercent}% من الفاتورة بحد أقصى (${ceiling} ج.م) — قلّل عدد النقاط`);
     }
     const total = money(subtotal - discount - pointsDiscount);
 
@@ -133,7 +135,7 @@ salesRouter.post('/sales', async (req, res) => {
 
     const seller = body.sellerId ? await tx.user.findFirst({ where: { id: body.sellerId, active: true } }) : null;
     if (body.sellerId && !seller) throw notFound('البائع');
-    const pointsEarned = customer ? await pointsFor(total) : 0;
+    const pointsEarned = customer ? await pointsFor(total, customer.lifetimePoints) : 0;
 
     const created = await tx.sale.create({
       data: {
@@ -161,8 +163,15 @@ salesRouter.post('/sales', async (req, res) => {
       include: saleInclude,
     });
     await bankPayments(tx, payments, { note: `فاتورة رقم ${created.seq}`, refId: created.id, userId: req.user!.id });
-    if (customer && (pointsEarned || body.redeemPoints)) {
-      await tx.customer.update({ where: { id: customer.id }, data: { points: { increment: pointsEarned - (body.redeemPoints ?? 0) } } });
+    if (customer) {
+      const note = `فاتورة رقم ${created.seq}`;
+      if (body.redeemPoints) await movePoints(tx, { customerId: customer.id, points: -body.redeemPoints, kind: 'REDEEM', saleId: created.id, note, userId: req.user!.id });
+      if (pointsEarned) await movePoints(tx, { customerId: customer.id, points: pointsEarned, kind: 'EARN', saleId: created.id, note, userId: req.user!.id });
+      // A first invoice with the shop brings the welcome points, once.
+      const loyalty = await getSetting('loyalty');
+      if (loyalty.enabled && loyalty.welcomePoints > 0 && (await tx.sale.count({ where: { customerId: customer.id } })) === 1 && (await tx.pointsEntry.count({ where: { customerId: customer.id, kind: 'BONUS' } })) === 0) {
+        await movePoints(tx, { customerId: customer.id, points: loyalty.welcomePoints, kind: 'BONUS', saleId: created.id, note: 'نقاط ترحيب بأول فاتورة', userId: req.user!.id });
+      }
     }
     if (coupon) await tx.coupon.update({ where: { id: coupon.coupon.id }, data: { usedCount: { increment: 1 } } });
     for (const line of lines) {

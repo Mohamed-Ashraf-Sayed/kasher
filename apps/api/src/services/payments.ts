@@ -5,6 +5,7 @@ import { can, type AuthUser } from '../lib/auth.js';
 import { postByMethod } from '../lib/accounts.js';
 import { customerBalance } from '../lib/ledger.js';
 import { getSetting } from '../lib/settings.js';
+import { movePoints } from './loyalty.js';
 
 export interface PaymentPart {
   method: PaymentMethod;
@@ -52,12 +53,6 @@ export async function bankPayments(tx: Tx, parts: PaymentPart[], input: { note: 
   }
 }
 
-/** Points a known customer earns on what they paid, when loyalty is on. */
-export async function pointsFor(amount: number) {
-  const loyalty = await getSetting('loyalty');
-  return loyalty.enabled && loyalty.spendPerPoint > 0 ? Math.floor(amount / loyalty.spendPerPoint) : 0;
-}
-
 /** Hand money back for returned pieces, by the given method, and take back the points those pieces earned. */
 export async function recordRefund(
   tx: Tx,
@@ -73,9 +68,6 @@ export async function recordRefund(
   await postByMethod(tx, input.method, { amount: -input.amount, kind: 'SALE_REFUND', note: `مرتجع من فاتورة رقم ${input.sale.seq}`, refId: input.sale.id, userId: input.user.id });
   if (input.sale.customerId && input.sale.pointsEarned > 0 && Number(input.sale.total) > 0) {
     const lost = Math.min(input.sale.pointsEarned, Math.round((input.sale.pointsEarned * input.amount) / Number(input.sale.total)));
-    if (lost > 0) {
-      const customer = await tx.customer.findUniqueOrThrow({ where: { id: input.sale.customerId } });
-      await tx.customer.update({ where: { id: customer.id }, data: { points: Math.max(0, customer.points - lost) } });
-    }
+    await movePoints(tx, { customerId: input.sale.customerId, points: -lost, kind: 'RETURN', saleId: input.sale.id, note: `مرتجع من فاتورة رقم ${input.sale.seq}`, userId: input.user.id });
   }
 }

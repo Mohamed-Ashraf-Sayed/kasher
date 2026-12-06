@@ -195,6 +195,8 @@ export interface Customer {
   balance?: number;
   creditLimit?: number | null;
   points?: number;
+  lifetimePoints?: number;
+  tier?: string;
 }
 
 export interface Account {
@@ -233,6 +235,9 @@ export interface LoyaltySettings {
   spendPerPoint: number;
   pointValue: number;
   minRedeem: number;
+  maxRedeemPercent: number;
+  welcomePoints: number;
+  tiers: { name: string; minPoints: number; multiplier: number }[];
 }
 
 export interface ReturnSettings {

@@ -9,6 +9,7 @@ import { getSetting, setSetting } from '../lib/settings.js';
 import { couponDiscount } from '../lib/pricing.js';
 import { createBackup, listBackups } from '../services/backup.js';
 import { postEntry } from '../lib/accounts.js';
+import type { LoyaltySettings } from '../lib/settings.js';
 
 /** Things every signed-in user needs. Mounted before any admin-only router. */
 export const sharedRouter = Router();
@@ -76,7 +77,7 @@ adminRouter.put('/settings/returns', requireCan('settings'), async (req, res) =>
 });
 
 adminRouter.put('/settings/loyalty', requireCan('settings'), async (req, res) => {
-  const body = z
+  const sent = z
     .object({
       enabled: z.boolean(),
       /** Pounds spent to earn one point. */
@@ -84,8 +85,21 @@ adminRouter.put('/settings/loyalty', requireCan('settings'), async (req, res) =>
       /** What one point is worth in pounds when spent. */
       pointValue: z.number().positive().max(1000),
       minRedeem: z.number().int().min(1).max(100000),
+      maxRedeemPercent: z.number().min(1).max(100).optional(),
+      welcomePoints: z.number().int().min(0).max(100000).optional(),
+      tiers: z
+        .array(z.object({ name: z.string().trim().min(1).max(30), minPoints: z.number().int().min(0).max(10_000_000), multiplier: z.number().min(1).max(10) }))
+        .min(1)
+        .max(6)
+        .optional(),
     })
     .parse(req.body);
+  // A caller that only knows the basic rules leaves the rest as it was.
+  const body = { ...(await getSetting('loyalty')), ...Object.fromEntries(Object.entries(sent).filter(([, value]) => value !== undefined)) } as LoyaltySettings;
+  body.tiers = body.tiers.map((tier) => ({ ...tier }));
+  body.tiers.sort((one, other) => one.minPoints - other.minPoints);
+  // The first level is where every customer starts.
+  body.tiers[0].minPoints = 0;
   await setSetting('loyalty', body);
   res.json(body);
 });

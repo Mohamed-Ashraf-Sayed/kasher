@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, CloudOff, FilePlus2, LayoutDashboard, Layers, LogOut, Minus, Plus, Printer, RefreshCw, ScanBarcode, ShoppingBag, Split, Store, Trash2, Truck, Undo2, BadgeCheck, Ticket, UserRound } from 'lucide-react';
+import { ArrowRight, Award, CloudOff, Delete, FilePlus2, LayoutDashboard, Layers, LogOut, Minus, Percent, Plus, Printer, RefreshCw, ScanBarcode, ShoppingBag, Split, Store, Trash2, Truck, Undo2, BadgeCheck, Ticket, UserRound } from 'lucide-react';
 import { ApiError, api, fetcher, session } from '@/lib/api';
 import { flushQueue, offlineQueue, type QueuedSale } from '@/lib/offline';
 import { printReceipt, printerSettings } from '@/lib/printer';
@@ -77,16 +77,15 @@ export default function PosPage() {
   const [couponCode, setCouponCode] = useState('');
   const [coupon, setCoupon] = useState<{ code: string; amount: number } | null>(null);
   const [buyer, setBuyer] = useState({ name: '', phone: '' });
-  const [extra, setExtra] = useState<'coupon' | 'buyer' | 'seller' | null>(null);
+  const [extra, setExtra] = useState<'discount' | 'coupon' | 'buyer' | 'seller' | null>(null);
   const [charging, setCharging] = useState(false);
-  /** The step after the order is rung up: who is buying. */
-  const [asking, setAsking] = useState(false);
+  /** The step after the order is rung up: how it is paid, and who is buying. */
+  const [paying, setPaying] = useState(false);
   const [returning, setReturning] = useState(false);
   const [queue, setQueue] = useState<QueuedSale[]>([]);
   const [discounting, setDiscounting] = useState<string | null>(null);
   /** Set when the invoice is paid more than one way. */
   const [split, setSplit] = useState<Part[] | null>(null);
-  const [splitting, setSplitting] = useState(false);
   /** The buyer as the shop knows them: what they owe, their limit and their points. */
   const [known, setKnown] = useState<Customer | null>(null);
   const [redeem, setRedeem] = useState('');
@@ -217,7 +216,7 @@ export default function PosPage() {
   }
 
   // A scan made while the cursor is somewhere else on the screen still reaches the invoice.
-  useScannerCapture((code) => scan(code), !asking && !returning);
+  useScannerCapture((code) => scan(code), !paying && !returning);
 
   const changeQuantity = (variantId: string, delta: number) =>
     setCart((lines) =>
@@ -239,8 +238,15 @@ export default function PosPage() {
     mode === 'store' ? Math.min(subtotal, Math.round((discountMode === 'percent' ? (subtotal * typedDiscount) / 100 : typedDiscount) * 100) / 100) : 0;
   const couponValue = mode === 'store' ? Math.min(coupon?.amount ?? 0, subtotal - discountValue) : 0;
   const shippingFee = mode === 'online' ? Number(customer.shippingFee) || 0 : 0;
-  const redeemPoints = mode === 'store' && loyalty?.enabled && known ? Math.min(Math.floor(Number(redeem) || 0), known.points ?? 0) : 0;
-  const pointsValue = Math.min(round2(redeemPoints * (loyalty?.pointValue ?? 0)), Math.max(0, subtotal - discountValue - couponValue));
+  // Points pay for part of the invoice only: up to the customer's balance and the shop's ceiling.
+  const beforePoints = Math.max(0, subtotal - discountValue - couponValue);
+  const redeemCap =
+    mode === 'store' && loyalty?.enabled && known && (known.points ?? 0) >= loyalty.minRedeem
+      ? Math.min(known.points ?? 0, Math.floor((beforePoints * (loyalty.maxRedeemPercent ?? 100)) / 100 / (loyalty.pointValue || 1)))
+      : 0;
+  const typedRedeem = Math.min(Math.floor(Number(redeem) || 0), redeemCap);
+  const redeemPoints = loyalty && typedRedeem >= loyalty.minRedeem ? typedRedeem : 0;
+  const pointsValue = round2(redeemPoints * (loyalty?.pointValue ?? 0));
   const total = round2(subtotal - discountValue - couponValue - pointsValue + shippingFee);
   const parts = mode === 'store' ? split : null;
   const cashPart = parts ? (parts.find((part) => part.method === 'CASH')?.amount ?? 0) : method === 'CASH' ? total : 0;
@@ -272,17 +278,44 @@ export default function PosPage() {
     }
   }
 
-  // A split is for one exact total: any change to the invoice drops it.
-  useEffect(() => setSplit(null), [total]);
+  // A known customer's name, account and points come back from the number alone.
+  const buyerPhone = buyer.phone.trim();
+  useEffect(() => {
+    if (buyerPhone.length < 10) {
+      setKnown(null);
+      setRedeem('');
+      return;
+    }
+    let current = true;
+    api<Customer | null>(`/customers/lookup?phone=${encodeURIComponent(buyerPhone)}`)
+      .then((found) => {
+        if (!current) return;
+        setKnown(found);
+        if (!found) setRedeem('');
+        else setBuyer((typed) => (typed.name ? typed : { name: found.name, phone: typed.phone }));
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [buyerPhone]);
 
-  /** Known customer? Fill the name in from the phone number, and keep their account at hand. */
-  async function findBuyer() {
-    if (buyer.phone.trim().length < 8) return setKnown(null);
-    const found = await api<Customer | null>(`/customers/lookup?phone=${encodeURIComponent(buyer.phone)}`).catch(() => null);
-    setKnown(found);
-    if (!found) setRedeem('');
-    if (found && !buyer.name) setBuyer({ name: found.name, phone: found.phone });
-  }
+  // The keys a cashier's hand already knows: F2 back to the search box, F9 to take payment.
+  const payKey = useRef(() => {});
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'F2') {
+        event.preventDefault();
+        scanner.current?.focus();
+      }
+      if (event.key === 'F9') {
+        event.preventDefault();
+        payKey.current();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const saveParked = (list: Parked[]) => {
     setParked(list);
@@ -332,6 +365,7 @@ export default function PosPage() {
     setMethod('CASH');
     setCustomer({ customerName: '', phone: '', address: '', city: '', shippingFee: '' });
     setCartOpen(false);
+    setPaying(false);
     mutate();
     scanner.current?.focus();
   }
@@ -435,6 +469,7 @@ export default function PosPage() {
         setKnown(null);
         setRedeem('');
         setCartOpen(false);
+        setPaying(false);
         scanner.current?.focus();
       } else {
         notify(error instanceof Error ? error.message : 'حصل خطأ غير متوقع', 'error');
@@ -445,10 +480,17 @@ export default function PosPage() {
   }
 
   const canCheckout =
-    cart.length > 0 &&
-    (mode === 'store'
-      ? change >= 0
-      : customer.customerName.trim().length > 1 && customer.phone.trim().length >= 8 && customer.address.trim().length > 2);
+    cart.length > 0 && (mode === 'store' ? true : customer.customerName.trim().length > 1 && customer.phone.trim().length >= 8 && customer.address.trim().length > 2);
+
+  /** Shop sale: on to the payment step. Delivery order: recorded as it is. */
+  function proceed() {
+    if (!canCheckout || charging || busy || needsShift) return;
+    if (mode !== 'store') return void checkout();
+    setSplit(null);
+    setPaid('');
+    setPaying(true);
+  }
+  payKey.current = () => !paying && !returning && !picking && proceed();
 
   return (
     <div className="flex h-dvh flex-col bg-canvas">
@@ -514,9 +556,8 @@ export default function PosPage() {
 
         {sections.length > 0 && (
           <div
-            // Every section stays on screen: one row when they fit, otherwise two even rows.
-            style={{ '--cols': sections.length + 1 > 6 ? Math.ceil((sections.length + 1) / 2) : sections.length + 1 } as React.CSSProperties}
-            className="flex shrink-0 gap-2 px-3 pt-3 pb-3 max-sm:overflow-x-auto sm:grid sm:grid-cols-[repeat(var(--cols),minmax(0,1fr))] sm:px-4"
+            // One row, as on every till: the sections scroll sideways and the models keep the height.
+            className="flex shrink-0 gap-2 overflow-x-auto px-3 pt-3 pb-3 [scrollbar-width:none] sm:px-4"
             role="group"
             aria-label="الأقسام"
           >
@@ -530,7 +571,7 @@ export default function PosPage() {
                   setCategory('');
                 }}
                 className={cx(
-                  'flex h-11 shrink-0 items-center justify-center gap-2 rounded-tag border px-3.5 text-[15px] font-semibold transition-colors select-none active:scale-[0.98]',
+                  'flex h-12 shrink-0 items-center justify-center gap-2 rounded-tag border px-4 text-[15px] font-semibold whitespace-nowrap transition-colors select-none active:scale-[0.98]',
                   section === entry.name ? 'border-denim bg-denim text-white' : 'border-line-strong bg-surface text-ink hover:bg-hover',
                 )}
               >
@@ -541,7 +582,7 @@ export default function PosPage() {
           </div>
         )}
         {kinds.length > 1 && (
-          <div className="flex shrink-0 gap-2 px-3 pb-3 max-sm:overflow-x-auto sm:flex-wrap sm:px-4" role="group" aria-label="التصنيفات">
+          <div className="flex shrink-0 gap-2 overflow-x-auto px-3 pb-3 [scrollbar-width:none] sm:px-4" role="group" aria-label="التصنيفات">
             {[{ name: '', count: 0 }, ...kinds].map((entry) => (
               <button
                 key={entry.name || 'all'}
@@ -549,7 +590,7 @@ export default function PosPage() {
                 aria-pressed={category === entry.name}
                 onClick={() => setCategory(entry.name)}
                 className={cx(
-                  'flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[13.5px] font-semibold transition-colors select-none',
+                  'flex h-10 shrink-0 items-center gap-1.5 rounded-full border px-4 text-[14px] font-semibold whitespace-nowrap transition-colors select-none',
                   category === entry.name ? 'border-denim bg-denim-soft text-denim-strong' : 'border-line bg-surface text-body hover:bg-hover',
                 )}
               >
@@ -566,9 +607,10 @@ export default function PosPage() {
           ) : visible.length === 0 ? (
             <Empty title="مفيش موديل بالاسم ده" hint="جرّب كود الموديل، أو امسح الباركود اللي على التيكت." />
           ) : (
-            <ul className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3 lg:grid-cols-[repeat(auto-fill,minmax(164px,1fr))] lg:gap-4">
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2.5 2xl:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] 2xl:gap-3">
               {visible.map((product) => {
                 const stock = sum(product.variants, (variant) => variant.quantity);
+                const inCart = sum(cart.filter((line) => product.variants.some((variant) => variant.id === line.variantId)), (line) => line.quantity);
                 return (
                   <li key={product.id}>
                     <button
@@ -576,23 +618,22 @@ export default function PosPage() {
                       disabled={stock === 0}
                       onClick={() => setPicking(product)}
                       aria-label={`${product.name}، ${egp(priceNow(product))}`}
-                      className="group flex h-full w-full flex-col overflow-hidden rounded-card border border-line bg-surface text-start transition-transform select-none hover:border-denim active:scale-[0.97] disabled:opacity-55"
+                      className={cx(
+                        'group relative flex h-full w-full flex-col overflow-hidden rounded-card border bg-surface text-start transition-transform select-none hover:border-denim active:scale-[0.97] disabled:opacity-55',
+                        inCart > 0 ? 'border-denim ring-2 ring-denim/25' : 'border-line',
+                      )}
                     >
                       <div className="relative w-full bg-subtle">
-                        <ProductVisual product={product} className="aspect-square w-full" />
-                        <span className={cx('num absolute start-2 top-2 rounded-[6px] px-2 py-0.5 text-[12.5px] font-semibold', stock === 0 ? 'bg-selvedge text-white' : 'bg-surface/90 text-ink')}>
-                          {stock === 0 ? 'خلص' : `${num(stock)} قطعة`}
-                        </span>
-                        {product.salePrice && <span className="absolute end-2 top-2 rounded-[6px] bg-selvedge px-2 py-0.5 text-[12.5px] font-semibold text-white">عرض</span>}
+                        <ProductVisual product={product} className="aspect-[5/4] w-full" />
+                        {stock === 0 && <span className="absolute start-1.5 top-1.5 rounded-[6px] bg-selvedge px-2 py-0.5 text-[12px] font-semibold text-white">خلص</span>}
+                        {product.salePrice && <span className="absolute end-1.5 top-1.5 rounded-[6px] bg-selvedge px-2 py-0.5 text-[12px] font-semibold text-white">عرض</span>}
+                        {inCart > 0 && <span className="num absolute start-1.5 bottom-1.5 grid h-6 min-w-6 place-items-center rounded-full bg-denim px-1.5 text-[13px] font-bold text-white">{num(inCart)}</span>}
                       </div>
-                      <div className="flex flex-1 flex-col justify-between gap-2 p-3">
-                        <div>
-                          <p className="line-clamp-2 text-[15px] leading-snug font-bold text-ink">{product.name}</p>
-                          <p className="num mt-0.5 text-[13px] text-muted">{product.modelCode}</p>
-                        </div>
-                        <p className="num text-[16px] font-bold whitespace-nowrap text-denim">
-                          {egp(priceNow(product))}
-                          {product.salePrice && <s className="ms-1.5 text-[13.5px] font-normal text-muted">{num(product.price)}</s>}
+                      <div className="flex flex-1 flex-col justify-between gap-1 px-2.5 pt-2 pb-2.5">
+                        <p className="line-clamp-2 text-[14px] leading-[1.35] font-semibold text-ink">{product.name}</p>
+                        <p className="flex items-baseline justify-between gap-1">
+                          <span className="num text-[15px] font-bold whitespace-nowrap text-denim">{egp(priceNow(product))}</span>
+                          <span className="num text-[12px] text-muted">{stock > 0 ? `${num(stock)} ق` : ''}</span>
                         </p>
                       </div>
                     </button>
@@ -683,13 +724,14 @@ export default function PosPage() {
           ) : (
             <ul className="divide-y divide-line">
               {cart.map((line) => (
-                <li key={line.variantId} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+                <li key={line.variantId} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5">
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{line.name}</p>
                     <p className="flex items-center gap-1.5 text-sm text-muted">
                       <Swatch hex={line.colorHex} size={11} />
                       {line.color}
                       <span className="num rounded-md bg-subtle px-1.5 py-px text-xs font-medium text-body ring-1 ring-line ring-inset">{line.size}</span>
+                      {line.quantity > 1 && <span className="num text-[12.5px]">× {num(line.unitPrice - (mode === 'store' ? line.unitDiscount : 0))}</span>}
                     </p>
                   </div>
                   <div className="flex items-center rounded-tag border border-line">
@@ -781,81 +823,13 @@ export default function PosPage() {
             <OpenShiftForm compact onOpened={() => reloadShift()} />
           </div>
         ) : (
-        <div className="border-t border-line bg-surface px-4 pt-3.5 pb-4 shadow-[0_-8px_16px_-12px_rgb(11_30_61/0.12)]">
-          {mode === 'store' && (
-            <>
-              <div className="mb-3 flex gap-1.5" role="group" aria-label="طريقة الدفع">
-                {methods.map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={!split && method === value}
-                    onClick={() => {
-                      setSplit(null);
-                      setMethod(value);
-                      // Selling on account needs to know who owes.
-                      if (value === 'CREDIT' && buyer.phone.trim().length < 8) setExtra('buyer');
-                    }}
-                    className={cx(
-                      'h-11 min-w-0 flex-1 rounded-tag border text-[14.5px] font-semibold transition-colors',
-                      !split && method === value ? 'border-denim bg-denim text-white' : 'border-line-strong bg-surface text-body hover:border-denim hover:text-denim-strong',
-                    )}
-                  >
-                    {value === 'CREDIT' ? 'آجل' : paymentLabels[value]}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  aria-pressed={Boolean(split)}
-                  aria-label="الدفع بأكتر من طريقة"
-                  title="الدفع بأكتر من طريقة"
-                  disabled={total <= 0}
-                  onClick={() => setSplitting(true)}
-                  className={cx('flex h-11 w-11 shrink-0 items-center justify-center rounded-tag border transition-colors disabled:opacity-50', split ? 'border-denim bg-denim-soft text-denim' : 'border-line bg-surface text-muted hover:border-denim')}
-                >
-                  <Split className="size-4" aria-hidden />
-                </button>
-              </div>
-              {split && (
-                <p className="mb-3 rounded-tag bg-surface px-3 py-2 text-[13.5px] text-body">
-                  {split.map((part) => `${paymentLabels[part.method]} ${num(part.amount)}`).join(' + ')}
-                </p>
-              )}
-              {creditPart > 0 && (
-                <p className={cx('mb-3 rounded-tag px-3 py-2 text-[13.5px]', buyer.phone.trim().length >= 8 ? 'bg-warn-soft text-warn' : 'bg-selvedge-soft text-selvedge')}>
-                  {buyer.phone.trim().length < 8
-                    ? 'الآجل محتاج موبايل العميل — اكتبه من «عميل».'
-                    : `${num(creditPart)} ج.م هتتسجّل على حساب ${buyer.name || 'العميل'}${known?.balance ? ` (عليه دلوقتي ${num(known.balance)})` : ''}`}
-                </p>
-              )}
-              <div className="mb-3 grid grid-cols-2 gap-3">
-                <Field label="خصم">
-                  <div className="flex">
-                    <Input type="number" min={0} dir="ltr" placeholder="0" aria-label="خصم على الفاتورة" value={discount} onChange={(event) => setDiscount(event.target.value)} className="rounded-e-none" />
-                    <button
-                      type="button"
-                      onClick={() => setDiscountMode(discountMode === 'amount' ? 'percent' : 'amount')}
-                      aria-label={discountMode === 'amount' ? 'الخصم بالجنيه — دوس للتحويل لنسبة' : 'الخصم بالنسبة — دوس للتحويل لجنيه'}
-                      className="num w-12 shrink-0 rounded-e-tag border border-s-0 border-line bg-surface text-sm font-medium text-denim hover:bg-denim-soft"
-                    >
-                      {discountMode === 'amount' ? 'ج.م' : '%'}
-                    </button>
-                  </div>
-                </Field>
-                {cashPart > 0 && (
-                  <Field label="استلمت من العميل">
-                    <Input type="number" min={0} dir="ltr" placeholder={String(cashPart)} value={paid} onChange={(event) => setPaid(event.target.value)} />
-                  </Field>
-                )}
-              </div>
-            </>
-          )}
-
+        <div className="border-t border-line bg-surface px-4 pt-3 pb-4 shadow-[0_-8px_16px_-12px_rgb(11_30_61/0.12)]">
           {mode === 'store' && (
             <div className="mb-3">
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-4 gap-2">
                 {([
-                  ['coupon', coupon ? `كوبون ${coupon.code}` : 'كوبون', Ticket],
+                  ['discount', discountValue > 0 ? `خصم ${num(discountValue)}` : 'خصم', Percent],
+                  ['coupon', coupon ? coupon.code : 'كوبون', Ticket],
                   ['buyer', buyer.phone ? buyer.name || buyer.phone : 'عميل', UserRound],
                   ['seller', sellerId ? (staff?.find((entry) => entry.id === sellerId)?.name ?? 'بائع') : 'بائع', BadgeCheck],
                 ] as const).map(([key, label, Icon]) => (
@@ -865,8 +839,8 @@ export default function PosPage() {
                     aria-expanded={extra === key}
                     onClick={() => setExtra(extra === key ? null : key)}
                     className={cx(
-                      'flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-tag border px-2 text-[14px] font-semibold transition-colors',
-                      (key === 'coupon' ? coupon : key === 'buyer' ? buyer.phone : sellerId)
+                      'flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-tag border px-1.5 text-[13.5px] font-semibold transition-colors',
+                      (key === 'discount' ? discountValue > 0 : key === 'coupon' ? coupon : key === 'buyer' ? buyer.phone : sellerId)
                         ? 'border-denim bg-denim-soft text-denim-strong'
                         : extra === key
                           ? 'border-denim text-denim-strong'
@@ -878,6 +852,22 @@ export default function PosPage() {
                   </button>
                 ))}
               </div>
+              {extra === 'discount' && (
+                <div className="mt-2 flex">
+                  <Input type="number" min={0} dir="ltr" autoFocus placeholder="0" aria-label="خصم على الفاتورة" value={discount} onChange={(event) => setDiscount(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && setExtra(null)} className="rounded-e-none" />
+                  {(['amount', 'percent'] as const).map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={discountMode === value}
+                      onClick={() => setDiscountMode(value)}
+                      className={cx('num w-14 shrink-0 border border-s-0 border-line text-sm font-semibold last:rounded-e-tag', discountMode === value ? 'bg-denim text-white' : 'bg-surface text-body hover:bg-denim-soft')}
+                    >
+                      {value === 'amount' ? 'ج.م' : '%'}
+                    </button>
+                  ))}
+                </div>
+              )}
               {extra === 'coupon' &&
                 (coupon ? (
                   <p className="mt-2 flex items-center justify-between rounded-tag bg-surface px-3 py-2 text-sm">
@@ -898,23 +888,9 @@ export default function PosPage() {
                 ))}
               {extra === 'buyer' && (
                 <div className="mt-2 grid grid-cols-2 gap-2">
-                  <Input dir="ltr" inputMode="tel" aria-label="موبايل العميل" placeholder="موبايل العميل" value={buyer.phone} onChange={(event) => setBuyer({ ...buyer, phone: event.target.value })} onBlur={findBuyer} />
+                  <Input dir="ltr" inputMode="tel" autoFocus aria-label="موبايل العميل" placeholder="موبايل العميل" value={buyer.phone} onChange={(event) => setBuyer({ ...buyer, phone: event.target.value.replace(/[^\d+]/g, '') })} />
                   <Input aria-label="اسم العميل" placeholder="الاسم" value={buyer.name} onChange={(event) => setBuyer({ ...buyer, name: event.target.value })} />
-                  {known && (
-                    <p className="col-span-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13.5px] text-muted">
-                      {(known.balance ?? 0) > 0 && <span>عليه <span className="num font-medium text-selvedge">{egp(known.balance ?? 0)}</span></span>}
-                      {(known.balance ?? 0) < 0 && <span>له رصيد <span className="num font-medium text-ok">{egp(-(known.balance ?? 0))}</span></span>}
-                      {known.creditLimit != null && <span>حد الآجل <span className="num">{egp(known.creditLimit)}</span></span>}
-                      {loyalty?.enabled && <span><span className="num font-medium text-ink">{num(known.points ?? 0)}</span> نقطة</span>}
-                    </p>
-                  )}
-                  {known && loyalty?.enabled && (known.points ?? 0) >= loyalty.minRedeem && (
-                    <label className="col-span-2 flex items-center gap-2 text-[13.5px] text-body">
-                      يصرف نقاط
-                      <Input type="number" min={0} max={known.points} dir="ltr" placeholder="0" aria-label="عدد النقاط اللي هتتصرف" className="h-9 w-24" value={redeem} onChange={(event) => setRedeem(event.target.value)} />
-                      {pointsValue > 0 && <span className="num text-ok">− {egp(pointsValue)}</span>}
-                    </label>
-                  )}
+                  {known && <KnownLine known={known} loyalty={loyalty} />}
                 </div>
               )}
               {extra === 'seller' && (
@@ -932,26 +908,25 @@ export default function PosPage() {
             </div>
           )}
 
-          <div className="rounded-card bg-subtle px-3.5 py-3 ring-1 ring-line ring-inset">
-          <dl className="space-y-1.5 text-[14.5px]">
+          <dl className="space-y-1 text-[14.5px]">
             <div className="flex justify-between text-body">
-              <dt>{num(pieces)} قطعة</dt>
+              <dt>المجموع، {num(pieces)} قطعة</dt>
               <dd className="num">{egp(subtotal)}</dd>
             </div>
             {discountValue > 0 && (
-              <div className="flex justify-between text-muted">
+              <div className="flex justify-between text-selvedge">
                 <dt>خصم</dt>
                 <dd className="num">− {egp(discountValue)}</dd>
               </div>
             )}
             {couponValue > 0 && (
-              <div className="flex justify-between text-muted">
+              <div className="flex justify-between text-selvedge">
                 <dt>كوبون {coupon?.code}</dt>
                 <dd className="num">− {egp(couponValue)}</dd>
               </div>
             )}
             {pointsValue > 0 && (
-              <div className="flex justify-between text-muted">
+              <div className="flex justify-between text-selvedge">
                 <dt>{num(redeemPoints)} نقطة</dt>
                 <dd className="num">− {egp(pointsValue)}</dd>
               </div>
@@ -962,28 +937,18 @@ export default function PosPage() {
                 <dd className="num">{egp(shippingFee)}</dd>
               </div>
             )}
-            {mode === 'store' && cashPart > 0 && paid !== '' && change >= 0 && (
-              <div className="flex justify-between font-medium text-ok">
-                <dt>الباقي للعميل</dt>
-                <dd className="num">{egp(change)}</dd>
-              </div>
-            )}
-            {mode === 'store' && change < 0 && (
-              <div className="flex justify-between font-medium text-selvedge">
-                <dt>ناقص</dt>
-                <dd className="num">{egp(-change)}</dd>
-              </div>
-            )}
           </dl>
-
-          <div className="mt-2.5 flex items-baseline justify-between border-t border-line-strong pt-2.5">
-            <span className="text-[16px] font-bold text-ink">الإجمالي</span>
-            <span className="num text-[28px] leading-9 font-bold text-ink">{egp(total)}</span>
-          </div>
-          </div>
-          <Button variant="primary" size="lg" busy={busy || charging} disabled={!canCheckout} onClick={() => (mode === 'store' && buyer.phone.trim().length < 8 ? setAsking(true) : checkout())} className="mt-3 h-14 w-full text-[17px] font-bold">
-            {mode === 'store' ? 'تحصيل' : 'تسجيل طلب الشحن'}
-          </Button>
+          {/* The one action of the screen: its label carries the amount, as on every till. */}
+          <button
+            type="button"
+            disabled={!canCheckout || busy || charging}
+            onClick={proceed}
+            title={mode === 'store' ? 'F9' : undefined}
+            className="mt-3 flex h-16 w-full items-center justify-between gap-3 rounded-tag bg-denim px-5 text-white transition-colors select-none hover:bg-denim-strong active:scale-[0.99] disabled:bg-hover disabled:text-faint"
+          >
+            <span className="text-[18px] font-bold">{mode === 'store' ? 'تحصيل' : 'تسجيل طلب الشحن'}</span>
+            <span className="num text-[24px] leading-none font-bold">{egp(total)}</span>
+          </button>
         </div>
         )}
       </aside>
@@ -1000,33 +965,29 @@ export default function PosPage() {
           }}
         />
       )}
-      {asking && (
-        <BuyerModal
-          initial={buyer}
+      {paying && (
+        <PayModal
           total={total}
-          required={creditPart > 0}
-          onClose={() => setAsking(false)}
-          onDone={(who) => {
-            setAsking(false);
-            setBuyer(who);
-            checkout(who);
-          }}
+          method={method}
+          split={split}
+          paid={paid}
+          buyer={buyer}
+          known={known}
+          loyalty={loyalty}
+          redeem={redeem}
+          redeemCap={redeemCap}
+          redeemPoints={redeemPoints}
+          busy={charging}
+          onMethod={(value) => (setSplit(null), setPaid(''), setMethod(value))}
+          onSplit={setSplit}
+          onPaid={setPaid}
+          onBuyer={setBuyer}
+          onRedeem={setRedeem}
+          onClose={() => setPaying(false)}
+          onConfirm={() => checkout()}
         />
       )}
       {receipt && <ReceiptModal sale={receipt} onClose={() => setReceipt(null)} />}
-      {splitting && (
-        <SplitModal
-          total={total}
-          initial={split}
-          onClose={() => setSplitting(false)}
-          onDone={(next) => {
-            setSplit(next);
-            setPaid('');
-            setSplitting(false);
-            if (next.some((part) => part.method === 'CREDIT') && buyer.phone.trim().length < 8) setExtra('buyer');
-          }}
-        />
-      )}
       {showParked && (
         <Modal title="الفواتير المفتوحة" onClose={() => setShowParked(false)}>
           {parked.length === 0 ? (
@@ -1224,78 +1185,6 @@ function VariantPicker({ product, inCart, onPick, onClose }: { product: Product;
   );
 }
 
-/** Asked once the order is rung up: the buyer's mobile and name go on the invoice and into the customers list. */
-function BuyerModal({
-  initial,
-  total,
-  required,
-  onClose,
-  onDone,
-}: {
-  initial: { name: string; phone: string };
-  total: number;
-  /** An invoice with a part on account cannot go through without knowing whose account. */
-  required: boolean;
-  onClose: () => void;
-  onDone: (who: { name: string; phone: string }) => void;
-}) {
-  const [phone, setPhone] = useState(initial.phone);
-  const [name, setName] = useState(initial.name);
-  const [found, setFound] = useState<Customer | null>(null);
-  const digits = phone.trim();
-  const ready = digits.length >= 8 && name.trim().length > 1;
-
-  // A returning customer's name comes back from the number alone.
-  useEffect(() => {
-    if (digits.length < 10) return setFound(null);
-    let current = true;
-    api<Customer | null>(`/customers/lookup?phone=${encodeURIComponent(digits)}`)
-      .then((customer) => {
-        if (!current) return;
-        setFound(customer);
-        if (customer) setName((typed) => typed || customer.name);
-      })
-      .catch(() => {});
-    return () => {
-      current = false;
-    };
-  }, [digits]);
-
-  const submit = () => ready && onDone({ name: name.trim(), phone: digits });
-  const onEnter = (event: React.KeyboardEvent) => event.key === 'Enter' && submit();
-
-  return (
-    <Modal
-      title="بيانات العميل"
-      onClose={onClose}
-      footer={
-        <>
-          {!required && (
-            <Button className="me-auto" onClick={() => onDone({ name: '', phone: '' })}>
-              من غير بيانات
-            </Button>
-          )}
-          <Button onClick={onClose}>رجوع</Button>
-          <Button variant="primary" disabled={!ready} onClick={submit}>
-            حصّل <span className="num">{egp(total)}</span>
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-3">
-        <Field label="رقم الموبايل">
-          <Input autoFocus dir="ltr" inputMode="tel" placeholder="01xxxxxxxxx" value={phone} onChange={(event) => setPhone(event.target.value.replace(/[^\d+]/g, ''))} onKeyDown={onEnter} />
-        </Field>
-        <Field label="اسم العميل">
-          <Input value={name} onChange={(event) => setName(event.target.value)} onKeyDown={onEnter} />
-        </Field>
-        {found && <p className="text-[13.5px] text-muted">عميل مسجّل قبل كده{(found.balance ?? 0) > 0 && <> — عليه <span className="num font-medium text-selvedge">{egp(found.balance ?? 0)}</span></>}</p>}
-        {required && <p className="text-[13.5px] text-muted">في جزء من الفاتورة على الحساب، فلازم بيانات العميل.</p>}
-      </div>
-    </Modal>
-  );
-}
-
 export function ReceiptModal({ sale, onClose }: { sale: Sale; onClose: () => void }) {
   const change = Number(sale.paid) - Number(sale.total);
   const { data: store } = useSWR<StoreSettings>('/settings/store', fetcher);
@@ -1335,42 +1224,275 @@ export function ReceiptModal({ sale, onClose }: { sale: Sale; onClose: () => voi
   );
 }
 
-/** Settle one invoice several ways: type what each method carries; the amounts must add up to the total. */
-function SplitModal({ total, initial, onClose, onDone }: { total: number; initial: Part[] | null; onClose: () => void; onDone: (parts: Part[]) => void }) {
-  const [amounts, setAmounts] = useState<Record<string, string>>(() => Object.fromEntries((initial ?? []).map((part) => [part.method, String(part.amount)])));
-  const value = (method: PaymentMethod) => Math.max(0, Number(amounts[method]) || 0);
-  const entered = round2(sum(methods, value));
-  const left = round2(total - entered);
-  const parts = methods.map((method) => ({ method, amount: round2(value(method)) })).filter((part) => part.amount > 0);
+/** What the shop knows about the buyer, in one line: their account, their level and their points. */
+function KnownLine({ known, loyalty }: { known: Customer; loyalty: LoyaltySettings | undefined }) {
+  return (
+    <p className="col-span-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13.5px] text-muted">
+      {loyalty?.enabled && known.tier && (
+        <span className="inline-flex items-center gap-1 rounded-[6px] bg-denim-soft px-2 py-0.5 text-xs font-semibold text-denim-strong">
+          <Award className="size-3.5" aria-hidden />
+          {known.tier}
+        </span>
+      )}
+      {loyalty?.enabled && (
+        <span>
+          <span className="num font-semibold text-ink">{num(known.points ?? 0)}</span> نقطة
+        </span>
+      )}
+      {(known.balance ?? 0) > 0 && (
+        <span>
+          عليه <span className="num font-medium text-selvedge">{egp(known.balance ?? 0)}</span>
+        </span>
+      )}
+      {(known.balance ?? 0) < 0 && (
+        <span>
+          له رصيد <span className="num font-medium text-ok">{egp(-(known.balance ?? 0))}</span>
+        </span>
+      )}
+      {known.creditLimit != null && (
+        <span>
+          حد الآجل <span className="num">{egp(known.creditLimit)}</span>
+        </span>
+      )}
+    </p>
+  );
+}
+
+/** Notes a customer is likely to hand over for this total: the exact amount, then the next round figures. */
+function quickCash(total: number) {
+  const options = new Set<number>();
+  for (const step of [50, 100, 200, 500]) {
+    const up = Math.ceil(total / step) * step;
+    if (up > total) options.add(up);
+  }
+  return [...options].sort((one, other) => one - other).slice(0, 4);
+}
+
+/**
+ * The payment step: how the invoice is settled, what the customer handed over and the change, and who the customer is.
+ * One screen, so a cash sale is two touches after the last scan.
+ */
+function PayModal({
+  total,
+  method,
+  split,
+  paid,
+  buyer,
+  known,
+  loyalty,
+  redeem,
+  redeemCap,
+  redeemPoints,
+  busy,
+  onMethod,
+  onSplit,
+  onPaid,
+  onBuyer,
+  onRedeem,
+  onClose,
+  onConfirm,
+}: {
+  total: number;
+  method: PaymentMethod;
+  split: Part[] | null;
+  paid: string;
+  buyer: { name: string; phone: string };
+  known: Customer | null;
+  loyalty: LoyaltySettings | undefined;
+  redeem: string;
+  redeemCap: number;
+  redeemPoints: number;
+  busy: boolean;
+  onMethod: (method: PaymentMethod) => void;
+  onSplit: (parts: Part[] | null) => void;
+  onPaid: (value: string) => void;
+  onBuyer: (buyer: { name: string; phone: string }) => void;
+  onRedeem: (value: string) => void;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const [splitting, setSplitting] = useState(false);
+  const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const value = (entry: PaymentMethod) => Math.max(0, Number(amounts[entry]) || 0);
+  const left = round2(total - sum(methods, value));
+  const parts = methods.map((entry) => ({ method: entry, amount: round2(value(entry)) })).filter((part) => part.amount > 0);
+  const splitReady = splitting && left === 0 && parts.length >= 2;
+  const key = JSON.stringify(parts);
+  // The invoice carries the split only while its amounts add up to the total.
+  useEffect(() => {
+    onSplit(splitReady ? (JSON.parse(key) as Part[]) : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [splitReady, key]);
+
+  const cashPart = splitting ? value('CASH') : method === 'CASH' ? total : 0;
+  const creditPart = splitting ? value('CREDIT') : method === 'CREDIT' ? total : 0;
+  const received = paid === '' ? cashPart : Number(paid) || 0;
+  const change = round2(received - cashPart);
+  const hasPhone = buyer.phone.trim().length >= 8;
+  const needsBuyer = creditPart > 0 && !(hasPhone && buyer.name.trim().length > 1);
+  const ready = (!splitting || splitReady) && change >= 0 && !needsBuyer && (!hasPhone || buyer.name.trim().length > 1);
+  // What this invoice adds to the customer's points, at their level's rate.
+  const multiplier = loyalty?.tiers?.find((tier) => tier.name === known?.tier)?.multiplier ?? loyalty?.tiers?.[0]?.multiplier ?? 1;
+  const earns = loyalty?.enabled && hasPhone ? Math.floor((total / loyalty.spendPerPoint) * multiplier) : 0;
+
+  const press = (digit: string) => {
+    if (digit === 'back') return onPaid(paid.slice(0, -1));
+    if (digit === '.' && paid.includes('.')) return;
+    if (paid.replace('.', '').length >= 8) return;
+    onPaid(paid + digit);
+  };
+
   return (
     <Modal
-      title="الدفع بأكتر من طريقة"
+      title="تحصيل الفاتورة"
       onClose={onClose}
+      wide
       footer={
         <>
-          <span className={cx('me-auto self-center text-sm font-medium', left === 0 ? 'text-ok' : 'text-selvedge')}>
-            {left === 0 ? 'المبلغ مظبوط' : left > 0 ? `لسه ${num(left)} ج.م` : `زيادة ${num(-left)} ج.م`}
-          </span>
-          <Button onClick={onClose}>إلغاء</Button>
-          <Button variant="primary" disabled={left !== 0 || parts.length < 2} onClick={() => onDone(parts)}>
-            تمام
+          <Button onClick={onClose}>رجوع للفاتورة</Button>
+          <Button variant="primary" size="lg" busy={busy} disabled={!ready} onClick={onConfirm} className="min-w-52 text-[16px] font-bold">
+            تأكيد التحصيل <span className="num">{egp(total)}</span>
           </Button>
         </>
       }
     >
-      <p className="mb-4 rounded-tag bg-canvas px-3 py-2">
-        إجمالي الفاتورة: <span className="num font-semibold">{egp(total)}</span>
-      </p>
-      <div className="space-y-3">
-        {methods.map((method) => (
-          <label key={method} className="flex items-center gap-3">
-            <span className="w-24 shrink-0 text-body">{paymentLabels[method]}</span>
-            <Input type="number" min={0} dir="ltr" placeholder="0" value={amounts[method] ?? ''} onChange={(event) => setAmounts({ ...amounts, [method]: event.target.value })} />
-            <Button size="sm" variant="quiet" disabled={left <= 0} onClick={() => setAmounts({ ...amounts, [method]: String(round2(value(method) + left)) })}>
-              الباقي هنا
-            </Button>
-          </label>
-        ))}
+      <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_17rem]">
+        <div className="min-w-0 space-y-4">
+          <div className="flex items-baseline justify-between rounded-card bg-denim-deep px-5 py-4 text-white">
+            <span className="text-[15px] text-white/70">المطلوب</span>
+            <span className="num text-[32px] leading-none font-bold">{egp(total)}</span>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2" role="group" aria-label="طريقة الدفع">
+            {methods.map((entry) => (
+              <button
+                key={entry}
+                type="button"
+                aria-pressed={!splitting && method === entry}
+                onClick={() => {
+                  setSplitting(false);
+                  onMethod(entry);
+                }}
+                className={cx(
+                  'h-14 rounded-tag border text-[15.5px] font-semibold transition-colors select-none active:scale-[0.98]',
+                  !splitting && method === entry ? 'border-denim bg-denim text-white' : 'border-line-strong bg-surface text-ink hover:border-denim',
+                )}
+              >
+                {entry === 'CREDIT' ? 'آجل' : paymentLabels[entry]}
+              </button>
+            ))}
+            <button
+              type="button"
+              aria-pressed={splitting}
+              onClick={() => {
+                setSplitting(true);
+                onPaid('');
+              }}
+              className={cx(
+                'flex h-14 items-center justify-center gap-2 rounded-tag border text-[15.5px] font-semibold transition-colors select-none active:scale-[0.98]',
+                splitting ? 'border-denim bg-denim text-white' : 'border-line-strong bg-surface text-ink hover:border-denim',
+              )}
+            >
+              <Split className="size-4" aria-hidden />
+              أكثر من طريقة
+            </button>
+          </div>
+
+          {splitting && (
+            <div className="rounded-card bg-subtle p-3 ring-1 ring-line ring-inset">
+              <div className="grid gap-2 sm:grid-cols-2">
+                {methods.map((entry) => (
+                  <label key={entry} className="flex items-center gap-2">
+                    <span className="w-20 shrink-0 text-[14px] text-body">{entry === 'CREDIT' ? 'آجل' : paymentLabels[entry]}</span>
+                    <Input type="number" min={0} dir="ltr" placeholder="0" value={amounts[entry] ?? ''} onChange={(event) => setAmounts({ ...amounts, [entry]: event.target.value })} />
+                    <button type="button" disabled={left <= 0} onClick={() => setAmounts({ ...amounts, [entry]: String(round2(value(entry) + left)) })} className="shrink-0 rounded-tag px-2 py-2 text-[13px] font-semibold text-denim hover:bg-denim-soft disabled:opacity-40">
+                      الباقي
+                    </button>
+                  </label>
+                ))}
+              </div>
+              <p className={cx('mt-2 text-[13.5px] font-semibold', left === 0 ? 'text-ok' : 'text-selvedge')}>
+                {left === 0 ? (parts.length >= 2 ? 'المبالغ تساوي الإجمالي' : 'وزّع المبلغ على طريقتين على الأقل') : left > 0 ? `متبقٍ ${num(left)} ج.م` : `زيادة ${num(-left)} ج.م`}
+              </p>
+            </div>
+          )}
+
+          <div>
+            <p className="mb-1.5 text-[14px] font-semibold text-ink">
+              العميل <span className="font-normal text-muted">{creditPart > 0 ? '(مطلوب للبيع الآجل)' : '(اختياري)'}</span>
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <Input dir="ltr" inputMode="tel" aria-label="موبايل العميل" placeholder="01xxxxxxxxx" value={buyer.phone} onChange={(event) => onBuyer({ ...buyer, phone: event.target.value.replace(/[^\d+]/g, '') })} />
+              <Input aria-label="اسم العميل" placeholder="الاسم" value={buyer.name} onChange={(event) => onBuyer({ ...buyer, name: event.target.value })} />
+              {known && <KnownLine known={known} loyalty={loyalty} />}
+            </div>
+            {creditPart > 0 && hasPhone && (
+              <p className="mt-2 rounded-tag bg-warn-soft px-3 py-2 text-[13.5px] text-warn">
+                {num(creditPart)} ج.م تُسجَّل على حساب {buyer.name || 'العميل'}
+                {known?.balance ? ` (عليه الآن ${num(known.balance)})` : ''}
+              </p>
+            )}
+            {loyalty?.enabled && hasPhone && (
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-tag bg-denim-soft px-3 py-2 text-[13.5px] text-denim-strong">
+                <span>
+                  يكسب <span className="num font-bold">{num(earns)}</span> نقطة من هذه الفاتورة
+                </span>
+                {redeemCap > 0 && (
+                  <span className="ms-auto flex items-center gap-2">
+                    <label className="flex items-center gap-2 whitespace-nowrap">
+                      استبدال نقاط
+                      <Input type="number" min={0} max={redeemCap} dir="ltr" placeholder="0" aria-label="عدد النقاط المستبدلة" className="h-9 w-20 bg-surface" value={redeem} onChange={(event) => onRedeem(event.target.value)} />
+                    </label>
+                    <button type="button" onClick={() => onRedeem(redeemPoints === redeemCap ? '' : String(redeemCap))} className="rounded-tag bg-surface px-2.5 py-1.5 text-[13px] font-semibold ring-1 ring-denim/30 hover:bg-denim hover:text-white">
+                      {redeemPoints === redeemCap ? 'إلغاء' : `الحد الأقصى ${num(redeemCap)}`}
+                    </button>
+                  </span>
+                )}
+                {redeemCap > 0 && Number(redeem) > 0 && redeemPoints === 0 && <span className="basis-full text-selvedge">أقل عدد يُستبدل {num(loyalty.minRedeem)} نقطة</span>}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="min-w-0">
+          {cashPart > 0 ? (
+            <>
+              <p className="mb-1.5 text-[14px] font-semibold text-ink">المستلم من العميل</p>
+              <div className={cx('num flex h-14 items-center justify-end rounded-tag border bg-surface px-4 text-[26px] font-bold', change < 0 ? 'border-selvedge text-selvedge' : 'border-line-strong text-ink')} dir="ltr" aria-live="polite">
+                {paid === '' ? <span className="text-faint">{num(cashPart)}</span> : paid}
+              </div>
+              <div className="mt-2 grid grid-cols-4 gap-1.5">
+                {quickCash(cashPart).map((option) => (
+                  <button key={option} type="button" onClick={() => onPaid(String(option))} className="num h-10 rounded-tag bg-denim-soft text-[14px] font-semibold text-denim-strong hover:bg-denim hover:text-white">
+                    {num(option)}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-2 grid grid-cols-3 gap-1.5" dir="ltr">
+                {['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'back'].map((digit) => (
+                  <button
+                    key={digit}
+                    type="button"
+                    aria-label={digit === 'back' ? 'امسح آخر رقم' : digit}
+                    onClick={() => press(digit)}
+                    className="num flex h-12 items-center justify-center rounded-tag border border-line bg-surface text-[19px] font-semibold text-ink select-none hover:bg-hover active:scale-[0.97]"
+                  >
+                    {digit === 'back' ? <Delete className="size-5" aria-hidden /> : digit}
+                  </button>
+                ))}
+              </div>
+              <div className={cx('mt-2 flex items-baseline justify-between rounded-tag px-4 py-3', change < 0 ? 'bg-selvedge-soft text-selvedge' : 'bg-ok/10 text-ok')}>
+                <span className="text-[14.5px] font-semibold">{change < 0 ? 'ناقص' : 'الباقي للعميل'}</span>
+                <span className="num text-[22px] leading-none font-bold">{egp(Math.abs(change))}</span>
+              </div>
+            </>
+          ) : (
+            <div className="flex h-full min-h-40 flex-col items-center justify-center gap-2 rounded-card bg-subtle px-5 text-center ring-1 ring-line ring-inset">
+              <p className="text-[15px] font-semibold text-ink">{splitting ? 'لا يوجد جزء نقدي' : `المبلغ كله ${method === 'CREDIT' ? 'على الحساب' : paymentLabels[method]}`}</p>
+              <p className="text-[13.5px] text-muted">{method === 'CREDIT' && !splitting ? 'يُضاف إلى حساب العميل ولا يدخل الدرج.' : 'لا يدخل الدرج نقد من هذه الفاتورة.'}</p>
+            </div>
+          )}
+        </div>
       </div>
     </Modal>
   );

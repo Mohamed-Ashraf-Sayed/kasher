@@ -21,6 +21,7 @@ import { reportsRouter } from './routes/reports.js';
 import { accountingRouter } from './routes/accounting.js';
 import { deviceRouter, staffRouter } from './routes/staff.js';
 import { showroomRouter } from './routes/showroom.js';
+import { loyaltyRouter } from './routes/loyalty.js';
 
 export const app = express();
 
@@ -37,7 +38,7 @@ app.use('/iclock', express.text({ type: () => true, limit: '2mb' }), deviceRoute
 app.use('/api', cors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:3000' }));
 // First: the customer screen has no account, and the routers after it all ask for one.
 app.use('/api', showroomRouter);
-app.use('/api', authRouter, productsRouter, salesRouter, ordersRouter, carriersRouter, dashboardRouter, shiftsRouter, customersRouter, reservationsRouter, sharedRouter);
+app.use('/api', authRouter, productsRouter, salesRouter, ordersRouter, carriersRouter, dashboardRouter, shiftsRouter, customersRouter, loyaltyRouter, reservationsRouter, sharedRouter);
 // Before adminRouter: some of these reports are open to the stock keeper, which its blanket guard would refuse.
 app.use('/api', reportsRouter, treasuryRouter, accountingRouter, staffRouter);
 app.use('/api', settingsRouter, adminRouter, purchasingRouter, stocktakeRouter, excelRouter);

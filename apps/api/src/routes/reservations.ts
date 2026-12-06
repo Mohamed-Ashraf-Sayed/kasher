@@ -10,7 +10,8 @@ import { getSetting } from '../lib/settings.js';
 import { postByMethod } from '../lib/accounts.js';
 import { customerBalance } from '../lib/ledger.js';
 import { openShift, requireShift } from '../services/shifts.js';
-import { bankPayments, mainMethod, pointsFor, resolvePayments, type PaymentPart } from '../services/payments.js';
+import { movePoints, pointsFor } from '../services/loyalty.js';
+import { bankPayments, mainMethod, resolvePayments, type PaymentPart } from '../services/payments.js';
 
 /**
  * Holding pieces for a customer against a deposit. The pieces leave the shelf at once;
@@ -104,7 +105,7 @@ reservationsRouter.post('/reservations/:id/complete', async (req, res) => {
     const paidNow = resolvePayments(rest, body.payments, body.method);
     const payments: PaymentPart[] = [...(fromDeposit > 0 ? [{ method: 'CREDIT' as const, amount: fromDeposit }] : []), ...paidNow];
     const { vatPercent } = await getSetting('store');
-    const pointsEarned = await pointsFor(total);
+    const pointsEarned = await pointsFor(total, reservation.customer.lifetimePoints);
     const created = await tx.sale.create({
       data: {
         cashierId: req.user!.id,
@@ -137,7 +138,7 @@ reservationsRouter.post('/reservations/:id/complete', async (req, res) => {
       include: { items: true, payments: true, cashier: { select: { name: true } }, seller: { select: { name: true } } },
     });
     await bankPayments(tx, paidNow, { note: `فاتورة رقم ${created.seq} (حجز رقم ${reservation.seq})`, refId: created.id, userId: req.user!.id });
-    if (pointsEarned) await tx.customer.update({ where: { id: reservation.customerId }, data: { points: { increment: pointsEarned } } });
+    if (pointsEarned) await movePoints(tx, { customerId: reservation.customerId, points: pointsEarned, kind: 'EARN', saleId: created.id, note: `فاتورة رقم ${created.seq}`, userId: req.user!.id });
     await tx.reservation.update({ where: { id: reservation.id }, data: { status: 'COMPLETED', saleId: created.id, closedAt: new Date() } });
     await audit(tx, req.user, 'reservation.complete', `حجز رقم ${reservation.seq} اتسلّم بفاتورة رقم ${created.seq}`);
     return created;

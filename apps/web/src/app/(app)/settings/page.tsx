@@ -459,10 +459,52 @@ function LoyaltySection() {
         <Field label="أقل عدد نقط يتصرف">
           <Input type="number" min={1} dir="ltr" value={form.minRedeem} onChange={(event) => setForm({ ...form, minRedeem: Number(event.target.value) })} />
         </Field>
+        <Field label="أقصى نسبة من الفاتورة تتدفع بالنقاط" hint="مثلاً 50: فاتورة بـ 1000 يتخصم منها بالنقاط 500 بحد أقصى.">
+          <Input type="number" min={1} max={100} dir="ltr" value={form.maxRedeemPercent} onChange={(event) => setForm({ ...form, maxRedeemPercent: Number(event.target.value) })} />
+        </Field>
+        <Field label="نقاط ترحيب بأول فاتورة" hint="صفر لو مش عايز نقاط ترحيب.">
+          <Input type="number" min={0} dir="ltr" value={form.welcomePoints} onChange={(event) => setForm({ ...form, welcomePoints: Number(event.target.value) })} />
+        </Field>
       </div>
-      <Button variant="primary" busy={busy} className="mt-5" disabled={!(form.spendPerPoint > 0) || !(form.pointValue > 0) || !(form.minRedeem >= 1)} onClick={async () => (await run(() => api('/settings/loyalty', { method: 'PUT', body: form }), 'اتحفظت إعدادات النقاط')) && mutate()}>
-        حفظ
-      </Button>
+      <h3 className="mt-6 mb-1 font-semibold text-ink">المستويات</h3>
+      <p className="mb-3 text-[13.5px] text-muted">العميل بيطلع مستوى لما مجموع النقاط اللي كسبها يوصل للحد، وكل مستوى بيضرب النقاط اللي بيكسبها.</p>
+      <ul className="space-y-2">
+        {form.tiers.map((tier, index) => {
+          const change = (patch: Partial<LoyaltySettings['tiers'][number]>) => setForm({ ...form, tiers: form.tiers.map((other, at) => (at === index ? { ...other, ...patch } : other)) });
+          return (
+            <li key={index} className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_2.5rem] items-end gap-2">
+              <Field label={index === 0 ? 'اسم المستوى' : ''}>
+                <Input aria-label="اسم المستوى" value={tier.name} maxLength={30} onChange={(event) => change({ name: event.target.value })} />
+              </Field>
+              <Field label={index === 0 ? 'يبدأ من (نقطة)' : ''}>
+                <Input aria-label="يبدأ من عدد نقاط" type="number" min={0} dir="ltr" disabled={index === 0} value={tier.minPoints} onChange={(event) => change({ minPoints: Number(event.target.value) })} />
+              </Field>
+              <Field label={index === 0 ? 'مضاعف الكسب' : ''}>
+                <Input aria-label="مضاعف الكسب" type="number" min={1} step="0.25" dir="ltr" value={tier.multiplier} onChange={(event) => change({ multiplier: Number(event.target.value) })} />
+              </Field>
+              <Button variant="quiet" aria-label={`احذف مستوى ${tier.name}`} disabled={index === 0} onClick={() => setForm({ ...form, tiers: form.tiers.filter((_, at) => at !== index) })}>
+                ×
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+      {form.tiers.length < 6 && (
+        <Button size="sm" className="mt-3" onClick={() => setForm({ ...form, tiers: [...form.tiers, { name: '', minPoints: (form.tiers.at(-1)?.minPoints ?? 0) + 500, multiplier: (form.tiers.at(-1)?.multiplier ?? 1) + 0.25 }] })}>
+          مستوى جديد
+        </Button>
+      )}
+      <div>
+        <Button
+          variant="primary"
+          busy={busy}
+          className="mt-5"
+          disabled={!(form.spendPerPoint > 0) || !(form.pointValue > 0) || !(form.minRedeem >= 1) || !(form.maxRedeemPercent >= 1 && form.maxRedeemPercent <= 100) || form.tiers.some((tier) => !tier.name.trim() || !(tier.multiplier >= 1))}
+          onClick={async () => (await run(() => api('/settings/loyalty', { method: 'PUT', body: form }), 'اتحفظت إعدادات النقاط')) && mutate()}
+        >
+          حفظ
+        </Button>
+      </div>
     </Section>
   );
 }

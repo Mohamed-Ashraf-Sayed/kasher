@@ -435,7 +435,10 @@ model Customer {
   // The most they may owe. Null: no selling on account unless a manager does it.
   creditLimit    Decimal?          @db.Decimal(12, 2)
   points         Int               @default(0)
+  // Every point ever earned; decides the customer's tier and never goes down when points are spent.
+  lifetimePoints Int               @default(0)
   createdAt      DateTime          @default(now())
+  pointEntries   PointsEntry[]
   sales          Sale[]
   orders         OnlineOrder[]
   payments       CustomerPayment[]
@@ -799,4 +802,29 @@ model AttendancePunch {
 
   @@unique([employeeId, at])
   @@index([at])
+}
+
+enum PointsKind {
+  EARN
+  REDEEM
+  RETURN
+  BONUS
+  ADJUST
+}
+
+// One movement on a customer's points: what changed, why, and the balance after it.
+model PointsEntry {
+  id         String     @id @default(cuid())
+  customerId String
+  customer   Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  points     Int
+  balance    Int
+  kind       PointsKind
+  saleId     String?
+  note       String?
+  userId     String?
+  createdAt  DateTime   @default(now())
+
+  @@index([customerId, createdAt])
+  @@index([createdAt])
 }

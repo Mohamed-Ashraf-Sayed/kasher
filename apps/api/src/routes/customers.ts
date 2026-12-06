@@ -8,6 +8,8 @@ import { audit } from '../lib/audit.js';
 import { postByMethod } from '../lib/accounts.js';
 import { customerBalance, customerBalances, customerStatement } from '../lib/ledger.js';
 import { openShift } from '../services/shifts.js';
+import { getSetting } from '../lib/settings.js';
+import { tierOf } from '../services/loyalty.js';
 
 export const customersRouter = Router();
 customersRouter.use(requireAuth);
@@ -54,6 +56,7 @@ customersRouter.get('/customers/lookup', async (req, res) => {
       openingBalance: Number(customer.openingBalance),
       creditLimit: customer.creditLimit === null ? null : Number(customer.creditLimit),
       balance: await customerBalance(prisma, customer.id),
+      tier: tierOf(customer.lifetimePoints, await getSetting('loyalty')).name,
     },
   );
 });

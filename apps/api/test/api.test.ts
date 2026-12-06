@@ -1058,3 +1058,63 @@ describe('حسابات الموردين', () => {
     assert.ok(Math.abs(sheet.totals.assets - sheet.totals.liabilities - sheet.totals.equity) < 0.01);
   });
 });
+
+describe('برنامج النقاط', () => {
+  it('سجل الحركات والمستويات وحد الاستبدال والتعديل اليدوي', async () => {
+    const [admin, cashier] = [await login('admin@test.local'), await login('cashier@test.local')];
+    const model = await makeModel('LOY-1', 1000, 20);
+    const item = [{ variantId: model.M.id, quantity: 1 }];
+    const who = { customerName: 'عميل مستويات', customerPhone: '01077778888' };
+    const rules = {
+      enabled: true,
+      spendPerPoint: 10,
+      pointValue: 1,
+      minRedeem: 20,
+      maxRedeemPercent: 10,
+      welcomePoints: 15,
+      tiers: [
+        { name: 'أساسي', minPoints: 0, multiplier: 1 },
+        { name: 'مميز', minPoints: 100, multiplier: 2 },
+      ],
+    };
+    assert.equal((await call(admin, '/api/settings/loyalty', rules, 'PUT')).status, 200);
+
+    // First invoice: 1000 / 10 = 100 points at the first level, plus the welcome points once.
+    const first = await call(admin, '/api/sales', { items: item, paymentMethod: 'CASH', ...who });
+    assert.equal(first.status, 201);
+    assert.equal(first.data.pointsEarned, 100);
+    let looked = (await call(cashier, `/api/customers/lookup?phone=${who.customerPhone}`)).data;
+    assert.equal(looked.points, 115);
+    assert.equal(looked.tier, 'مميز');
+
+    // Points pay for 10% of the invoice at most.
+    assert.equal((await call(admin, '/api/sales', { items: item, paymentMethod: 'CASH', redeemPoints: 115, ...who })).status, 400, 'فوق حد الاستبدال');
+    // Second invoice at the higher level: (1000 − 100) / 10 × 2 = 180, and no second welcome.
+    const second = await call(admin, '/api/sales', { items: item, paymentMethod: 'CASH', redeemPoints: 100, ...who });
+    assert.equal(second.status, 201);
+    assert.equal(Number(second.data.total), 900);
+    assert.equal(second.data.pointsEarned, 180);
+    looked = (await call(cashier, `/api/customers/lookup?phone=${who.customerPhone}`)).data;
+    assert.equal(looked.points, 115 - 100 + 180);
+
+    // By hand: the cashier may not, a manager may, and never below zero.
+    assert.equal((await call(cashier, `/api/loyalty/customers/${looked.id}/adjust`, { points: 50, note: 'هدية' })).status, 403);
+    assert.equal((await call(admin, `/api/loyalty/customers/${looked.id}/adjust`, { points: -1000, note: 'تصحيح' })).status, 400);
+    assert.equal((await call(admin, `/api/loyalty/customers/${looked.id}/adjust`, { points: -95, note: 'تصحيح' })).data.points, 100);
+
+    const member = (await call(cashier, `/api/loyalty/customers/${looked.id}`)).data;
+    assert.equal(member.points, 100);
+    assert.deepEqual(
+      member.entries.map((entry: { kind: string; points: number }) => [entry.kind, entry.points]).reverse(),
+      [['EARN', 100], ['BONUS', 15], ['REDEEM', -100], ['EARN', 180], ['ADJUST', -95]],
+    );
+    assert.equal(member.entries[0].balance, 100);
+
+    const overview = (await call(cashier, '/api/loyalty/overview')).data;
+    assert.ok(overview.members >= 1);
+    assert.equal(overview.liability, overview.outstanding * 1);
+    assert.equal(overview.tiers.find((tier: { name: string }) => tier.name === 'مميز').members >= 1, true);
+
+    await call(admin, '/api/settings/loyalty', { ...rules, enabled: false, maxRedeemPercent: 100, welcomePoints: 0, tiers: [{ name: 'برونزي', minPoints: 0, multiplier: 1 }] }, 'PUT');
+  });
+});

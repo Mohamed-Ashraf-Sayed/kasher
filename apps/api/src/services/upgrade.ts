@@ -12,5 +12,12 @@ export async function upgradeData() {
     FROM "Sale" s
     WHERE s.total > 0 AND NOT EXISTS (SELECT 1 FROM "SalePayment" p WHERE p."saleId" = s.id)`;
   await prisma.$executeRaw`UPDATE "Sale" SET "sellerId" = "cashierId" WHERE "sellerId" IS NULL`;
+  // Points held from before every movement was written down get one opening line.
+  await prisma.$executeRaw`
+    INSERT INTO "PointsEntry" (id, "customerId", points, balance, kind, note, "createdAt")
+    SELECT 'pe_' || c.id, c.id, c.points, c.points, 'BONUS'::"PointsKind", 'رصيد نقاط سابق', now()
+    FROM "Customer" c
+    WHERE c.points > 0 AND NOT EXISTS (SELECT 1 FROM "PointsEntry" e WHERE e."customerId" = c.id)`;
+  await prisma.$executeRaw`UPDATE "Customer" SET "lifetimePoints" = points WHERE "lifetimePoints" < points`;
   await ensureDefaultAccounts();
 }
