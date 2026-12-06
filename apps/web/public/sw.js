@@ -1,7 +1,7 @@
 // VERO service worker: makes the app open and the cashier keep working with no connection.
 // Pages and their scripts are cached on install; data comes from the app's own saved copy.
-const CACHE = 'vero-shell-v1';
-const ROUTES = ['/', '/pos', '/products', '/orders', '/sales', '/customers', '/shift', '/purchases', '/reports', '/shipping', '/settings', '/stocktake', '/login'];
+const CACHE = 'vero-shell-v2';
+const ROUTES = ['/', '/pos', '/products', '/orders', '/sales', '/customers', '/shift', '/devices', '/purchases', '/reports', '/shipping', '/settings', '/stocktake', '/login'];
 const ASSET = /\/_next\/static\/[^"'\\\s)<>]+/g;
 
 async function cacheWithAssets(cache, url, seen) {
@@ -55,10 +55,7 @@ self.addEventListener('fetch', (event) => {
   // Only this app's own pages and files. The API is another origin and is never cached here.
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
 
-  if (url.pathname.startsWith('/_next/static/')) {
-    // Built files have a hash in their name and never change.
-    event.respondWith(caches.match(request).then((cached) => cached || networkFirst(request, false)));
-    return;
-  }
+  // Everything is asked from the server first, scripts included: a saved copy is only for when the
+  // server cannot be reached. Answering scripts from the saved copy first would keep an old version alive.
   event.respondWith(networkFirst(request, request.mode === 'navigate'));
 });
