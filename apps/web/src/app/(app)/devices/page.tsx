@@ -45,7 +45,7 @@ export default function DevicesPage() {
             aria-selected={tab === value}
             onClick={() => setTab(value)}
             className={cx(
-              'flex h-8 shrink-0 items-center rounded-full px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors',
+              'flex h-8 shrink-0 items-center rounded-full px-3.5 text-[13.5px] font-medium whitespace-nowrap transition-colors',
               tab === value ? 'bg-denim text-white' : 'text-body hover:bg-hover',
             )}
           >
@@ -116,7 +116,7 @@ function LabelSetup() {
           </div>
 
           <div>
-            <p className="mb-2 text-[13px] font-medium text-body">اللي بيتكتب على التيكت</p>
+            <p className="mb-2 text-[13.5px] font-medium text-body">اللي بيتكتب على التيكت</p>
             <div className="grid gap-2.5 sm:grid-cols-2">
               <Check checked={settings.showBrand} onChange={(showBrand) => update({ showBrand })}>اسم المحل</Check>
               <Check checked={settings.showPrice} onChange={(showPrice) => update({ showPrice })}>السعر</Check>
@@ -153,7 +153,7 @@ function LabelSetup() {
         </div>
 
         <div>
-          <p className="mb-2 text-[13px] font-medium text-body">شكل التيكت</p>
+          <p className="mb-2 text-[13.5px] font-medium text-body">شكل التيكت</p>
           <div className="flex min-h-56 items-center justify-center overflow-hidden rounded-tag bg-canvas px-4 py-8">
             <div className="shadow-lift" style={{ zoom: Math.min(1.5, 62 / width) }}>
               <TagLabel product={sampleProduct} variant={sampleVariant} settings={settings} />
@@ -259,7 +259,7 @@ function ScannerSetup() {
         </div>
 
         <div>
-          <p className="mb-2 text-[13px] font-medium text-body">جرّب الاسكنر</p>
+          <p className="mb-2 text-[13.5px] font-medium text-body">جرّب الاسكنر</p>
           <div className="relative">
             <ScanBarcode className="pointer-events-none absolute start-4 top-1/2 size-5 -translate-y-1/2 text-muted" aria-hidden />
             <input

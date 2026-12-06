@@ -13,9 +13,9 @@ import { useRange } from '@/components/range';
 function Figure({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: 'ok' | 'alert' }) {
   return (
     <div className="rounded-card bg-surface p-5 shadow-xs">
-      <p className="text-[13px] text-muted">{label}</p>
+      <p className="text-[13.5px] text-muted">{label}</p>
       <p className={cx('num mt-1 text-[26px] leading-8 font-semibold', tone === 'ok' ? 'text-ok' : tone === 'alert' ? 'text-selvedge' : 'text-ink')}>{value}</p>
-      {hint && <p className="mt-1 text-[12.5px] text-muted">{hint}</p>}
+      {hint && <p className="mt-1 text-[13px] text-muted">{hint}</p>}
     </div>
   );
 }
@@ -62,7 +62,7 @@ function ShareBars({ rows }: { rows: Bucket[] }) {
             <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-hover">
               <div className="h-full rounded-full" style={{ width: `${Math.max(3, (row.revenue / top) * 100)}%`, background: seriesColor(index) }} />
             </div>
-            <span className="num w-28 shrink-0 text-end text-[12.5px] text-muted">
+            <span className="num w-28 shrink-0 text-end text-[13px] text-muted">
               {num(row.pieces)} قطعة، ربح {row.margin}%
             </span>
           </div>
@@ -127,7 +127,7 @@ export function SalesReport() {
                       <tr key={row.modelCode}>
                         <td className={table.td}>
                           <span className="block font-medium text-ink">{row.name}</span>
-                          <span dir="ltr" className="num text-[12.5px] text-muted">{row.modelCode}</span>
+                          <span dir="ltr" className="num text-[13px] text-muted">{row.modelCode}</span>
                         </td>
                         <td className={cx(table.td, 'num text-end')}>{num(row.pieces)}</td>
                         <td className={cx(table.td, 'num text-end font-medium text-ink')}>{num(row.revenue)}</td>
@@ -215,7 +215,7 @@ export function SalesReport() {
                     className="w-full rounded-t-[6px]"
                     style={{ height: `${Math.max(hour.revenue > 0 ? 6 : 2, (hour.revenue / busiest) * 100)}%`, background: hour.revenue === busiest && busiest > 1 ? seriesColor(2) : hour.revenue > 0 ? seriesColor(0) : 'var(--color-line-strong)' }}
                   />
-                  <span className="num text-[10.5px] text-muted">{hourLabel(hour.hour)}</span>
+                  <span className="num text-[12px] text-muted">{hourLabel(hour.hour)}</span>
                 </div>
               ))}
             </div>
@@ -288,7 +288,7 @@ export function Valuation() {
                   <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-hover">
                     <div className="h-full rounded-full" style={{ width: `${Math.max(3, (group.retail / top) * 100)}%`, background: seriesColor(index) }} />
                   </div>
-                  <span className="num w-32 shrink-0 text-end text-[12.5px] text-muted">
+                  <span className="num w-32 shrink-0 text-end text-[13px] text-muted">
                     {num(group.pieces)} قطعة، تكلفة {num(group.cost)}
                   </span>
                 </div>
@@ -313,7 +313,7 @@ export function Valuation() {
                   <tr key={row.id}>
                     <td className={table.td}>
                       <span className="block font-medium text-ink">{row.name}</span>
-                      <span className="text-[12.5px] text-muted">
+                      <span className="text-[13px] text-muted">
                         <bdo dir="ltr" className="num">{row.modelCode}</bdo>
                         {row.brand && `، ${row.brand}`}
                         {row.season && `، ${row.season}`}
@@ -378,7 +378,7 @@ export function Reorder() {
                   <tr key={row.id}>
                     <td className={table.td}>
                       <span className="block font-medium text-ink">{row.name}</span>
-                      <span dir="ltr" className="num text-[12.5px] text-muted">{row.modelCode}</span>
+                      <span dir="ltr" className="num text-[13px] text-muted">{row.modelCode}</span>
                     </td>
                     <td className={table.td}>
                       <div className="flex flex-wrap gap-1.5">
@@ -394,7 +394,7 @@ export function Reorder() {
                       {row.supplier ? (
                         <>
                           <span className="block text-ink">{row.supplier.name}</span>
-                          <span className="num text-[12.5px] text-muted">
+                          <span className="num text-[13px] text-muted">
                             {row.lastBought && formatDate(row.lastBought)}
                             {row.lastCost !== null && `، التكلفة ${num(row.lastCost)}`}
                           </span>
@@ -443,7 +443,7 @@ export function SupplierAging() {
         <ul className="mt-4 grid gap-3 sm:grid-cols-4">
           {ages.map(([key, label], index) => (
             <li key={key}>
-              <p className="flex items-center gap-2 text-[13px] text-muted">
+              <p className="flex items-center gap-2 text-[13.5px] text-muted">
                 <span className="size-2.5 rounded-full" style={{ background: seriesColor(index) }} aria-hidden />
                 {label}
               </p>
@@ -472,7 +472,7 @@ export function SupplierAging() {
                   <tr key={row.id}>
                     <td className={table.td}>
                       <span className="block font-medium text-ink">{row.name}</span>
-                      {row.phone && <span dir="ltr" className="num text-[12.5px] text-muted">{row.phone}</span>}
+                      {row.phone && <span dir="ltr" className="num text-[13px] text-muted">{row.phone}</span>}
                     </td>
                     {ages.map(([key]) => (
                       <td key={key} className={cx(table.td, 'num text-end', key === 'older' && row.older > 0 && 'font-medium text-selvedge')}>{row[key] ? num(row[key]) : '—'}</td>
@@ -527,7 +527,7 @@ export function Commissions() {
                   <tr key={row.id}>
                     <td className={table.td}>
                       <span className="block font-medium text-ink">{row.name}</span>
-                      <span className="text-[12.5px] text-muted">{roleLabels[row.role]}</span>
+                      <span className="text-[13px] text-muted">{roleLabels[row.role]}</span>
                     </td>
                     <td className={cx(table.td, 'num text-end')}>{num(row.invoices)}</td>
                     <td className={cx(table.td, 'num text-end')}>{num(row.gross)}</td>

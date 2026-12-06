@@ -27,7 +27,10 @@ const cellSchema = z.object({
 const productFields = {
   name: z.string().trim().min(2),
   description: z.string().trim().nullish(),
+  /** The classification («قمصان كتان»). */
   category: z.string().trim().nullish(),
+  /** The section the classification sits under («قمصان»). */
+  section: z.string().trim().nullish(),
   price: z.number().positive(),
   salePrice: z.number().positive().nullish(),
   costPrice: z.number().min(0).nullish(),
@@ -42,9 +45,17 @@ const productFields = {
 
 const variantOrder: Prisma.VariantOrderByWithRelationInput[] = [{ color: 'asc' }, { createdAt: 'asc' }];
 
-async function categoryId(tx: Prisma.TransactionClient, name?: string | null) {
-  if (!name) return null;
-  const category = await tx.category.upsert({ where: { name }, create: { name }, update: {} });
+const withCategory = { include: { parent: true } } as const;
+
+/** Find or create the classification, under its section when one is named. A section alone is a valid home too. */
+async function categoryId(tx: Prisma.TransactionClient, name?: string | null, section?: string | null) {
+  const parent = section ? await tx.category.upsert({ where: { name: section }, create: { name: section }, update: {} }) : null;
+  if (!name || name === section) return parent?.id ?? null;
+  const category = await tx.category.upsert({
+    where: { name },
+    create: { name, parentId: parent?.id },
+    update: section === undefined ? {} : { parentId: parent?.id ?? null },
+  });
   return category.id;
 }
 
@@ -90,7 +101,7 @@ productsRouter.post('/uploads', requireCan('catalog'), rawImage, async (req, res
 });
 
 productsRouter.get('/categories', async (_req, res) => {
-  res.json(await prisma.category.findMany({ orderBy: { name: 'asc' } }));
+  res.json(await prisma.category.findMany({ include: { parent: true }, orderBy: { name: 'asc' } }));
 });
 
 /** The brands and seasons in use, for the filters and for suggestions while typing. */
@@ -124,7 +135,7 @@ productsRouter.get('/products', async (req, res) => {
           }
         : {}),
     },
-    include: { category: true, variants: { orderBy: variantOrder } },
+    include: { category: withCategory, variants: { orderBy: variantOrder } },
     orderBy: { updatedAt: 'desc' },
     take: 120,
   });
@@ -146,7 +157,7 @@ productsRouter.get('/variants/lookup', async (req, res) => {
 productsRouter.get('/products/:id', async (req, res) => {
   const product = await prisma.product.findUnique({
     where: { id: String(req.params.id) },
-    include: { category: true, variants: { orderBy: variantOrder } },
+    include: { category: withCategory, variants: { orderBy: variantOrder } },
   });
   if (!product) throw notFound('الموديل');
   res.json(forRole(product, req.user!));
@@ -181,7 +192,7 @@ productsRouter.post('/products', requireCan('catalog'), async (req, res) => {
         modelCode,
         name: body.name,
         description: body.description || null,
-        categoryId: await categoryId(tx, body.category),
+        categoryId: await categoryId(tx, body.category, body.section),
         price: body.price,
         salePrice: body.salePrice ?? null,
         costPrice: body.costPrice ?? null,
@@ -224,7 +235,7 @@ productsRouter.patch('/products/:id', requireCan('catalog'), async (req, res) =>
         ...(body.reorderLevel !== undefined ? { reorderLevel: body.reorderLevel } : {}),
         images: body.images,
         active: body.active,
-        ...(body.category !== undefined ? { categoryId: await categoryId(tx, body.category) } : {}),
+        ...(body.category !== undefined || body.section !== undefined ? { categoryId: await categoryId(tx, body.category, body.section) } : {}),
       },
     });
     await enqueueSync(tx, 'PUSH_PRODUCT', updated.id);
@@ -283,7 +294,7 @@ productsRouter.put('/products/:id/matrix', requireCan('catalog'), async (req, re
 
   const product = await prisma.product.findUnique({
     where: { id: String(req.params.id) },
-    include: { category: true, variants: { orderBy: variantOrder } },
+    include: { category: withCategory, variants: { orderBy: variantOrder } },
   });
   res.json(product);
 });

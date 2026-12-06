@@ -60,7 +60,7 @@ export function SalesChart({ series }: { series: DayPoint[] }) {
           {ticks.map((tick) => (
             <g key={tick}>
               <line x1={MARGIN.far} x2={width - MARGIN.axis} y1={y(tick)} y2={y(tick)} className={tick === 0 ? 'stroke-line-strong' : 'stroke-line'} strokeWidth={1} strokeDasharray={tick === 0 ? undefined : '3 4'} />
-              <text x={width - MARGIN.axis + 8} y={y(tick)} dominantBaseline="middle" textAnchor="start" direction="ltr" className="num fill-faint text-[11px]">
+              <text x={width - MARGIN.axis + 8} y={y(tick)} dominantBaseline="middle" textAnchor="start" direction="ltr" className="num fill-faint text-[12px]">
                 {tick >= 1000 ? `${num(tick / 1000)}k` : num(tick)}
               </text>
             </g>
@@ -78,7 +78,7 @@ export function SalesChart({ series }: { series: DayPoint[] }) {
                 {storeHeight > 0 && <Column x={x} y={y(day.store)} width={bar} height={storeHeight} rounded={onlineHeight === 0} className="fill-series-1" />}
                 {onlineHeight > 0 && <Column x={x} y={y(day.store + day.online) - gap} width={bar} height={onlineHeight} rounded className="fill-series-2" />}
                 {index % labelEvery === (series.length - 1) % labelEvery && (
-                  <text x={centre(index)} y={HEIGHT - 10} textAnchor="middle" className={isLast ? 'fill-ink text-[11px] font-semibold' : 'num fill-muted text-[11px]'}>
+                  <text x={centre(index)} y={HEIGHT - 10} textAnchor="middle" className={isLast ? 'fill-ink text-[12px] font-semibold' : 'num fill-muted text-[12px]'}>
                     {isLast ? 'النهارده' : index === 0 || new Date(day.date).getDate() === 1 ? dayLabel(day.date) : new Date(day.date).getDate()}
                   </text>
                 )}
@@ -322,10 +322,10 @@ export function AreaChart({ current, previous, dates, format, replayKey }: AreaC
 
       {hover >= 0 && width > 0 && (
         <div
-          className="pointer-events-none absolute top-3 z-10 w-[188px] rounded-[10px] border border-line-strong bg-surface p-2.5 text-[12px] shadow-[0_12px_30px_-10px_rgb(0_0_0/0.35)]"
+          className="pointer-events-none absolute top-3 z-10 w-[188px] rounded-[10px] border border-line-strong bg-surface p-2.5 text-[13px] shadow-[0_12px_30px_-10px_rgb(0_0_0/0.35)]"
           style={{ left: x(hover) > 210 ? x(hover) - 200 : x(hover) + 12 }}
         >
-          <p className="text-[11px] text-faint">
+          <p className="text-[12px] text-faint">
             {weekdayLabel(dates[hover])} <span className="num">{dayLabel(dates[hover])}</span>
           </p>
           <p className="mt-1 flex items-baseline justify-between gap-3">
@@ -345,7 +345,7 @@ export function AreaChart({ current, previous, dates, format, replayKey }: AreaC
                 <span className="num">{format(previous[hover])}</span>
               </p>
               {previous[hover] > 0 && (
-                <p className={`num mt-1 text-[11px] font-medium ${current[hover] >= previous[hover] ? 'text-ok' : 'text-selvedge'}`} dir="ltr">
+                <p className={`num mt-1 text-[12px] font-medium ${current[hover] >= previous[hover] ? 'text-ok' : 'text-selvedge'}`} dir="ltr">
                   {current[hover] >= previous[hover] ? '▲' : '▼'} {Math.abs(Math.round(((current[hover] - previous[hover]) / previous[hover]) * 100))}%
                 </p>
               )}
@@ -393,7 +393,7 @@ export function Donut({ values, label, total }: { values: number[]; label: strin
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
         <span className="num text-[15px] font-semibold text-ink">{total}</span>
-        <span className="text-[10.5px] text-faint">{label}</span>
+        <span className="text-[12px] text-faint">{label}</span>
       </div>
     </div>
   );
@@ -416,7 +416,7 @@ export function BusyHours({ heat }: { heat: number[][] }) {
         <tbody>
           {weekdays.map((weekday) => (
             <tr key={weekday}>
-              <th scope="row" className="pe-1.5 text-start text-[10.5px] font-normal whitespace-nowrap text-faint">{weekdayNames[weekday]}</th>
+              <th scope="row" className="pe-1.5 text-start text-[12px] font-normal whitespace-nowrap text-faint">{weekdayNames[weekday]}</th>
               {hours.map((hour) => {
                 const value = heat[weekday][hour];
                 return (
@@ -432,7 +432,7 @@ export function BusyHours({ heat }: { heat: number[][] }) {
           <tr>
             <td />
             {hours.map((hour, index) => (
-              <td key={hour} className="num pt-0.5 text-center text-[9.5px] text-faint">
+              <td key={hour} className="num pt-0.5 text-center text-[12px] text-faint">
                 {index % 3 === 0 ? hourLabel(hour) : ''}
               </td>
             ))}
@@ -522,7 +522,7 @@ export function CapsuleBars({ points, highlight, format }: { points: MonthPoint[
       )}
       {width > 0 && points[shown] && (
         <div
-          className="num pointer-events-none absolute rounded-[8px] bg-chart px-2 py-0.5 text-[12px] font-medium whitespace-nowrap text-white shadow-[0_4px_12px_-4px_rgb(143_97_31/0.55)]"
+          className="num pointer-events-none absolute rounded-[8px] bg-chart px-2 py-0.5 text-[13px] font-medium whitespace-nowrap text-white shadow-[0_4px_12px_-4px_rgb(143_97_31/0.55)]"
           style={{
             left: x(shown),
             top: Math.max(0, BAR_PAD.top + plotHeight - Math.max(bar, BAR_PAD.top + plotHeight - y(points[shown].value)) - 34),
@@ -585,7 +585,7 @@ export function SegmentGauge({ value, label }: { value: number; label: string })
       </svg>
       <div className="absolute inset-x-0 bottom-1 text-center">
         <p dir="ltr" className="num text-[34px] leading-10 font-semibold text-ink">{(Math.min(9.999, value) * 100).toFixed(1)}%</p>
-        <p className="text-[12px] text-muted">{label}</p>
+        <p className="text-[13px] text-muted">{label}</p>
       </div>
     </div>
   );

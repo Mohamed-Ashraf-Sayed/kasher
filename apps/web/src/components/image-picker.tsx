@@ -40,7 +40,7 @@ export function ImagePicker({ images, onChange }: Props) {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={url} alt={`صورة ${index + 1}`} className="size-full object-cover" />
             {index === 0 ? (
-              <span className="absolute inset-x-0 bottom-0 bg-denim py-0.5 text-center text-[11px] text-white">الغلاف</span>
+              <span className="absolute inset-x-0 bottom-0 bg-denim py-0.5 text-center text-[12px] text-white">الغلاف</span>
             ) : (
               <button
                 type="button"

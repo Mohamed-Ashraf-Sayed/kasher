@@ -59,6 +59,7 @@ export default function PosPage() {
   const { busy, run } = useAction();
   const scanner = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
+  const [section, setSection] = useState('');
   const [category, setCategory] = useState('');
   const [picking, setPicking] = useState<Product | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -138,19 +139,34 @@ export default function PosPage() {
     };
   }, [mutate, notify]);
 
-  const categories = useMemo(
-    () => [...new Set((products ?? []).map((product) => product.category?.name).filter(Boolean))] as string[],
-    [products],
-  );
+  // Sections on the first row; the classifications of the chosen section on a second one.
+  const sections = useMemo(() => {
+    const map = new Map<string, Map<string, number>>();
+    for (const product of products ?? []) {
+      if (!product.category) continue;
+      const section = sectionOf(product);
+      const kinds = map.get(section) ?? new Map<string, number>();
+      kinds.set(product.category.name, (kinds.get(product.category.name) ?? 0) + 1);
+      map.set(section, kinds);
+    }
+    // `products` arrive newest first; the shop reads its sections in the order the codes were given.
+    return [...map.entries()].reverse().map(([name, kinds]) => ({
+      name,
+      count: [...kinds.values()].reduce((sum, count) => sum + count, 0),
+      kinds: [...kinds.entries()].reverse().filter(([kind]) => kind !== name).map(([kind, count]) => ({ name: kind, count })),
+    }));
+  }, [products]);
+  const kinds = sections.find((entry) => entry.name === section)?.kinds ?? [];
 
   const visible = useMemo(() => {
     const term = query.trim().toLowerCase();
     return (products ?? []).filter(
       (product) =>
+        (!section || sectionOf(product) === section) &&
         (!category || product.category?.name === category) &&
         (!term || product.name.toLowerCase().includes(term) || product.modelCode.toLowerCase().includes(term)),
-    );
-  }, [products, query, category]);
+    ).sort((one, other) => one.modelCode.localeCompare(other.modelCode, 'en', { numeric: true }));
+  }, [products, query, section, category]);
 
   function addVariant(product: Product, variant: Variant) {
     // The warning is raised here, not inside the updater: an updater runs during render (twice in dev).
@@ -492,29 +508,49 @@ export default function PosPage() {
           </div>
         )}
 
-        {categories.length > 0 && (
-          <div className="flex shrink-0 gap-2 overflow-x-auto px-3 py-3" role="group" aria-label="الأقسام">
-            {['', ...categories].map((name) => (
+        {sections.length > 0 && (
+          <div className="flex shrink-0 gap-2 overflow-x-auto px-3 pt-3 pb-2" role="group" aria-label="الأقسام">
+            {[{ name: '', count: (products ?? []).length }, ...sections].map((entry) => (
               <button
-                key={name || 'all'}
+                key={entry.name || 'all'}
                 type="button"
-                aria-pressed={category === name}
-                onClick={() => setCategory(name)}
+                aria-pressed={section === entry.name}
+                onClick={() => {
+                  setSection(entry.name);
+                  setCategory('');
+                }}
                 className={cx(
                   'flex h-12 shrink-0 items-center gap-2 rounded-tag border px-4 text-[15px] font-semibold transition-colors select-none active:scale-[0.98]',
-                  category === name ? 'border-denim bg-denim text-white' : 'border-line-strong bg-surface text-ink hover:bg-hover',
+                  section === entry.name ? 'border-denim bg-denim text-white' : 'border-line-strong bg-surface text-ink hover:bg-hover',
                 )}
               >
-                {name || 'الكل'}
-                <span className={cx('num text-[12px] font-medium', category === name ? 'text-white/70' : 'text-muted')}>
-                  {num(name ? (products ?? []).filter((product) => product.category?.name === name).length : (products ?? []).length)}
-                </span>
+                {entry.name || 'الكل'}
+                <span className={cx('num text-[13px] font-medium', section === entry.name ? 'text-white/70' : 'text-muted')}>{num(entry.count)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {kinds.length > 1 && (
+          <div className="flex shrink-0 gap-1.5 overflow-x-auto px-3 pb-2" role="group" aria-label="التصنيفات">
+            {[{ name: '', count: 0 }, ...kinds].map((entry) => (
+              <button
+                key={entry.name || 'all'}
+                type="button"
+                aria-pressed={category === entry.name}
+                onClick={() => setCategory(entry.name)}
+                className={cx(
+                  'flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[13.5px] font-semibold transition-colors select-none',
+                  category === entry.name ? 'border-denim bg-denim-soft text-denim-strong' : 'border-line bg-surface text-body hover:bg-hover',
+                )}
+              >
+                {entry.name || `كل ${section}`}
+                {entry.name && <span className="num text-[12.5px] font-medium text-muted">{num(entry.count)}</span>}
               </button>
             ))}
           </div>
         )}
 
-        <div className={cx('min-h-0 flex-1 overflow-y-auto px-3 pb-3', categories.length === 0 && 'pt-3', cart.length > 0 && 'max-xl:pb-20')}>
+        <div className={cx('min-h-0 flex-1 overflow-y-auto px-3 pb-3', sections.length === 0 && 'pt-3', cart.length > 0 && 'max-xl:pb-20')}>
           {!products ? (
             <Loading />
           ) : visible.length === 0 ? (
@@ -534,19 +570,19 @@ export default function PosPage() {
                     >
                       <div className="relative w-full bg-subtle">
                         <ProductVisual product={product} className="aspect-[4/3] w-full" />
-                        <span className={cx('num absolute start-1.5 top-1.5 rounded-[6px] px-1.5 py-0.5 text-[11.5px] font-semibold', stock === 0 ? 'bg-selvedge text-white' : 'bg-surface/90 text-ink')}>
+                        <span className={cx('num absolute start-1.5 top-1.5 rounded-[6px] px-1.5 py-0.5 text-[12.5px] font-semibold', stock === 0 ? 'bg-selvedge text-white' : 'bg-surface/90 text-ink')}>
                           {stock === 0 ? 'خلص' : `${num(stock)} قطعة`}
                         </span>
-                        {product.salePrice && <span className="absolute end-1.5 top-1.5 rounded-[6px] bg-selvedge px-1.5 py-0.5 text-[11.5px] font-semibold text-white">عرض</span>}
+                        {product.salePrice && <span className="absolute end-1.5 top-1.5 rounded-[6px] bg-selvedge px-1.5 py-0.5 text-[12.5px] font-semibold text-white">عرض</span>}
                       </div>
                       <div className="flex flex-1 flex-col justify-between gap-1 p-2.5">
                         <div>
                           <p className="line-clamp-2 text-[15px] leading-snug font-bold text-ink">{product.name}</p>
-                          <p className="num mt-0.5 text-[12px] text-muted">{product.modelCode}</p>
+                          <p className="num mt-0.5 text-[13px] text-muted">{product.modelCode}</p>
                         </div>
                         <p className="num text-[16px] font-bold whitespace-nowrap text-denim">
                           {egp(priceNow(product))}
-                          {product.salePrice && <s className="ms-1.5 text-[13px] font-normal text-muted">{num(product.price)}</s>}
+                          {product.salePrice && <s className="ms-1.5 text-[13.5px] font-normal text-muted">{num(product.price)}</s>}
                         </p>
                       </div>
                     </button>
@@ -579,7 +615,7 @@ export default function PosPage() {
         <div className="flex items-center justify-between gap-3 px-3 pt-3">
           <h2 className="text-[17px] font-bold text-ink">
             الفاتورة
-            {cart.length > 0 && <span className="num ms-2 text-[13px] font-medium text-muted">{num(pieces)} قطعة</span>}
+            {cart.length > 0 && <span className="num ms-2 text-[13.5px] font-medium text-muted">{num(pieces)} قطعة</span>}
           </h2>
           <Button size="sm" className="xl:hidden" onClick={() => setCartOpen(false)}>
             <ArrowRight className="size-4" aria-hidden />
@@ -596,10 +632,10 @@ export default function PosPage() {
                 role="listitem"
                 onClick={() => resume(entry)}
                 title={entry.cart.map((line) => line.name).join('، ')}
-                className="flex h-9 shrink-0 items-center gap-1.5 rounded-tag bg-camel-soft px-2.5 text-[13px] font-semibold text-camel transition-colors hover:bg-denim hover:text-white"
+                className="flex h-9 shrink-0 items-center gap-1.5 rounded-tag bg-camel-soft px-2.5 text-[13.5px] font-semibold text-camel transition-colors hover:bg-denim hover:text-white"
               >
                 <span className="max-w-24 truncate">{entry.buyer.name || `فاتورة ${num(parked.length - index)}`}</span>
-                <span className="num text-[11.5px] opacity-80">{num(sum(entry.cart, (line) => (line.unitPrice - line.unitDiscount) * line.quantity))}</span>
+                <span className="num text-[12.5px] opacity-80">{num(sum(entry.cart, (line) => (line.unitPrice - line.unitDiscount) * line.quantity))}</span>
               </button>
             ))}
           </div>
@@ -748,7 +784,7 @@ export default function PosPage() {
                       if (value === 'CREDIT' && buyer.phone.trim().length < 8) setExtra('buyer');
                     }}
                     className={cx(
-                      'h-9 min-w-0 flex-1 rounded-tag border text-[13px] font-medium transition-colors',
+                      'h-9 min-w-0 flex-1 rounded-tag border text-[13.5px] font-medium transition-colors',
                       !split && method === value ? 'border-denim bg-denim-soft text-denim' : 'border-line bg-surface text-muted hover:border-denim',
                     )}
                   >
@@ -768,12 +804,12 @@ export default function PosPage() {
                 </button>
               </div>
               {split && (
-                <p className="mb-3 rounded-tag bg-surface px-3 py-2 text-[13px] text-body">
+                <p className="mb-3 rounded-tag bg-surface px-3 py-2 text-[13.5px] text-body">
                   {split.map((part) => `${paymentLabels[part.method]} ${num(part.amount)}`).join(' + ')}
                 </p>
               )}
               {creditPart > 0 && (
-                <p className={cx('mb-3 rounded-tag px-3 py-2 text-[13px]', buyer.phone.trim().length >= 8 ? 'bg-warn-soft text-warn' : 'bg-selvedge-soft text-selvedge')}>
+                <p className={cx('mb-3 rounded-tag px-3 py-2 text-[13.5px]', buyer.phone.trim().length >= 8 ? 'bg-warn-soft text-warn' : 'bg-selvedge-soft text-selvedge')}>
                   {buyer.phone.trim().length < 8
                     ? 'الآجل محتاج موبايل العميل — اكتبه من «عميل».'
                     : `${num(creditPart)} ج.م هتتسجّل على حساب ${buyer.name || 'العميل'}${known?.balance ? ` (عليه دلوقتي ${num(known.balance)})` : ''}`}
@@ -847,7 +883,7 @@ export default function PosPage() {
                   <Input dir="ltr" inputMode="tel" aria-label="موبايل العميل" placeholder="موبايل العميل" value={buyer.phone} onChange={(event) => setBuyer({ ...buyer, phone: event.target.value })} onBlur={findBuyer} />
                   <Input aria-label="اسم العميل" placeholder="الاسم" value={buyer.name} onChange={(event) => setBuyer({ ...buyer, name: event.target.value })} />
                   {known && (
-                    <p className="col-span-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-muted">
+                    <p className="col-span-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13.5px] text-muted">
                       {(known.balance ?? 0) > 0 && <span>عليه <span className="num font-medium text-selvedge">{egp(known.balance ?? 0)}</span></span>}
                       {(known.balance ?? 0) < 0 && <span>له رصيد <span className="num font-medium text-ok">{egp(-(known.balance ?? 0))}</span></span>}
                       {known.creditLimit != null && <span>حد الآجل <span className="num">{egp(known.creditLimit)}</span></span>}
@@ -855,7 +891,7 @@ export default function PosPage() {
                     </p>
                   )}
                   {known && loyalty?.enabled && (known.points ?? 0) >= loyalty.minRedeem && (
-                    <label className="col-span-2 flex items-center gap-2 text-[13px] text-body">
+                    <label className="col-span-2 flex items-center gap-2 text-[13.5px] text-body">
                       يصرف نقاط
                       <Input type="number" min={0} max={known.points} dir="ltr" placeholder="0" aria-label="عدد النقاط اللي هتتصرف" className="h-9 w-24" value={redeem} onChange={(event) => setRedeem(event.target.value)} />
                       {pointsValue > 0 && <span className="num text-ok">− {egp(pointsValue)}</span>}
@@ -923,7 +959,7 @@ export default function PosPage() {
 
           <div className="mt-2 flex items-baseline justify-between border-t border-line-strong pt-2.5">
             <span className="text-[17px] font-bold text-ink">الإجمالي</span>
-            <span className="num text-[26px] leading-8 font-extrabold text-ink">{egp(total)}</span>
+            <span className="num text-[26px] leading-8 font-bold text-ink">{egp(total)}</span>
           </div>
           <Button variant="primary" size="lg" busy={busy || charging} disabled={!canCheckout} onClick={() => (mode === 'store' && buyer.phone.trim().length < 8 ? setAsking(true) : checkout())} className="mt-3 h-14 w-full text-[17px] font-bold">
             {mode === 'store' ? 'تحصيل' : 'تسجيل طلب الشحن'}
@@ -981,7 +1017,7 @@ export default function PosPage() {
                 <li key={entry.id} className="flex items-center gap-3 py-3">
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium text-ink">{entry.buyer.name || entry.buyer.phone || entry.cart.map((line) => line.name).join('، ')}</p>
-                    <p className="text-[13px] text-muted">
+                    <p className="text-[13.5px] text-muted">
                       <span className="num">{num(sum(entry.cart, (line) => line.quantity))}</span> قطعة، <span className="num">{egp(sum(entry.cart, (line) => (line.unitPrice - line.unitDiscount) * line.quantity))}</span>، <span className="num">{formatDateTime(entry.at)}</span>
                     </p>
                   </div>
@@ -1002,6 +1038,9 @@ export default function PosPage() {
 }
 
 /** The till's own bar: the shop's mark, who is on the till, and the few things a cashier reaches for. */
+/** The section a model sits in: its classification's parent, or the classification itself when it has none. */
+const sectionOf = (product: Product) => product.category?.parent?.name ?? product.category?.name ?? '';
+
 function PosBar({ cashier, shiftOpen, openCount, canPark, onNew, onOpenList }: { cashier: string; shiftOpen: boolean | null; openCount: number; canPark: boolean; onNew: () => void; onOpenList: () => void }) {
   const router = useRouter();
   const [clock, setClock] = useState('');
@@ -1016,7 +1055,7 @@ function PosBar({ cashier, shiftOpen, openCount, canPark, onNew, onOpenList }: {
     <header className="flex h-14 shrink-0 items-center gap-2 border-b-[3px] border-camel-bright bg-denim-deep px-3 text-white print:hidden">
       <BrandMark invert className="size-8" />
       <Wordmark className="text-[16px]" />
-      <div className="ms-3 hidden min-w-0 items-center gap-3 text-[12.5px] text-white/55 md:flex">
+      <div className="ms-3 hidden min-w-0 items-center gap-3 text-[13px] text-white/55 md:flex">
         <span className="truncate">
           الكاشير: <b className="font-semibold text-white">{cashier || '\u00a0'}</b>
         </span>
@@ -1036,7 +1075,7 @@ function PosBar({ cashier, shiftOpen, openCount, canPark, onNew, onOpenList }: {
         <button type="button" disabled={openCount === 0} onClick={onOpenList} className={ghost} aria-label="الفواتير المفتوحة">
           <Layers className="size-4" aria-hidden />
           <span className="hidden lg:inline">الفواتير المفتوحة</span>
-          {openCount > 0 && <span className="num rounded-[5px] bg-camel-bright px-1.5 text-[11px] leading-5 font-bold text-ink">{openCount}</span>}
+          {openCount > 0 && <span className="num rounded-[5px] bg-camel-bright px-1.5 text-[12px] leading-5 font-bold text-ink">{openCount}</span>}
         </button>
         <Link href="/" aria-label="باقي السيستم" title="باقي السيستم" className="flex size-9 shrink-0 items-center justify-center rounded-tag text-white/70 hover:bg-white/10 hover:text-white">
           <LayoutDashboard className="size-[18px]" aria-hidden />
@@ -1162,8 +1201,8 @@ function BuyerModal({
         <Field label="اسم العميل">
           <Input value={name} onChange={(event) => setName(event.target.value)} onKeyDown={onEnter} />
         </Field>
-        {found && <p className="text-[13px] text-muted">عميل مسجّل قبل كده{(found.balance ?? 0) > 0 && <> — عليه <span className="num font-medium text-selvedge">{egp(found.balance ?? 0)}</span></>}</p>}
-        {required && <p className="text-[13px] text-muted">في جزء من الفاتورة على الحساب، فلازم بيانات العميل.</p>}
+        {found && <p className="text-[13.5px] text-muted">عميل مسجّل قبل كده{(found.balance ?? 0) > 0 && <> — عليه <span className="num font-medium text-selvedge">{egp(found.balance ?? 0)}</span></>}</p>}
+        {required && <p className="text-[13.5px] text-muted">في جزء من الفاتورة على الحساب، فلازم بيانات العميل.</p>}
       </div>
     </Modal>
   );

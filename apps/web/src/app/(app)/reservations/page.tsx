@@ -101,16 +101,16 @@ export default function ReservationsPage() {
                     <tr key={entry.id} className="hover:bg-hover">
                       <td className={table.td}>
                         <span dir="ltr" className="num block font-medium text-ink">{number(entry.seq)}</span>
-                        <span className="num text-[12.5px] text-muted">{formatDate(entry.createdAt)}</span>
+                        <span className="num text-[13px] text-muted">{formatDate(entry.createdAt)}</span>
                       </td>
                       <td className={table.td}>
                         <span className="block font-medium text-ink">{entry.customer.name}</span>
-                        <span dir="ltr" className="num text-[12.5px] text-muted">{entry.customer.phone}</span>
+                        <span dir="ltr" className="num text-[13px] text-muted">{entry.customer.phone}</span>
                       </td>
                       <td className={cx(table.td, 'max-w-[18rem]')}>
                         <span className="block truncate text-body">{entry.items.map((item) => `${item.name} (${item.color} / ${item.size})${item.quantity > 1 ? ` × ${item.quantity}` : ''}`).join('، ')}</span>
                         {entry.expiresAt && (
-                          <span className={cx('text-[12.5px]', overdue ? 'font-medium text-selvedge' : 'text-muted')}>
+                          <span className={cx('text-[13px]', overdue ? 'font-medium text-selvedge' : 'text-muted')}>
                             {overdue ? 'فات ميعاده' : 'محجوز لحد'} <span className="num">{formatDate(entry.expiresAt)}</span>
                           </span>
                         )}

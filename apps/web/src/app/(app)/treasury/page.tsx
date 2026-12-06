@@ -79,7 +79,7 @@ export default function TreasuryPage() {
       <div className="grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)]">
         <div className="space-y-4">
           <section className="rounded-card bg-denim-deep p-5 text-white shadow-xs">
-            <p className="text-[13px] text-white/70">إجمالي الفلوس في كل الحسابات</p>
+            <p className="text-[13.5px] text-white/70">إجمالي الفلوس في كل الحسابات</p>
             <p className="num mt-1 text-[30px] leading-10 font-semibold">{egp(total)}</p>
           </section>
 
@@ -104,7 +104,7 @@ export default function TreasuryPage() {
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate font-medium text-ink">{entry.name}</span>
-                          <span className="text-[12.5px] text-muted">{entry.active ? accountTypeLabels[entry.type] : 'موقوف'}</span>
+                          <span className="text-[13px] text-muted">{entry.active ? accountTypeLabels[entry.type] : 'موقوف'}</span>
                         </span>
                         <span className={cx('num font-semibold whitespace-nowrap', (entry.balance ?? 0) < 0 ? 'text-selvedge' : 'text-ink')}>{num(entry.balance ?? 0)}</span>
                       </button>
@@ -157,7 +157,7 @@ export default function TreasuryPage() {
               </div>
 
               {entries && (
-                <dl className="grid grid-cols-2 gap-x-6 gap-y-2 px-3 pt-4 text-[13px] sm:grid-cols-4">
+                <dl className="grid grid-cols-2 gap-x-6 gap-y-2 px-3 pt-4 text-[13.5px] sm:grid-cols-4">
                   {[
                     ['رصيد أول الفترة', entries.opening, 'text-ink'],
                     ['دخل', entries.totals.in, 'text-ok'],

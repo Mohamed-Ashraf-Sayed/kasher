@@ -34,7 +34,7 @@ export default function ShiftPage() {
             aria-selected={tab === value}
             onClick={() => setTab(value)}
             className={cx(
-              'flex h-8 shrink-0 items-center rounded-full px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors',
+              'flex h-8 shrink-0 items-center rounded-full px-3.5 text-[13.5px] font-medium whitespace-nowrap transition-colors',
               tab === value ? 'bg-denim text-white' : 'text-body hover:bg-hover',
             )}
           >

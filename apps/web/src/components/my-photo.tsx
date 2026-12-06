@@ -65,12 +65,12 @@ export function MyPhoto({ user, onChange }: { user: User; onChange: (user: User)
 
       {open && (
         <div role="menu" className="animate-rise absolute end-0 top-12 z-30 w-48 rounded-[10px] bg-surface p-1.5 shadow-lift ring-1 ring-line">
-          <button type="button" role="menuitem" onClick={() => input.current?.click()} className="flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-start text-[13px] text-ink hover:bg-hover">
+          <button type="button" role="menuitem" onClick={() => input.current?.click()} className="flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-start text-[13.5px] text-ink hover:bg-hover">
             <Camera className="size-4 text-muted" aria-hidden />
             {user.avatarUrl ? 'غيّر صورتك' : 'حط صورتك'}
           </button>
           {user.avatarUrl && (
-            <button type="button" role="menuitem" onClick={remove} className="flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-start text-[13px] text-selvedge hover:bg-hover">
+            <button type="button" role="menuitem" onClick={remove} className="flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-start text-[13.5px] text-selvedge hover:bg-hover">
               <Trash2 className="size-4" aria-hidden />
               شيل الصورة
             </button>

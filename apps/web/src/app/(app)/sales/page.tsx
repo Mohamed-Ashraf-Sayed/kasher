@@ -85,11 +85,11 @@ export default function SalesPage() {
                       <td className={cx(table.td, 'num whitespace-nowrap text-body')}>{formatDateTime(sale.createdAt)}</td>
                       <td className={table.td}>
                         {sale.customerName ? <span className="text-ink">{sale.customerName}</span> : <span className="text-muted">عميل المحل</span>}
-                        <span className="block text-[12.5px] text-muted">{sale.cashier.name}</span>
+                        <span className="block text-[13px] text-muted">{sale.cashier.name}</span>
                       </td>
                       <td className={cx(table.td, 'max-w-[18rem]')}>
                         <span className="block truncate text-body">{[...new Set(sale.items.map((item) => item.name))].join('، ')}</span>
-                        <span className="num text-[12.5px] text-muted">{num(sum(sale.items, (item) => item.quantity))} قطعة</span>
+                        <span className="num text-[13px] text-muted">{num(sum(sale.items, (item) => item.quantity))} قطعة</span>
                       </td>
                       <td className={cx(table.td, 'text-body')}>{paymentLabels[sale.paymentMethod]}</td>
                       <td className={table.td}>

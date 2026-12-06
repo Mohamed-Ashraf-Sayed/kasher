@@ -44,7 +44,7 @@ const monthName = (iso: string) => new Intl.DateTimeFormat('ar-EG', { month: 'sh
 const dayName = (iso: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: 'numeric' }).format(new Date(iso));
 
 const card = 'rounded-card bg-surface shadow-xs';
-const th = 'px-4 py-3 text-start text-[13px] font-medium text-muted whitespace-nowrap first:rounded-s-[12px] last:rounded-e-[12px]';
+const th = 'px-4 py-3 text-start text-[13.5px] font-medium text-muted whitespace-nowrap first:rounded-s-[12px] last:rounded-e-[12px]';
 const td = 'border-b border-line px-4 py-4 align-middle text-[14px]';
 
 const ranges = [
@@ -96,12 +96,12 @@ export default function DashboardPage() {
 }
 
 function Delta({ value }: { value: number | null }) {
-  if (value === null) return <p className="text-[13px] text-muted">مفيش مقارنة بالفترة السابقة</p>;
+  if (value === null) return <p className="text-[13.5px] text-muted">مفيش مقارنة بالفترة السابقة</p>;
   const up = value >= 0;
   const Icon = up ? ArrowUp : ArrowDown;
   return (
-    <p className="flex items-center gap-2 text-[13px] text-muted">
-      <span dir="ltr" className={cx('num inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[12px] font-medium', up ? 'bg-ok-soft text-ok' : 'bg-selvedge-soft text-selvedge')}>
+    <p className="flex items-center gap-2 text-[13.5px] text-muted">
+      <span dir="ltr" className={cx('num inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[13px] font-medium', up ? 'bg-ok-soft text-ok' : 'bg-selvedge-soft text-selvedge')}>
         <Icon className="size-3" strokeWidth={2.4} aria-hidden />
         {Math.abs(value) > 999 ? '999+' : Math.abs(value).toFixed(1)}%
       </span>
@@ -143,7 +143,7 @@ function Money({ value, size = 'lg' }: { value: number; size?: 'lg' | 'md' }) {
     <span className={cx('num font-semibold text-ink', size === 'lg' ? 'text-[38px] leading-[44px]' : 'text-[18px]')}>
       {num(Number(whole))}
       <span className="text-faint">.{cents}</span>
-      <span className={cx('ms-1.5 font-medium text-muted', size === 'lg' ? 'text-[18px]' : 'text-[13px]')}>ج.م</span>
+      <span className={cx('ms-1.5 font-medium text-muted', size === 'lg' ? 'text-[18px]' : 'text-[13.5px]')}>ج.م</span>
     </span>
   );
 }
@@ -213,13 +213,13 @@ function Overview({ data }: { data: Dashboard }) {
             <div className="flex items-center gap-3">
               <Money value={chartTotal} />
               {chartDelta !== null && (
-                <span dir="ltr" className={cx('num inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[12px] font-medium', chartDelta >= 0 ? 'bg-ok-soft text-ok' : 'bg-selvedge-soft text-selvedge')}>
+                <span dir="ltr" className={cx('num inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[13px] font-medium', chartDelta >= 0 ? 'bg-ok-soft text-ok' : 'bg-selvedge-soft text-selvedge')}>
                   {chartDelta >= 0 ? <ArrowUp className="size-3" strokeWidth={2.4} /> : <ArrowDown className="size-3" strokeWidth={2.4} />}
                   {Math.abs(chartDelta) > 999 ? '999+' : Math.abs(chartDelta).toFixed(1)}%
                 </span>
               )}
             </div>
-            <ul className="flex items-center gap-4 text-[13px] text-body">
+            <ul className="flex items-center gap-4 text-[13.5px] text-body">
               <li className="flex items-center gap-1.5">
                 <span className="size-2.5 rounded-full bg-denim" aria-hidden />
                 {view === 'monthly' ? 'الشهر ده' : 'النهارده'}
@@ -238,17 +238,17 @@ function Overview({ data }: { data: Dashboard }) {
         <section className={cx(card, 'flex flex-col p-6')}>
           <div className="flex items-center justify-between">
             <h2 className="text-[18px] font-semibold text-ink">هدف الشهر</h2>
-            <span className="text-[13px] text-muted">{new Intl.DateTimeFormat('ar-EG', { month: 'long' }).format(new Date(data.target.month))}</span>
+            <span className="text-[13.5px] text-muted">{new Intl.DateTimeFormat('ar-EG', { month: 'long' }).format(new Date(data.target.month))}</span>
           </div>
           <div className="mt-4 flex-1">
             <SegmentGauge value={progress} label="من هدف المبيعات" />
           </div>
           <div className="mt-6 flex items-end justify-between gap-3">
             <div>
-              <p className="text-[13px] text-muted">المبيعات</p>
+              <p className="text-[13.5px] text-muted">المبيعات</p>
               <Money value={data.target.sales} size="md" />
             </div>
-            <p className="text-[13px] text-muted">
+            <p className="text-[13.5px] text-muted">
               الهدف <span className="num text-[18px] font-semibold text-ink">{egp(data.target.goal)}</span>
             </p>
           </div>
@@ -331,7 +331,7 @@ function ListCard({ title, hint, action, children }: { title: string; hint: stri
       <div className="mb-3 flex items-center justify-between gap-3">
         <div>
           <h2 className="text-[18px] font-semibold text-ink">{title}</h2>
-          <p className="text-[13px] text-muted">{hint}</p>
+          <p className="text-[13.5px] text-muted">{hint}</p>
         </div>
         {action}
       </div>
@@ -356,12 +356,12 @@ function ReturnWindows({ data }: { data: Dashboard }) {
               <li key={order.id} className="flex items-center gap-4 py-3.5">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[15px] font-medium text-ink">{order.customerName}</p>
-                  <p className="text-[13px] text-muted">
+                  <p className="text-[13.5px] text-muted">
                     <span dir="ltr" className="num">{orderNumber(order.seq)}</span>، <span className="num">{num(order.pieces)}</span> قطعة
                   </p>
                 </div>
                 <div className="w-40">
-                  <p className={cx('text-[13px] font-medium', urgent ? 'text-warn' : 'text-body')}>{left === 0 ? 'آخر يوم' : `فاضل ${daysText(left)}`}</p>
+                  <p className={cx('text-[13.5px] font-medium', urgent ? 'text-warn' : 'text-body')}>{left === 0 ? 'آخر يوم' : `فاضل ${daysText(left)}`}</p>
                   <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-canvas">
                     <div className={cx('h-full rounded-full', urgent ? 'bg-warn' : 'bg-denim')} style={{ width: `${progress * 100}%` }} />
                   </div>
@@ -388,7 +388,7 @@ function LowStock({ data }: { data: Dashboard }) {
               <Swatch hex={variant.colorHex} size={30} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[15px] font-medium text-ink">{variant.product.name}</p>
-                <p className="text-[13px] text-muted">
+                <p className="text-[13.5px] text-muted">
                   {variant.color}، مقاس <span className="num">{variant.size}</span>
                 </p>
               </div>
@@ -413,7 +413,7 @@ function StockOnly({ data }: { data: Dashboard }) {
           <article key={label} className={cx(card, 'p-5')}>
             <h3 className="text-[16px] font-medium text-ink">{label}</h3>
             <p className="num mt-3 text-[32px] leading-10 font-medium text-ink">{value}</p>
-            <p className="mt-2 text-[13px] text-muted">{hint}</p>
+            <p className="mt-2 text-[13.5px] text-muted">{hint}</p>
           </article>
         ))}
       </div>

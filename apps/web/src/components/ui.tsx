@@ -30,7 +30,7 @@ export function Button({ variant = 'secondary', size = 'md', busy, className, ch
       className={cx(
         'inline-flex items-center justify-center gap-2 rounded-tag font-medium whitespace-nowrap transition-colors',
         'disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none',
-        size === 'sm' && 'h-8 px-3 text-[13px]',
+        size === 'sm' && 'h-8 px-3 text-[13.5px]',
         size === 'md' && 'h-10 px-4 text-sm',
         size === 'lg' && 'h-12 px-5 text-base font-semibold',
         buttonStyles[variant],
@@ -50,7 +50,7 @@ const fieldBox =
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-[13px] font-medium text-body">{label}</span>
+      <span className="mb-1.5 block text-[13.5px] font-medium text-body">{label}</span>
       {children}
       {hint && <span className="mt-1.5 block text-xs leading-relaxed text-muted">{hint}</span>}
     </label>
@@ -139,7 +139,7 @@ export function StatCard({
         <h3 className="flex-1 text-[14px] font-medium text-body">{label}</h3>
       </div>
       <p className="num mt-4 text-[28px] leading-9 font-bold text-ink">{value}</p>
-      {footer && <div className="mt-2 text-[13px] text-muted">{footer}</div>}
+      {footer && <div className="mt-2 text-[13.5px] text-muted">{footer}</div>}
     </article>
   );
 }
@@ -176,7 +176,7 @@ export const table = {
   wrap: 'overflow-x-auto',
   table: 'w-full border-separate border-spacing-0 text-[14px]',
   headRow: 'bg-subtle',
-  th: 'border-b border-line-strong px-4 py-2.5 text-start text-[12.5px] font-semibold whitespace-nowrap text-muted',
+  th: 'border-b border-line-strong px-4 py-2.5 text-start text-[13px] font-semibold whitespace-nowrap text-muted',
   row: 'cursor-pointer transition-colors hover:bg-hover',
   td: 'border-b border-line px-4 py-3 align-middle',
 };
@@ -191,7 +191,7 @@ export function PanelHeader({ title, hint, action }: { title: string; hint?: str
     <div className="flex items-center justify-between gap-3 px-6 pt-5 pb-3">
       <div className="min-w-0">
         <h2 className="text-[16px] font-bold text-ink">{title}</h2>
-        {hint && <p className="text-[12.5px] text-muted">{hint}</p>}
+        {hint && <p className="text-[13px] text-muted">{hint}</p>}
       </div>
       {action}
     </div>
@@ -343,7 +343,7 @@ export function useAction() {
 
 /** The VERO wordmark. One place, so the brand is drawn the same everywhere. */
 export function Wordmark({ className }: { className?: string }) {
-  return <span dir="ltr" className={cx('font-extrabold tracking-[0.22em]', className)}>VERO</span>;
+  return <span dir="ltr" className={cx('font-bold tracking-[0.22em]', className)}>VERO</span>;
 }
 
 /** The mark used beside the wordmark and as the app icon: the V cut like a collar, ink on white or white on ink. */
@@ -371,13 +371,13 @@ export function Tabs<T extends string>({ value, onChange, items, label }: { valu
             aria-selected={active}
             onClick={() => onChange(item.value)}
             className={cx(
-              'flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors',
+              'flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] px-3.5 text-[13.5px] font-medium whitespace-nowrap transition-colors',
               active ? 'bg-denim text-white' : 'text-body hover:bg-hover',
             )}
           >
             {item.label}
             {item.count !== undefined && (
-              <span className={cx('num rounded-[5px] px-1.5 text-[11px] leading-[18px]', active ? 'bg-white/20 text-white' : 'bg-hover text-muted')}>{item.count}</span>
+              <span className={cx('num rounded-[5px] px-1.5 text-[12px] leading-[18px]', active ? 'bg-white/20 text-white' : 'bg-hover text-muted')}>{item.count}</span>
             )}
           </button>
         );

@@ -78,7 +78,7 @@ export function CommandPalette({ items, onClose }: { items: NavItem[]; onClose: 
             placeholder="اسم شاشة، أو اسم موديل، كود، باركود"
             className="h-12 flex-1 bg-transparent text-[15px] placeholder:text-faint focus:outline-none"
           />
-          <kbd dir="ltr" className="num rounded border border-line px-1.5 text-[11px] leading-5 text-faint">Esc</kbd>
+          <kbd dir="ltr" className="num rounded border border-line px-1.5 text-[12px] leading-5 text-faint">Esc</kbd>
         </div>
         <ul id="palette-results" role="listbox" className="max-h-[52vh] overflow-y-auto p-2">
           {results.length === 0 && <li className="px-3 py-8 text-center text-sm text-muted">مفيش نتيجة بالاسم ده</li>}

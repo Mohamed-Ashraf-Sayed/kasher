@@ -210,7 +210,7 @@ function OrderCard({ order, onShip, onReturn, onChanged }: { order: OnlineOrder;
         {order.items.map((item) => {
           const back = item.returnedQty >= item.quantity;
           return (
-            <li key={item.id} className={cx('flex items-center gap-2 rounded-tag border border-line px-2.5 py-1 text-[13px] text-body', back && 'bg-subtle text-muted line-through')}>
+            <li key={item.id} className={cx('flex items-center gap-2 rounded-tag border border-line px-2.5 py-1 text-[13.5px] text-body', back && 'bg-subtle text-muted line-through')}>
               <span>{item.name}</span>
               <span className="text-muted">{item.color}</span>
               <span className="num rounded-md bg-subtle px-1.5 py-px text-xs font-medium text-body ring-1 ring-line ring-inset">{item.size}</span>

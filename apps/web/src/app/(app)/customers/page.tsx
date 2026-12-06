@@ -118,7 +118,7 @@ export default function CustomersPage() {
                     <td className={cx(table.td, 'num text-body')}>{customer.lastPurchaseAt ? formatDate(customer.lastPurchaseAt) : '—'}</td>
                     <td className={table.td}>
                       {customer.balance > 0 ? <Badge tone="warn">عليه {egp(customer.balance)}</Badge> : customer.balance < 0 ? <Badge tone="ok">له {egp(-customer.balance)}</Badge> : <span className="text-muted">—</span>}
-                      {customer.points > 0 && <span className="num ms-2 text-[12.5px] text-muted">{num(customer.points)} نقطة</span>}
+                      {customer.points > 0 && <span className="num ms-2 text-[13px] text-muted">{num(customer.points)} نقطة</span>}
                     </td>
                     <td className={cx(table.td, 'num text-end font-medium whitespace-nowrap text-ink')}>{egp(customer.spent)}</td>
                   </tr>
@@ -205,11 +205,11 @@ function CustomerModal({ id, onClose, onSaved }: { id: string; onClose: () => vo
     >
       <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-[10px] bg-subtle px-4 py-3">
         <div>
-          <p className="text-[12.5px] text-muted">{customer.balance < 0 ? 'له رصيد عندك' : 'الباقي عليه'}</p>
+          <p className="text-[13px] text-muted">{customer.balance < 0 ? 'له رصيد عندك' : 'الباقي عليه'}</p>
           <p className={cx('num text-[22px] font-semibold', customer.balance > 0 ? 'text-selvedge' : customer.balance < 0 ? 'text-ok' : 'text-ink')}>{egp(Math.abs(customer.balance))}</p>
         </div>
         <div>
-          <p className="text-[12.5px] text-muted">نقاط الولاء</p>
+          <p className="text-[13px] text-muted">نقاط الولاء</p>
           <p className="num text-[22px] font-semibold text-ink">{num(customer.points)}</p>
         </div>
         <div className="ms-auto flex gap-2">
@@ -345,7 +345,7 @@ function CollectModal({ customer, onClose, onDone }: { customer: CustomerRow; on
         <Field label="ملاحظة (اختياري)">
           <Input value={note} onChange={(event) => setNote(event.target.value)} />
         </Field>
-        {method === 'CASH' && <p className="text-[13px] text-muted">الكاش بيتسجّل على الوردية المفتوحة ويدخل في حساب الدرج.</p>}
+        {method === 'CASH' && <p className="text-[13.5px] text-muted">الكاش بيتسجّل على الوردية المفتوحة ويدخل في حساب الدرج.</p>}
         {!out && value > most && <ErrorNote message="المبلغ أكبر من اللي عليه — الزيادة هتفضل رصيد للعميل." />}
       </div>
     </Modal>

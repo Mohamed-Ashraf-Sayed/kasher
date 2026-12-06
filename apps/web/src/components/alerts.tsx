@@ -60,12 +60,12 @@ const readSeen = (): string[] => {
 function Group({ icon: Icon, tone, title, count, children }: { icon: LucideIcon; tone: string; title: string; count: number; children: React.ReactNode }) {
   return (
     <section className="border-b border-line px-4 py-3 last:border-0">
-      <h3 className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-ink">
+      <h3 className="mb-2 flex items-center gap-2 text-[13.5px] font-semibold text-ink">
         <span className={cx('flex size-7 items-center justify-center rounded-[7px]', tone)}>
           <Icon className="size-4" aria-hidden />
         </span>
         {title}
-        <span className="num ms-auto text-[12px] font-medium text-muted">{num(count)}</span>
+        <span className="num ms-auto text-[13px] font-medium text-muted">{num(count)}</span>
       </h3>
       {children}
     </section>
@@ -73,10 +73,10 @@ function Group({ icon: Icon, tone, title, count, children }: { icon: LucideIcon;
 }
 
 const Row = ({ name, code, children }: { name: string; code?: string; children: React.ReactNode }) => (
-  <li className="flex items-baseline gap-2 py-1 text-[13px]">
+  <li className="flex items-baseline gap-2 py-1 text-[13.5px]">
     <span className="min-w-0 flex-1 truncate text-body">
       {name}
-      {code && <span className="num ms-1.5 text-[11.5px] text-faint">{code}</span>}
+      {code && <span className="num ms-1.5 text-[12.5px] text-faint">{code}</span>}
     </span>
     <span className="shrink-0 text-muted">{children}</span>
   </li>
@@ -149,7 +149,7 @@ export function AlertsBell({ newOrders, canSell, canReport }: { newOrders: numbe
       >
         <Bell className="size-[18px]" aria-hidden />
         {unseen > 0 && (
-          <span className="num absolute -end-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-[6px] bg-selvedge px-1 text-[10.5px] font-bold text-white ring-2 ring-surface" aria-hidden>
+          <span className="num absolute -end-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-[6px] bg-selvedge px-1 text-[12px] font-bold text-white ring-2 ring-surface" aria-hidden>
             {unseen > 99 ? '99+' : unseen}
           </span>
         )}
@@ -164,7 +164,7 @@ export function AlertsBell({ newOrders, canSell, canReport }: { newOrders: numbe
 
             {canSell && newOrders > 0 && (
               <Group icon={PackageCheck} tone="bg-camel-soft text-camel" title="طلبات أونلاين جديدة" count={newOrders}>
-                <Link href="/orders?tab=new" onClick={() => setOpen(false)} className="text-[13px] font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
+                <Link href="/orders?tab=new" onClick={() => setOpen(false)} className="text-[13.5px] font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
                   افتح الطلبات الجديدة
                 </Link>
               </Group>
@@ -192,7 +192,7 @@ export function AlertsBell({ newOrders, canSell, canReport }: { newOrders: numbe
                   ))}
                 </ul>
                 {canReport && data.lowCount > 8 && (
-                  <Link href="/reports?tab=reorder" onClick={() => setOpen(false)} className="mt-1 inline-block text-[13px] font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
+                  <Link href="/reports?tab=reorder" onClick={() => setOpen(false)} className="mt-1 inline-block text-[13.5px] font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
                     كل الموديلات اللي محتاجة طلب
                   </Link>
                 )}
@@ -213,13 +213,13 @@ export function AlertsBell({ newOrders, canSell, canReport }: { newOrders: numbe
 
             {customers && (
               <Group icon={UserPlus} tone="bg-ok-soft text-ok" title="العملاء النهارده" count={customers.newToday.length + customers.returningToday.length}>
-                <p className="text-[13px] text-body">
+                <p className="text-[13.5px] text-body">
                   <span className="num font-semibold text-ink">{num(customers.newToday.length)}</span> عميل جديد النهارده، و<span className="num font-semibold text-ink">{num(customers.newThisMonth)}</span> الشهر ده
                   <span className="text-muted"> (الشهر اللي فات <span className="num">{num(customers.newLastMonth)}</span>)</span>
                 </p>
                 {customers.returningToday.length > 0 && (
                   <>
-                    <p className="mt-2 text-[12px] text-muted">عملاء قدام رجعوا اشتروا</p>
+                    <p className="mt-2 text-[13px] text-muted">عملاء قدام رجعوا اشتروا</p>
                     <ul>
                       {customers.returningToday.slice(0, 8).map((customer) => (
                         <Row key={customer.id} name={customer.name}>
@@ -230,7 +230,7 @@ export function AlertsBell({ newOrders, canSell, canReport }: { newOrders: numbe
                   </>
                 )}
                 {canReport && (
-                  <Link href="/reports?tab=customers" onClick={() => setOpen(false)} className="mt-1 inline-block text-[13px] font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
+                  <Link href="/reports?tab=customers" onClick={() => setOpen(false)} className="mt-1 inline-block text-[13.5px] font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
                     تقرير العملاء الجدد
                   </Link>
                 )}

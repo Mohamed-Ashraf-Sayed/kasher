@@ -323,7 +323,7 @@ function PhotoActions({ user, onSaved }: { user: UserRow; onSaved: () => void })
   const { busy, run } = useAction();
   return (
     <div className="flex items-center gap-1" aria-busy={busy}>
-      <label className="cursor-pointer rounded-[8px] px-2.5 py-1 text-[12.5px] font-medium text-denim hover:bg-hover has-focus-visible:outline-2 has-focus-visible:outline-denim">
+      <label className="cursor-pointer rounded-[8px] px-2.5 py-1 text-[13px] font-medium text-denim hover:bg-hover has-focus-visible:outline-2 has-focus-visible:outline-denim">
         {user.avatarUrl ? 'غيّر الصورة' : 'حط صورة'}
         <input
           type="file"
@@ -340,7 +340,7 @@ function PhotoActions({ user, onSaved }: { user: UserRow; onSaved: () => void })
       {user.avatarUrl && (
         <button
           type="button"
-          className="rounded-[8px] px-2.5 py-1 text-[12.5px] text-muted hover:bg-hover hover:text-selvedge"
+          className="rounded-[8px] px-2.5 py-1 text-[13px] text-muted hover:bg-hover hover:text-selvedge"
           onClick={async () => (await run(() => api(`/users/${user.id}/avatar`, { method: 'DELETE' }), 'اتشالت الصورة')) && onSaved()}
         >
           شيل الصورة
@@ -379,7 +379,7 @@ function UsersSection() {
                 <p dir="ltr" className="truncate text-end text-sm text-muted">{user.email}</p>
               </div>
               <PhotoActions user={user} onSaved={() => mutate()} />
-              <label className="flex items-center gap-1.5 text-[13px] text-muted">
+              <label className="flex items-center gap-1.5 text-[13.5px] text-muted">
                 عمولة
                 <Input
                   key={user.commissionPercent}

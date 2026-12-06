@@ -111,7 +111,7 @@ export default function PurchasesPage() {
                     <tr key={supplier.id} className="hover:bg-hover">
                       <td className={table.td}>
                         <span className="block font-medium text-ink">{supplier.name}</span>
-                        <span className="text-[12.5px] text-muted">
+                        <span className="text-[13px] text-muted">
                           <span className="num">{num(supplier.invoices)}</span> فاتورة، <span className="num">{egp(supplier.bought)}</span>
                         </span>
                       </td>
@@ -163,16 +163,16 @@ export default function PurchasesPage() {
                       <tr key={purchase.id} className="hover:bg-hover">
                         <td className={table.td}>
                           <span dir="ltr" className="num block font-medium text-ink">P-{String(purchase.seq).padStart(4, '0')}</span>
-                          <span className="num text-[12.5px] text-muted">{formatDate(purchase.createdAt)}</span>
+                          <span className="num text-[13px] text-muted">{formatDate(purchase.createdAt)}</span>
                         </td>
                         <td className={cx(table.td, 'text-body')}>{purchase.supplier.name}</td>
                         <td className={cx(table.td, 'max-w-[14rem]')}>
                           <span className="block truncate text-body">{[...new Set(purchase.items.map((item) => item.variant.product.name))].join('، ')}</span>
-                          <span className="num text-[12.5px] text-muted">{num(sum(purchase.items, (item) => item.quantity))} قطعة</span>
+                          <span className="num text-[13px] text-muted">{num(sum(purchase.items, (item) => item.quantity))} قطعة</span>
                         </td>
                         <td className={table.td}>
                           {owed > 0 ? <Badge tone="warn">آجل {egp(owed)}</Badge> : <Badge tone="ok">مدفوعة</Badge>}
-                          {Number(purchase.returned) > 0 && <span className="mt-1 block text-[12px] text-muted">مرتجع {egp(purchase.returned)}</span>}
+                          {Number(purchase.returned) > 0 && <span className="mt-1 block text-[13px] text-muted">مرتجع {egp(purchase.returned)}</span>}
                         </td>
                         <td className={cx(table.td, 'num text-end font-medium whitespace-nowrap text-ink')}>{egp(purchase.total)}</td>
                         <td className={cx(table.td, 'text-end whitespace-nowrap')}>

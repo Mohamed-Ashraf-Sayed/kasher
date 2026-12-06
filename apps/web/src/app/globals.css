@@ -48,10 +48,16 @@
   --color-series-3: #0a9b8e;
   --color-series-4: #e0a100;
 
-  /* Cairo for Arabic and Latin alike, with figures of equal width where columns need them. */
-  --font-sans: var(--font-cairo), system-ui, sans-serif;
-  --font-display: var(--font-cairo), system-ui, sans-serif;
-  --font-mono: var(--font-cairo), ui-monospace, monospace;
+  /* IBM Plex Sans Arabic for Arabic and Latin alike, with figures of equal width where columns need them. */
+  --font-sans: var(--font-ui), system-ui, sans-serif;
+  --font-display: var(--font-ui), system-ui, sans-serif;
+  --font-mono: var(--font-ui), ui-monospace, monospace;
+
+  /* Type floor: nothing on screen under 12px, running text at 14.5–15px. */
+  --text-xs: 13px;
+  --text-xs--line-height: 1.5;
+  --text-sm: 14.5px;
+  --text-sm--line-height: 1.55;
 
   --radius-tag: 8px;
   --radius-card: 12px;
@@ -69,7 +75,7 @@ html {
 
 body {
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.6;
   font-feature-settings: 'tnum' 0;
   -webkit-font-smoothing: antialiased;

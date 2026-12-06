@@ -113,9 +113,14 @@ model User {
   shifts            Shift[]
 }
 
+// Two levels: a section («قمصان») and the classifications under it («قمصان كتان»).
+// A model points at its classification, or straight at a section that has none.
 model Category {
-  id       String    @id @default(cuid())
-  name     String    @unique
+  id       String     @id @default(cuid())
+  name     String     @unique
+  parentId String?
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children Category[] @relation("CategoryTree")
   products Product[]
 }
 

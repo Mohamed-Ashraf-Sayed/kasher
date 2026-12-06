@@ -157,7 +157,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   <BrandMark invert className="size-9" />
                   <div className="leading-tight">
                     <Wordmark className="text-[18px] text-white" />
-                    <p className="text-[11.5px] text-white/50">نقطة البيع والمخزون</p>
+                    <p className="text-[12.5px] text-white/50">نقطة البيع والمخزون</p>
                   </div>
                 </div>
                 {/* The one flourish: a row of stitches, as on the label sewn into a collar. */}
@@ -175,7 +175,7 @@ export function Shell({ children }: { children: ReactNode }) {
                           type="button"
                           onClick={() => setCollapsed({ ...collapsed, [key]: !closed })}
                           aria-expanded={!closed}
-                          className="mt-2 mb-1 flex w-full items-center justify-between px-3 py-1 text-[12px] font-semibold text-white/45 hover:text-white/80"
+                          className="mt-2 mb-1 flex w-full items-center justify-between px-3 py-1 text-[13px] font-semibold text-white/45 hover:text-white/80"
                         >
                           {group.title}
                           <ChevronDown className={cx('size-3.5 transition-transform', closed && 'rotate-90')} aria-hidden />
@@ -200,7 +200,7 @@ export function Shell({ children }: { children: ReactNode }) {
                                   <item.icon className={cx('size-[18px] shrink-0', active ? 'text-camel-bright' : 'text-white/50')} strokeWidth={1.8} aria-hidden />
                                   <span className="flex-1 truncate">{item.label}</span>
                                   {pending > 0 && (
-                                    <span className="num flex h-5 min-w-5 items-center justify-center rounded-[6px] bg-camel-bright px-1.5 text-[11px] font-bold text-ink" aria-label={`${pending} طلب جديد`}>
+                                    <span className="num flex h-5 min-w-5 items-center justify-center rounded-[6px] bg-camel-bright px-1.5 text-[12px] font-bold text-ink" aria-label={`${pending} طلب جديد`}>
                                       {pending}
                                     </span>
                                   )}
@@ -224,7 +224,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   </span>
                   <span className="min-w-0 flex-1 leading-tight">
                     <span className="block text-[13.5px] font-semibold text-white">{shift ? 'الوردية مفتوحة' : 'مفيش وردية مفتوحة'}</span>
-                    <span className="block truncate text-[11.5px] text-white/50">{shift ? 'اقفلها بعدّ الدرج آخر اليوم' : 'افتح وردية عشان تبدأ تبيع'}</span>
+                    <span className="block truncate text-[12.5px] text-white/50">{shift ? 'اقفلها بعدّ الدرج آخر اليوم' : 'افتح وردية عشان تبدأ تبيع'}</span>
                   </span>
                   <ChevronDown className="size-4 rotate-90 text-white/40 group-hover:text-white" aria-hidden />
                 </Link>
@@ -246,7 +246,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 >
                   <Search className="size-4 shrink-0" aria-hidden />
                   <span className="hidden flex-1 truncate text-start sm:block">ابحث عن موديل، باركود، أو شاشة…</span>
-                  <kbd dir="ltr" className="num hidden rounded-[5px] border border-line bg-surface px-1.5 text-[11px] leading-5 text-muted lg:block">⌘ K</kbd>
+                  <kbd dir="ltr" className="num hidden rounded-[5px] border border-line bg-surface px-1.5 text-[12px] leading-5 text-muted lg:block">⌘ K</kbd>
                 </button>
                 <div className="hidden flex-1 lg:block" />
                 {user.id && <AlertsBell newOrders={counts?.new ?? 0} canSell={canSell} canReport={user.capabilities.includes('reports')} />}
@@ -259,8 +259,8 @@ export function Shell({ children }: { children: ReactNode }) {
                 <div className="flex items-center gap-2.5 border-s border-line ps-3">
                   <MyPhoto user={user} onChange={setUser} />
                   <div className="hidden leading-tight xl:block">
-                    <p className="text-[13px] font-semibold text-ink">{user.name || '\u00a0'}</p>
-                    <p className="text-[11.5px] text-muted">{user.id ? roleLabels[user.role] : '\u00a0'}</p>
+                    <p className="text-[13.5px] font-semibold text-ink">{user.name || '\u00a0'}</p>
+                    <p className="text-[12.5px] text-muted">{user.id ? roleLabels[user.role] : '\u00a0'}</p>
                   </div>
                   <button type="button" onClick={signOut} aria-label="تسجيل الخروج" className="rounded-tag p-2 text-muted hover:bg-subtle hover:text-ink">
                     <LogOut className="size-[18px]" />
@@ -284,13 +284,13 @@ export function Shell({ children }: { children: ReactNode }) {
                       href={item.href}
                       aria-current={active ? 'page' : undefined}
                       onClick={() => setMoreOpen(false)}
-                      className={cx('relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[11px]', active ? 'font-semibold text-denim' : 'font-medium text-muted')}
+                      className={cx('relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[12px]', active ? 'font-semibold text-denim' : 'font-medium text-muted')}
                     >
                       {active && <span className="absolute inset-x-4 top-0 h-0.5 rounded-full bg-denim" aria-hidden />}
                       <span className="relative">
                         <item.icon className="size-5" strokeWidth={active ? 2.2 : 1.9} aria-hidden />
                         {pending > 0 && (
-                          <span className="num absolute -end-2.5 -top-1.5 rounded-full bg-selvedge px-1 text-[10px] leading-4 font-semibold text-white" aria-label={`${pending} طلب جديد`}>
+                          <span className="num absolute -end-2.5 -top-1.5 rounded-full bg-selvedge px-1 text-[12px] leading-4 font-semibold text-white" aria-label={`${pending} طلب جديد`}>
                             {pending}
                           </span>
                         )}
@@ -303,7 +303,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 type="button"
                 aria-expanded={moreOpen}
                 onClick={() => setMoreOpen(!moreOpen)}
-                className={cx('relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[11px]', moreActive ? 'font-semibold text-denim' : 'font-medium text-muted')}
+                className={cx('relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[12px]', moreActive ? 'font-semibold text-denim' : 'font-medium text-muted')}
               >
                 {moreActive && <span className="absolute inset-x-4 top-0 h-0.5 rounded-full bg-denim" aria-hidden />}
                 <Ellipsis className="size-5" aria-hidden />
@@ -322,7 +322,7 @@ export function Shell({ children }: { children: ReactNode }) {
                           href={item.href}
                           onClick={() => setMoreOpen(false)}
                           aria-current={isActive(item.href) ? 'page' : undefined}
-                          className={cx('flex flex-col items-center gap-1.5 rounded-tag px-2 py-3 text-[13px] font-medium', isActive(item.href) ? 'bg-denim-soft text-denim-strong' : 'text-body hover:bg-subtle')}
+                          className={cx('flex flex-col items-center gap-1.5 rounded-tag px-2 py-3 text-[13.5px] font-medium', isActive(item.href) ? 'bg-denim-soft text-denim-strong' : 'text-body hover:bg-subtle')}
                         >
                           <item.icon className="size-5" aria-hidden />
                           {item.short}
