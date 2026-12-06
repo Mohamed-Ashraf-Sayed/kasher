@@ -1,5 +1,6 @@
 'use client';
 
+import { openDrawerForCashIn } from '@/lib/printer';
 import { useState } from 'react';
 import useSWR from 'swr';
 import { api, fetcher } from '@/lib/api';
@@ -162,7 +163,10 @@ function CashMovementModal({ onClose, onDone }: { onClose: () => void; onDone: (
       () => api('/shifts/current/cash', { body: { direction, amount: Number(amount), reason } }),
       direction === 'OUT' ? 'اتسجّل المصروف' : 'اتسجّل الإيداع',
     );
-    if (done) onDone();
+    if (done) {
+      if (direction === 'IN') openDrawerForCashIn();
+      onDone();
+    }
   }
 
   return (

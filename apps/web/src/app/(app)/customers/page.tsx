@@ -1,5 +1,6 @@
 'use client';
 
+import { openDrawerForCashIn } from '@/lib/printer';
 import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { FileText, HandCoins, MessageCircle, Plus, Repeat, Users, Wallet } from 'lucide-react';
@@ -323,7 +324,7 @@ function CollectModal({ customer, onClose, onDone }: { customer: CustomerRow; on
             variant="primary"
             busy={busy}
             disabled={!(value > 0) || (out && value > most)}
-            onClick={async () => (await run(() => api(`/customers/${customer.id}/payments`, { body: { amount: value, method, direction: out ? 'OUT' : 'IN', note: note || undefined } }), out ? 'اتردّ الرصيد' : 'اتسجّل التحصيل')) && onDone()}
+            onClick={async () => (await run(() => api(`/customers/${customer.id}/payments`, { body: { amount: value, method, direction: out ? 'OUT' : 'IN', note: note || undefined } }), out ? 'اتردّ الرصيد' : 'اتسجّل التحصيل')) && (!out && method === 'CASH' && openDrawerForCashIn(), onDone())}
           >
             {out ? 'ردّ المبلغ' : 'سجّل التحصيل'}
           </Button>

@@ -113,6 +113,10 @@ export function PrinterPanel() {
             <input type="checkbox" className="size-5 accent-denim" checked={settings.openDrawer} onChange={(event) => update({ openDrawer: event.target.checked })} />
             افتح الدرج مع فواتير الكاش
           </label>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input type="checkbox" className="size-5 accent-denim" checked={settings.drawerOnCashIn} onChange={(event) => update({ drawerOnCashIn: event.target.checked })} />
+            افتح الدرج مع كل إيداع نقدي (إيداع في الدرج، تحصيل من عميل، عربون حجز)
+          </label>
           <div className="flex flex-wrap gap-2 border-t border-line pt-4">
             <Button busy={busy} disabled={!chosen} onClick={() => run(() => printReceipt(testSale, undefined, false), 'اتبعتت فاتورة التجربة للطابعة')}>
               اطبع تجربة

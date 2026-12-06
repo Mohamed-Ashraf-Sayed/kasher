@@ -1,5 +1,6 @@
 'use client';
 
+import { openDrawerForCashIn } from '@/lib/printer';
 import { useState } from 'react';
 import useSWR from 'swr';
 import { BookmarkCheck, CalendarClock, HandCoins, Plus, Trash2 } from 'lucide-react';
@@ -206,7 +207,7 @@ function NewReservationModal({ onClose, onDone }: { onClose: () => void; onDone:
               (await run(
                 () => api('/reservations', { body: { items, customerName: form.customerName, customerPhone: form.customerPhone, deposit, method, expiresAt: form.expiresAt || undefined, note: form.note || undefined } }),
                 'اتسجّل الحجز والقطع اتشالت من الرف',
-              )) && onDone()
+              )) && (deposit > 0 && method === 'CASH' && openDrawerForCashIn(), onDone())
             }
           >
             سجّل الحجز

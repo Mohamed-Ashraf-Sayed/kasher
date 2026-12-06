@@ -176,6 +176,8 @@ export async function buildJournal(): Promise<Entry[]> {
     const gap = money([...totals.values()].reduce((a, b) => a + b, 0));
     if (Math.abs(gap) >= 0.01) totals.set('SUSPENSE', money((totals.get('SUSPENSE') ?? 0) - gap));
     const lines = [...totals.entries()].filter(([, amount]) => Math.abs(amount) >= 0.01).map(([key, amount]) => ({ key, debit: amount > 0 ? amount : 0, credit: amount < 0 ? -amount : 0 }));
+    // Debits first, as a journal reads.
+    lines.sort((a, b) => Number(b.debit > 0) - Number(a.debit > 0));
     if (lines.length) entries.push({ id, date, source, memo, lines });
   };
 

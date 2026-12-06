@@ -368,7 +368,7 @@ export default function PosPage() {
     const printNow = (sale: Sale) => {
       const printer = printerSettings();
       if (!printer.enabled || !printer.autoPrint) return;
-      printReceipt(sale, store, printer.openDrawer && sale.paymentMethod === 'CASH').catch((failure) =>
+      printReceipt(sale, store, printer.openDrawer && (sale.paymentMethod === 'CASH' || Boolean(sale.payments?.some((part) => part.method === 'CASH')))).catch((failure) =>
         notify(failure instanceof Error ? failure.message : 'الطابعة مش بترد', 'error'),
       );
     };

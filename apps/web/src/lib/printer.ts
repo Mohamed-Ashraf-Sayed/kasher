@@ -18,11 +18,13 @@ export interface PrinterSettings {
   baudRate: number;
   autoPrint: boolean;
   openDrawer: boolean;
+  /** Open the drawer whenever cash is put in outside a sale: a deposit, a customer settling, a hold's deposit. */
+  drawerOnCashIn: boolean;
   /** How many receipts come out for each sale. */
   copies: number;
 }
 
-const defaults: PrinterSettings = { enabled: false, paper: 80, baudRate: 9600, autoPrint: true, openDrawer: true, copies: 1 };
+const defaults: PrinterSettings = { enabled: false, paper: 80, baudRate: 9600, autoPrint: true, openDrawer: true, drawerOnCashIn: true, copies: 1 };
 
 export function printerSettings(): PrinterSettings {
   try {
@@ -73,6 +75,13 @@ async function send(bytes: Uint8Array) {
 }
 
 export const openDrawer = () => send(OPEN_DRAWER);
+
+/** Cash is going into the drawer outside a sale: open it, when this device is set to. Never blocks the screen. */
+export function openDrawerForCashIn() {
+  const settings = printerSettings();
+  if (!settings.enabled || !settings.drawerOnCashIn) return;
+  openDrawer().catch(() => {});
+}
 
 /** Draw the receipt the same way the screen shows it, as a picture the printer can take. */
 function drawReceipt(sale: ReceiptSale, store: StoreSettings | undefined, paper: 58 | 80) {
