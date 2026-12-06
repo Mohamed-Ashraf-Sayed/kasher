@@ -263,7 +263,7 @@ export async function buildJournal(): Promise<Entry[]> {
   const stockGroups = new Map<string, { date: Date; reason: string; value: number }>();
   for (const move of movements) {
     const cost = move.reason === 'SALE_RETURN' && move.refId ? (costOfSaleItem.get(`${move.refId}:${move.variantId}`) ?? Number(move.variant.product.costPrice ?? 0)) : Number(move.variant.product.costPrice ?? 0);
-    const key = `${move.createdAt.toISOString().slice(0, 10)}-${move.reason}`;
+    const key = `${move.createdAt.toLocaleDateString('en-CA')}-${move.reason}`;
     const group = stockGroups.get(key) ?? { date: move.createdAt, reason: move.reason, value: 0 };
     group.value += move.delta * cost;
     stockGroups.set(key, group);

@@ -117,8 +117,8 @@ function Profit() {
   return (
     <>
       {picker}
-      <div className="grid gap-4 lg:grid-cols-[1fr_1.1fr]">
-        <Panel className="p-6">
+      <div className="grid gap-4 lg:h-[calc(100dvh-21.8rem)] lg:min-h-72 lg:grid-cols-[1fr_1.1fr]">
+        <Panel className="p-6 lg:overflow-y-auto">
           <p className="text-sm text-muted">صافي الربح</p>
           <p className={cx('num mt-0.5 text-5xl font-semibold', report.netProfit < 0 && 'text-selvedge')}>{egp(report.netProfit)}</p>
           <dl className="mt-5">
@@ -149,7 +149,7 @@ function Profit() {
           )}
         </Panel>
 
-        <Panel className="p-6">
+        <Panel className="p-6 lg:overflow-y-auto">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-[15px] font-semibold text-ink">المبيعات يوم بيوم</h2>
             <ChartLegend />
@@ -233,12 +233,10 @@ function Stock() {
       {!report ? (
         <Loading />
       ) : (
-        <>
-          <div className="grid gap-4 lg:grid-cols-2">
-            <SoldVsStock title="المقاسات" rows={report.bySize} />
-            <SoldVsStock title="الألوان" rows={report.byColor} />
-          </div>
-          <Panel className="mt-4">
+        <div className="grid gap-4 lg:h-[calc(100dvh-19.6rem)] lg:min-h-72 lg:grid-cols-3 lg:[&>section]:overflow-y-auto">
+          <SoldVsStock title="المقاسات" rows={report.bySize} />
+          <SoldVsStock title="الألوان" rows={report.byColor} />
+          <Panel>
             <h2 className="px-6 pt-5 pb-2 text-[17px] font-semibold text-ink">الموديلات الراكدة</h2>
             <p className="px-5 pt-3 text-sm text-muted">أقل الموديلات مبيعًا بالنسبة للي في المخزن — مرشّحة لعرض أو تخفيض.</p>
             <ul className="divide-y divide-line">
@@ -259,7 +257,7 @@ function Stock() {
               ))}
             </ul>
           </Panel>
-        </>
+        </div>
       )}
     </>
   );

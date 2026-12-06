@@ -35,6 +35,7 @@ export default function ShippingPage() {
           )
         }
       />
+      <div className="xl:grid xl:h-[calc(100dvh-12.7rem)] xl:min-h-80 xl:grid-cols-2 xl:gap-4">
       {!carriers ? (
         <Loading />
       ) : carriers.length === 0 ? (
@@ -42,7 +43,7 @@ export default function ShippingPage() {
           <Empty title="لسه مفيش شركات شحن" hint="ضيف أول شركة عشان تقدر تسلّم طلبات الأونلاين." />
         </div>
       ) : (
-        <ul className="grid gap-3 sm:grid-cols-2">
+        <ul className="grid content-start gap-3 sm:grid-cols-2 xl:min-h-0 xl:grid-cols-1 xl:overflow-y-auto xl:pe-1">
           {carriers.map((carrier) => (
             <li key={carrier.id} className="flex flex-col rounded-card bg-surface p-5 shadow-xs">
               <div className="flex items-start justify-between gap-3">
@@ -92,6 +93,7 @@ export default function ShippingPage() {
         </ul>
       )}
       {carriers && carriers.length > 0 && <RatesTable carriers={carriers.filter((carrier) => carrier.active)} canEdit={isAdmin} />}
+      </div>
       {settling && <SettleModal carrier={settling} onClose={() => setSettling(null)} onDone={() => (setSettling(null), mutate())} />}
       {editing && (
         <CarrierModal
@@ -324,7 +326,7 @@ function RatesTable({ carriers, canEdit }: { carriers: Carrier[]; canEdit: boole
   }
 
   return (
-    <Panel className="mt-6">
+    <Panel className="mt-6 xl:mt-0 xl:flex xl:min-h-0 xl:flex-col">
       <div className="flex flex-wrap items-center justify-between gap-3 px-6 pt-5 pb-3">
         <div>
           <h2 className="font-semibold">أسعار الشحن بالمحافظة</h2>
@@ -336,7 +338,7 @@ function RatesTable({ carriers, canEdit }: { carriers: Carrier[]; canEdit: boole
           </Button>
         )}
       </div>
-      <div className="max-h-[30rem] overflow-auto">
+      <div className="max-h-[30rem] overflow-auto xl:max-h-none xl:min-h-0 xl:flex-1">
         <table className="w-full text-start">
           <thead className="sticky top-0 bg-surface text-sm text-muted">
             <tr>

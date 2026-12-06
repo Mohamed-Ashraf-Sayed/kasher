@@ -640,7 +640,7 @@ describe('الحسابات: الخزنة، الموردين، الآجل، ال�
 
 describe('الأصناف والولاء والعمولات والتقارير', () => {
   let model: Awaited<ReturnType<typeof makeModel>>;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Date().toLocaleDateString('en-CA');
   const range = `from=${today}&to=${today}`;
 
   before(async () => {

@@ -109,7 +109,7 @@ function Orders() {
           <Empty title={query ? 'مفيش طلب بالبيانات دي' : emptyText[tab][0]} hint={query ? undefined : emptyText[tab][1]} />
         </div>
       ) : (
-        <ul className="space-y-3">
+        <ul className="space-y-3 xl:max-h-[calc(100dvh-25.1rem)] xl:min-h-40 xl:overflow-y-auto xl:pe-1">
           {orders.map((order) => (
             <OrderCard key={order.id} order={order} onShip={() => setShipping(order)} onReturn={() => setReturning(order)} onChanged={refresh} />
           ))}

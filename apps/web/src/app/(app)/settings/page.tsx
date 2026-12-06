@@ -6,7 +6,7 @@ import { Copy } from 'lucide-react';
 import { api, fetcher, uploadAvatar } from '@/lib/api';
 import { formatDateTime, num } from '@/lib/format';
 import { roleLabels, type LoyaltySettings, type PermissionSettings, type ReturnSettings, type Role, type StoreSettings } from '@/lib/types';
-import { Badge, Button, Empty, ErrorNote, Field, Input, Loading, PageHeader, Panel, Select, useAction, useToast } from '@/components/ui';
+import { Badge, Button, Empty, ErrorNote, Field, Input, Loading, PageHeader, Panel, Select, cx, useAction, useToast } from '@/components/ui';
 import { useUser } from '@/components/shell';
 import { Avatar } from '@/components/avatar';
 
@@ -14,6 +14,12 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
 export default function SettingsPage() {
   const user = useUser();
+  const [section, setSection] = useState('store');
+  // Other screens link straight to a section.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('s');
+    if (wanted && sections.some((entry) => entry.key === wanted)) setSection(wanted);
+  }, []);
   if (user.id && !user.capabilities.includes('settings')) {
     return (
       <div className="mx-auto max-w-3xl p-8">
@@ -21,22 +27,47 @@ export default function SettingsPage() {
       </div>
     );
   }
+  const Current = sections.find((entry) => entry.key === section)?.view ?? StoreSection;
   return (
-    <div className="mx-auto max-w-4xl space-y-4 px-4 pb-6 lg:px-0">
+    <div className="mx-auto max-w-6xl px-4 pb-6 lg:px-0">
       <PageHeader title="الإعدادات والربط" description="سياسة المرتجع، الصلاحيات والكوبونات، ربط موقع WordPress، الحسابات، والنسخ الاحتياطي." />
-      <StoreSection />
-      <ReturnsSection />
-      <PermissionsSection />
-      <LoyaltySection />
-      <CouponsSection />
-      <WooSection />
-      <MessagesSection />
-      <ApiKeysSection />
-      <UsersSection />
-      <BackupsSection />
+      <div className="grid gap-4 lg:h-[calc(100dvh-12.6rem)] lg:min-h-80 lg:grid-cols-[15rem_minmax(0,1fr)]">
+        <Panel className="lg:overflow-y-auto">
+          <ul className="flex gap-1 overflow-x-auto p-2 lg:block lg:space-y-0.5" aria-label="أقسام الإعدادات">
+            {sections.map((entry) => (
+              <li key={entry.key} className="shrink-0">
+                <button
+                  type="button"
+                  aria-current={section === entry.key}
+                  onClick={() => setSection(entry.key)}
+                  className={cx('flex h-11 w-full items-center rounded-tag px-3.5 text-start text-[14.5px] font-semibold whitespace-nowrap transition-colors', section === entry.key ? 'bg-denim-soft text-denim-strong' : 'text-body hover:bg-hover')}
+                >
+                  {entry.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+        <div className="min-h-0 lg:overflow-y-auto lg:pe-1">
+          <Current />
+        </div>
+      </div>
     </div>
   );
 }
+
+const sections = [
+  { key: 'store', label: 'المحل والضريبة', view: StoreSection },
+  { key: 'returns', label: 'المرتجع والاستبدال', view: ReturnsSection },
+  { key: 'permissions', label: 'حدود الكاشير', view: PermissionsSection },
+  { key: 'loyalty', label: 'نقاط الولاء', view: LoyaltySection },
+  { key: 'coupons', label: 'الكوبونات', view: CouponsSection },
+  { key: 'woo', label: 'ربط WordPress', view: WooSection },
+  { key: 'messages', label: 'رسائل واتساب', view: MessagesSection },
+  { key: 'api', label: 'مفاتيح الـ API', view: ApiKeysSection },
+  { key: 'users', label: 'حسابات الموظفين', view: UsersSection },
+  { key: 'backups', label: 'النسخ الاحتياطي', view: BackupsSection },
+];
 
 function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
   return (

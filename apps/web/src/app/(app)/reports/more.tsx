@@ -92,7 +92,7 @@ export function SalesReport() {
         <Figure label="متوسط الفاتورة" value={egp(data.invoices ? Math.round(data.revenue / data.invoices) : 0)} />
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+      <div className="grid gap-4 xl:h-[calc(100dvh-30.4rem)] xl:min-h-64 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] xl:[&>*]:min-h-0 xl:[&>*]:overflow-y-auto">
         <Panel className="p-4">
           <div className="flex flex-wrap items-center gap-3 rounded-[10px] bg-subtle p-2.5">
             <h2 className="me-auto ps-2 text-[17px] font-semibold text-ink">إيه اللي بيتباع</h2>

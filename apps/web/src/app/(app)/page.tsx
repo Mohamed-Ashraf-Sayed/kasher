@@ -156,8 +156,6 @@ const statusBadge: Record<SaleStatus, { tone: 'ok' | 'warn' | 'alert'; label: st
 
 function Overview({ data }: { data: Dashboard }) {
   const [view, setView] = useState<'monthly' | 'daily'>('daily');
-  const [query, setQuery] = useState('');
-  const [method, setMethod] = useState<'ALL' | PaymentMethod>('ALL');
 
   const totals = useMemo(() => {
     const of = (days: Day[]) => {
@@ -180,11 +178,6 @@ function Overview({ data }: { data: Dashboard }) {
 
   const progress = data.target.goal > 0 ? data.target.sales / data.target.goal : 0;
 
-  const sales = data.recentSales.filter(
-    (sale) =>
-      (method === 'ALL' || sale.paymentMethod === method) &&
-      (!query.trim() || `${sale.seq} ${sale.summary} ${sale.customer ?? ''} ${sale.phone ?? ''} ${sale.cashier}`.includes(query.trim())),
-  );
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
@@ -195,8 +188,9 @@ function Overview({ data }: { data: Dashboard }) {
         <Kpi icon={PackageCheck} label="متوسط الفاتورة" hint="مبيعات المحل مقسومة على عدد الفواتير" value={egp(Math.round(totals.now.average))} delta={change(totals.now.average, totals.before.average)} />
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)]">
-        <section className={cx(card, 'p-6')}>
+      {/* One row that takes what is left of the window: the lists scroll inside their own column. */}
+      <div className="grid gap-4 xl:h-[calc(100dvh-24.4rem)] xl:min-h-[23.3rem] xl:grid-cols-[minmax(0,1.5fr)_minmax(0,0.8fr)_minmax(0,1.05fr)]">
+        <section className={cx(card, 'overflow-hidden p-5')}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <h2 className="text-[18px] font-semibold text-ink">تحليل المبيعات</h2>
             <Tabs
@@ -230,12 +224,12 @@ function Overview({ data }: { data: Dashboard }) {
               </li>
             </ul>
           </div>
-          <div className="mt-5">
+          <div className="mt-2">
             <CapsuleBars points={points} highlight={highlight} format={(value) => egp(value)} />
           </div>
         </section>
 
-        <section className={cx(card, 'flex flex-col p-6')}>
+        <section className={cx(card, 'flex flex-col overflow-hidden p-5')}>
           <div className="flex items-center justify-between">
             <h2 className="text-[18px] font-semibold text-ink">هدف الشهر</h2>
             <span className="text-[13.5px] text-muted">{new Intl.DateTimeFormat('ar-EG', { month: 'long' }).format(new Date(data.target.month))}</span>
@@ -256,70 +250,32 @@ function Overview({ data }: { data: Dashboard }) {
             <div className="h-full rounded-full bg-denim transition-[width] duration-700" style={{ width: `${Math.min(100, progress * 100)}%` }} />
           </div>
         </section>
-      </div>
-
-      <section className={cx(card, 'p-4 sm:p-5')}>
-        <div className="flex flex-wrap items-center gap-3 rounded-[10px] bg-subtle p-3">
-          <h2 className="me-auto ps-2 text-[18px] font-semibold text-ink">آخر المبيعات</h2>
-          <label className="flex h-10 w-full items-center gap-2 rounded-[10px] border border-line-strong bg-surface px-3 text-muted focus-within:border-denim sm:w-64">
-            <Search className="size-[18px] shrink-0" aria-hidden />
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="بحث" aria-label="ابحث في آخر المبيعات" className="w-full bg-transparent text-[14px] text-ink placeholder:text-muted focus:outline-none" />
-          </label>
-          <Select aria-label="طريقة الدفع" value={method} onChange={(event) => setMethod(event.target.value as 'ALL' | PaymentMethod)} className="w-auto! pe-9 font-medium">
-            <option value="ALL">كل طرق الدفع</option>
-            {(Object.keys(paymentLabels) as PaymentMethod[]).map((key) => (
-              <option key={key} value={key}>
-                {paymentLabels[key]}
-              </option>
-            ))}
-          </Select>
-          <SeeAll href="/sales">كل الفواتير</SeeAll>
+        <div className="grid content-start gap-4 xl:min-h-0 xl:overflow-y-auto xl:pe-1">
+          <ListCard title="آخر المبيعات" hint="أحدث فواتير المحل" action={<SeeAll href="/sales">كل الفواتير</SeeAll>}>
+            {data.recentSales.length === 0 ? (
+              <Empty title="لا توجد فواتير بعد" />
+            ) : (
+              <ul className="divide-y divide-line">
+                {data.recentSales.slice(0, 8).map((sale) => (
+                  <li key={sale.id} className="flex items-center gap-3 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[14.5px] font-medium text-ink">
+                        <span dir="ltr" className="num">{saleNumber(sale.seq)}</span> {sale.customer ?? 'عميل المحل'}
+                      </p>
+                      <p className="truncate text-[13px] text-muted">
+                        <span className="num">{formatDateTime(sale.createdAt)}</span>، <span className="num">{num(sale.pieces)}</span> قطعة
+                      </p>
+                    </div>
+                    {sale.status !== 'COMPLETED' && <Badge tone={statusBadge[sale.status].tone}>{statusBadge[sale.status].label}</Badge>}
+                    <p className="num text-end text-[14.5px] font-semibold whitespace-nowrap text-ink">{egp(sale.total)}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </ListCard>
+          <ReturnWindows data={data} />
+          <LowStock data={data} />
         </div>
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full min-w-[760px] border-separate border-spacing-0">
-            <thead>
-              <tr className="bg-subtle">
-                <th scope="col" className={th}>رقم الفاتورة</th>
-                <th scope="col" className={th}>التاريخ</th>
-                <th scope="col" className={th}>العميل</th>
-                <th scope="col" className={th}>الأصناف</th>
-                <th scope="col" className={th}>الحالة</th>
-                <th scope="col" className={th}>القطع</th>
-                <th scope="col" className={cx(th, 'text-end')}>الإجمالي</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sales.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-10 text-center text-[14px] text-muted">مفيش فواتير بالبحث ده</td>
-                </tr>
-              ) : (
-                sales.map((sale) => (
-                  <tr key={sale.id} className="hover:bg-hover">
-                    <td className={td}>
-                      <span dir="ltr" className="num font-medium text-ink">{saleNumber(sale.seq)}</span>
-                    </td>
-                    <td className={cx(td, 'num whitespace-nowrap text-body')}>{formatDateTime(sale.createdAt)}</td>
-                    <td className={cx(td, 'text-ink')}>{sale.customer ?? <span className="text-muted">عميل المحل</span>}</td>
-                    <td className={cx(td, 'max-w-[16rem] truncate text-body')}>{sale.summary}</td>
-                    <td className={td}>
-                      <Badge tone={statusBadge[sale.status].tone}>{statusBadge[sale.status].label}</Badge>
-                    </td>
-                    <td className={cx(td, 'whitespace-nowrap text-body')}>
-                      <span className="num">{num(sale.pieces)}</span> قطعة
-                    </td>
-                    <td className={cx(td, 'num text-end font-medium whitespace-nowrap text-ink')}>{egp(sale.total)}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <div className="grid gap-4 xl:grid-cols-2">
-        <ReturnWindows data={data} />
-        <LowStock data={data} />
       </div>
     </div>
   );
@@ -327,8 +283,8 @@ function Overview({ data }: { data: Dashboard }) {
 
 function ListCard({ title, hint, action, children }: { title: string; hint: string; action: ReactNode; children: ReactNode }) {
   return (
-    <section className={cx(card, 'p-6')}>
-      <div className="mb-3 flex items-center justify-between gap-3">
+    <section className={cx(card, 'p-5')}>
+      <div className="mb-1 flex items-center justify-between gap-3">
         <div>
           <h2 className="text-[18px] font-semibold text-ink">{title}</h2>
           <p className="text-[13.5px] text-muted">{hint}</p>
@@ -360,13 +316,13 @@ function ReturnWindows({ data }: { data: Dashboard }) {
                     <span dir="ltr" className="num">{orderNumber(order.seq)}</span>، <span className="num">{num(order.pieces)}</span> قطعة
                   </p>
                 </div>
-                <div className="w-40">
+                <div className="w-24">
                   <p className={cx('text-[13.5px] font-medium', urgent ? 'text-warn' : 'text-body')}>{left === 0 ? 'آخر يوم' : `فاضل ${daysText(left)}`}</p>
                   <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-canvas">
                     <div className={cx('h-full rounded-full', urgent ? 'bg-warn' : 'bg-denim')} style={{ width: `${progress * 100}%` }} />
                   </div>
                 </div>
-                <p className="num w-24 text-end text-[15px] font-medium text-ink">{egp(order.total)}</p>
+                <p className="num text-end text-[14.5px] font-semibold whitespace-nowrap text-ink">{egp(order.total)}</p>
               </li>
             );
           })}

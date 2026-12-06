@@ -30,7 +30,7 @@ export default function LoyaltyPage() {
         }
         actions={
           mayEdit && (
-            <Link href="/settings">
+            <Link href="/settings?s=loyalty">
               <Button>{settings.enabled ? 'قواعد البرنامج' : 'تفعيل البرنامج'}</Button>
             </Link>
           )

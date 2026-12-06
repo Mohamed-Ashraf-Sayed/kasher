@@ -97,7 +97,7 @@ export default function PurchasesPage() {
           ) : suppliers.length === 0 ? (
             <Empty title="لسه مفيش موردين" hint="ضيف المورد الأول وبعدها سجّل فواتير الشراء منه." action={<Button variant="primary" onClick={() => setAdding(true)}>مورد جديد</Button>} />
           ) : (
-            <div className={table.wrap}>
+            <div className={cx(table.wrap, 'xl:max-h-[calc(100dvh-28.1rem)] xl:min-h-40 xl:overflow-y-auto [&_th]:sticky [&_th]:top-0 [&_th]:z-[1] [&_th]:bg-subtle')}>
               <table className={table.table}>
                 <thead>
                   <tr className={table.headRow}>
@@ -144,7 +144,7 @@ export default function PurchasesPage() {
           ) : purchases.length === 0 ? (
             <Empty title="لسه مفيش فواتير شراء" hint="سجّل أول فاتورة من زرار «فاتورة شراء»." />
           ) : (
-            <div className={table.wrap}>
+            <div className={cx(table.wrap, 'xl:max-h-[calc(100dvh-28.1rem)] xl:min-h-40 xl:overflow-y-auto [&_th]:sticky [&_th]:top-0 [&_th]:z-[1] [&_th]:bg-subtle')}>
               <table className={cx(table.table, 'min-w-[640px]')}>
                 <thead>
                   <tr className={table.headRow}>

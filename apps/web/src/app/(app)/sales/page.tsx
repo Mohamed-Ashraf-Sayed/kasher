@@ -59,7 +59,7 @@ export default function SalesPage() {
         ) : shown.length === 0 ? (
           <Empty title={query || method !== 'ALL' ? 'مفيش فواتير بالبحث ده' : 'لسه مفيش فواتير'} hint={query ? undefined : 'أول عملية بيع من الكاشير هتظهر هنا.'} />
         ) : (
-          <div className={table.wrap}>
+          <div className={cx(table.wrap, 'xl:max-h-[calc(100dvh-29.3rem)] xl:min-h-40 xl:overflow-y-auto [&_th]:sticky [&_th]:top-0 [&_th]:z-[1] [&_th]:bg-subtle')}>
             <table className={cx(table.table, 'min-w-[820px]')}>
               <thead>
                 <tr className={table.headRow}>
