@@ -16,6 +16,7 @@ import {
   PackageCheck,
   Plus,
   Printer,
+  MonitorSmartphone,
   Receipt,
   ScanBarcode,
   Search,
@@ -62,6 +63,7 @@ export const navGroups: { title: string | null; items: NavItem[] }[] = [
       { href: '/reservations', label: 'الحجز بعربون', short: 'الحجز', icon: BookmarkCheck, needs: 'sell' },
       { href: '/shift', label: 'الوردية', short: 'الوردية', icon: Wallet, needs: 'sell' },
       { href: '/devices', label: 'الطابعات والاسكنر', short: 'الأجهزة', icon: Printer },
+      { href: '/showroom', label: 'شاشة العميل', short: 'شاشة العميل', icon: MonitorSmartphone },
     ],
   },
   {

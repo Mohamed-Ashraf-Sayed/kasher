@@ -757,6 +757,16 @@ describe('الأصناف والولاء والعمولات والتقارير', 
     assert.equal((await back(cashier)).status, 200);
   });
 
+  it('شاشة العميل: من غير دخول، ومن غير أعداد ولا تكلفة', async () => {
+    const response = await fetch(`${base}/api/showroom`);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.ok(body.products.length > 0);
+    const text = JSON.stringify(body);
+    assert.ok(!/quantity|costPrice|unitCost/.test(text), 'مفيش أعداد ولا تكلفة');
+    assert.ok(body.products.every((piece: any) => piece.colors.length > 0 && ['top', 'bottom', 'layer', 'suit', 'shoes', 'extra'].includes(piece.slot)));
+  });
+
   it('مرتجع صنف واحد من فاتورة فيها صنفين: المخزون يرجع، الدرج ينقص، والسبب يتسجل', async () => {
     if (!(await call(cashier, '/api/shifts/current')).data) await call(cashier, '/api/shifts/open', { openingCash: 0 });
     const stock = async (id: string) => (await prisma.variant.findUniqueOrThrow({ where: { id } })).quantity;

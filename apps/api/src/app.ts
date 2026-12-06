@@ -18,6 +18,7 @@ import { excelRouter } from './routes/excel.js';
 import { treasuryRouter } from './routes/treasury.js';
 import { reservationsRouter } from './routes/reservations.js';
 import { reportsRouter } from './routes/reports.js';
+import { showroomRouter } from './routes/showroom.js';
 
 export const app = express();
 
@@ -30,6 +31,8 @@ app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '30d', immutable: true
 app.use('/api/public', publicRouter);
 
 app.use('/api', cors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:3000' }));
+// First: the customer screen has no account, and the routers after it all ask for one.
+app.use('/api', showroomRouter);
 app.use('/api', authRouter, productsRouter, salesRouter, ordersRouter, carriersRouter, dashboardRouter, shiftsRouter, customersRouter, reservationsRouter, sharedRouter);
 // Before adminRouter: some of these reports are open to the stock keeper, which its blanket guard would refuse.
 app.use('/api', reportsRouter, treasuryRouter);
