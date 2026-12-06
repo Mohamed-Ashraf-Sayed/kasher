@@ -401,7 +401,7 @@ function ModelModal({ product, canEdit, onClose, onSaved }: { product: Product; 
               role="tab"
               aria-selected={tab === value}
               onClick={() => setTab(value)}
-              className={cx('rounded-tag px-3 py-1.5 text-sm font-medium', tab === value ? 'bg-ink text-white' : 'text-body hover:bg-hover')}
+              className={cx('rounded-tag px-3 py-1.5 text-sm font-medium', tab === value ? 'bg-denim text-white' : 'text-body hover:bg-hover')}
             >
               {label}
             </button>

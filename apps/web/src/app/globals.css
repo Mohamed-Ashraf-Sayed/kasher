@@ -1,52 +1,52 @@
 @import "tailwindcss";
 
 /*
- * VERO design system — «أتيليه».
- * The shop's own mark is a black wordmark, so the system is black and white: an ink side rail,
- * white work surfaces edged with hairlines instead of shadows, and one camel accent
- * (the colour of a hang-tag string) for the marker, counters and the highlighted data point.
+ * VERO design system — layout «أتيليه», colours from the Madar identity
+ * (blue #0066FF, navy #0B1E3D, as in the Madar ERP tokens).
+ * Navy for the side rail and the text, blue for actions and selection, a cool grey canvas.
+ * The token names `denim` / `camel` / `selvedge` are kept from earlier designs.
  */
 @theme {
   /* Surfaces */
-  --color-canvas: #f3f3f1;
+  --color-canvas: #f7f8fa;
   --color-surface: #ffffff;
-  --color-subtle: #f6f6f4;
-  --color-line: #e7e7e3;
-  --color-line-strong: #d8d8d2;
-  --color-hover: #f1f1ee;
+  --color-subtle: #f1f3f7;
+  --color-line: #e3e7ee;
+  --color-line-strong: #cbd2de;
+  --color-hover: #eef2f8;
 
   /* Text */
-  --color-ink: #131416;
-  --color-body: #3b3d41;
-  --color-muted: #62656b;
-  --color-faint: #9a9da2;
+  --color-ink: #0b1e3d;
+  --color-body: #2f3f58;
+  --color-muted: #46566e;
+  --color-faint: #5a6a82;
 
-  /* Primary: ink. Actions, selection and links are black, as on the shop's tags. */
-  --color-denim: #131416;
-  --color-denim-strong: #000000;
-  --color-denim-soft: #eeeeea;
-  --color-denim-deep: #131416;
+  /* Primary: Madar blue. `denim-deep` is the navy of the rail. */
+  --color-denim: #0066ff;
+  --color-denim-strong: #0052cc;
+  --color-denim-soft: #ebf3ff;
+  --color-denim-deep: #0b1e3d;
 
-  /* The one accent: camel. `camel` is safe as text on white, `camel-bright` is for the ink rail. */
-  --color-camel: #8f611f;
-  --color-camel-bright: #d6a65c;
-  --color-camel-soft: #f6eedf;
-  --color-chart: #b5803a;
-  --color-chart-soft: #e9d3ae;
+  /* Accent: the lighter blues of the same family. `camel` is text on white, `camel-bright` sits on navy. */
+  --color-camel: #0052cc;
+  --color-camel-bright: #4d94ff;
+  --color-camel-soft: #ebf3ff;
+  --color-chart: #0066ff;
+  --color-chart-soft: #d9e7ff;
 
   /* States */
-  --color-selvedge: #c8322b;
-  --color-selvedge-soft: #fbeae8;
-  --color-ok: #1b8a53;
-  --color-ok-soft: #e6f4ec;
-  --color-warn: #a4660b;
-  --color-warn-soft: #fbf0dc;
+  --color-selvedge: #c2271c;
+  --color-selvedge-soft: #fdecea;
+  --color-ok: #0a7b55;
+  --color-ok-soft: #e7f5ef;
+  --color-warn: #8a5a00;
+  --color-warn-soft: #fdf4e3;
 
   /* Chart series in fixed order */
-  --color-series-1: #b5803a;
-  --color-series-2: #131416;
-  --color-series-3: #2c7a7b;
-  --color-series-4: #c2476b;
+  --color-series-1: #0066ff;
+  --color-series-2: #0b1e3d;
+  --color-series-3: #0a9b8e;
+  --color-series-4: #e0a100;
 
   /* Cairo for Arabic and Latin alike, with figures of equal width where columns need them. */
   --font-sans: var(--font-cairo), system-ui, sans-serif;
@@ -57,9 +57,9 @@
   --radius-card: 12px;
   /* Panels sit on the canvas by a hairline, not a shadow. */
   --shadow-xs: 0 0 0 1px var(--color-line);
-  --shadow-card: 0 0 0 1px var(--color-line), 0 8px 24px -16px rgb(19 20 22 / 0.18);
+  --shadow-card: 0 0 0 1px var(--color-line), 0 8px 24px -16px rgb(11 30 61 / 0.18);
   --shadow-control: 0 0 0 1px var(--color-line-strong);
-  --shadow-lift: 0 24px 60px -20px rgb(19 20 22 / 0.35), 0 0 0 1px rgb(19 20 22 / 0.08);
+  --shadow-lift: 0 24px 60px -20px rgb(11 30 61 / 0.35), 0 0 0 1px rgb(11 30 61 / 0.08);
 }
 
 html {

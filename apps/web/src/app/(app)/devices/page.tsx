@@ -46,7 +46,7 @@ export default function DevicesPage() {
             onClick={() => setTab(value)}
             className={cx(
               'flex h-8 shrink-0 items-center rounded-full px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors',
-              tab === value ? 'bg-ink text-white' : 'text-body hover:bg-hover',
+              tab === value ? 'bg-denim text-white' : 'text-body hover:bg-hover',
             )}
           >
             {label}

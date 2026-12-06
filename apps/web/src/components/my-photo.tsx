@@ -57,7 +57,7 @@ export function MyPhoto({ user, onChange }: { user: User; onChange: (user: User)
         className="group relative block rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-denim"
       >
         <Avatar name={user.name} src={user.avatarUrl} className={busy ? 'size-10 animate-pulse shadow-xs' : 'size-10 shadow-xs'} />
-        <span className="absolute -end-0.5 -bottom-0.5 flex size-[18px] items-center justify-center rounded-full bg-ink text-white ring-2 ring-surface transition-transform group-hover:scale-110" aria-hidden>
+        <span className="absolute -end-0.5 -bottom-0.5 flex size-[18px] items-center justify-center rounded-full bg-denim text-white ring-2 ring-surface transition-transform group-hover:scale-110" aria-hidden>
           <Camera className="size-2.5" strokeWidth={2.4} />
         </span>
       </button>

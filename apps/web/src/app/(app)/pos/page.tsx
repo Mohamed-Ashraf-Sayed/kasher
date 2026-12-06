@@ -153,13 +153,15 @@ export default function PosPage() {
   }, [products, query, category]);
 
   function addVariant(product: Product, variant: Variant) {
+    // The warning is raised here, not inside the updater: an updater runs during render (twice in dev).
+    if ((cart.find((line) => line.variantId === variant.id)?.quantity ?? 0) + 1 > variant.quantity) {
+      notify(`المتاح من ${product.name} (${variant.color} / ${variant.size}) ${variant.quantity} بس`, 'error');
+      return;
+    }
     setCart((lines) => {
       const existing = lines.find((line) => line.variantId === variant.id);
       const wanted = (existing?.quantity ?? 0) + 1;
-      if (wanted > variant.quantity) {
-        notify(`المتاح من ${product.name} (${variant.color} / ${variant.size}) ${variant.quantity} بس`, 'error');
-        return lines;
-      }
+      if (wanted > variant.quantity) return lines;
       if (existing) return lines.map((line) => (line === existing ? { ...line, quantity: wanted } : line));
       return [
         ...lines,
@@ -457,7 +459,7 @@ export default function PosPage() {
               }}
               aria-label="امسح الباركود أو ابحث عن موديل"
               placeholder="امسح الباركود، أو اكتب اسم الموديل أو كوده"
-              className="h-12 w-full rounded-tag border border-line-strong bg-surface ps-12 pe-4 text-base placeholder:text-faint focus:border-ink focus:outline-none focus:ring-[3px] focus:ring-ink/10"
+              className="h-12 w-full rounded-tag border border-line-strong bg-surface ps-12 pe-4 text-base placeholder:text-faint focus:border-denim focus:outline-none focus:ring-[3px] focus:ring-denim/15"
             />
           </div>
           <button type="button" onClick={() => mutate()} aria-label="حدّث الموديلات" title="حدّث الموديلات" className="flex size-12 shrink-0 items-center justify-center rounded-tag border border-line-strong bg-surface text-body hover:text-ink active:scale-[0.97]">
@@ -500,7 +502,7 @@ export default function PosPage() {
                 onClick={() => setCategory(name)}
                 className={cx(
                   'flex h-12 shrink-0 items-center gap-2 rounded-tag border px-4 text-[15px] font-semibold transition-colors select-none active:scale-[0.98]',
-                  category === name ? 'border-ink bg-ink text-white' : 'border-line-strong bg-surface text-ink hover:bg-hover',
+                  category === name ? 'border-denim bg-denim text-white' : 'border-line-strong bg-surface text-ink hover:bg-hover',
                 )}
               >
                 {name || 'الكل'}
@@ -528,21 +530,21 @@ export default function PosPage() {
                       disabled={stock === 0}
                       onClick={() => setPicking(product)}
                       aria-label={`${product.name}، ${egp(priceNow(product))}`}
-                      className="group flex h-full w-full flex-col overflow-hidden rounded-card border border-line bg-surface text-start transition-transform select-none hover:border-ink active:scale-[0.97] disabled:opacity-55"
+                      className="group flex h-full w-full flex-col overflow-hidden rounded-card border border-line bg-surface text-start transition-transform select-none hover:border-denim active:scale-[0.97] disabled:opacity-55"
                     >
                       <div className="relative w-full bg-subtle">
                         <ProductVisual product={product} className="aspect-[4/3] w-full" />
                         <span className={cx('num absolute start-1.5 top-1.5 rounded-[6px] px-1.5 py-0.5 text-[11.5px] font-semibold', stock === 0 ? 'bg-selvedge text-white' : 'bg-surface/90 text-ink')}>
                           {stock === 0 ? 'خلص' : `${num(stock)} قطعة`}
                         </span>
-                        {product.salePrice && <span className="absolute end-1.5 top-1.5 rounded-[6px] bg-ink px-1.5 py-0.5 text-[11.5px] font-semibold text-white">عرض</span>}
+                        {product.salePrice && <span className="absolute end-1.5 top-1.5 rounded-[6px] bg-selvedge px-1.5 py-0.5 text-[11.5px] font-semibold text-white">عرض</span>}
                       </div>
                       <div className="flex flex-1 flex-col justify-between gap-1 p-2.5">
                         <div>
                           <p className="line-clamp-2 text-[15px] leading-snug font-bold text-ink">{product.name}</p>
                           <p className="num mt-0.5 text-[12px] text-muted">{product.modelCode}</p>
                         </div>
-                        <p className="num text-[16px] font-bold whitespace-nowrap text-camel">
+                        <p className="num text-[16px] font-bold whitespace-nowrap text-denim">
                           {egp(priceNow(product))}
                           {product.salePrice && <s className="ms-1.5 text-[13px] font-normal text-muted">{num(product.price)}</s>}
                         </p>
@@ -594,7 +596,7 @@ export default function PosPage() {
                 role="listitem"
                 onClick={() => resume(entry)}
                 title={entry.cart.map((line) => line.name).join('، ')}
-                className="flex h-9 shrink-0 items-center gap-1.5 rounded-tag bg-camel-soft px-2.5 text-[13px] font-semibold text-camel transition-colors hover:bg-ink hover:text-white"
+                className="flex h-9 shrink-0 items-center gap-1.5 rounded-tag bg-camel-soft px-2.5 text-[13px] font-semibold text-camel transition-colors hover:bg-denim hover:text-white"
               >
                 <span className="max-w-24 truncate">{entry.buyer.name || `فاتورة ${num(parked.length - index)}`}</span>
                 <span className="num text-[11.5px] opacity-80">{num(sum(entry.cart, (line) => (line.unitPrice - line.unitDiscount) * line.quantity))}</span>
@@ -614,7 +616,7 @@ export default function PosPage() {
               onClick={() => setMode(value)}
               className={cx(
                 'flex h-12 items-center justify-center gap-2 rounded-tag border text-[15px] font-semibold transition-colors select-none active:scale-[0.98]',
-                mode === value ? 'border-ink bg-ink text-white' : 'border-line-strong bg-surface text-ink hover:bg-hover',
+                mode === value ? 'border-denim bg-denim text-white' : 'border-line-strong bg-surface text-ink hover:bg-hover',
               )}
             >
               <Icon className="size-[18px]" aria-hidden />
@@ -1011,7 +1013,7 @@ function PosBar({ cashier, shiftOpen, openCount, canPark, onNew, onOpenList }: {
   }, []);
   const ghost = 'flex h-9 shrink-0 items-center gap-1.5 rounded-tag border border-white/15 px-3 text-[13.5px] font-semibold text-white transition-colors hover:bg-white/10 disabled:opacity-40';
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2 border-b-[3px] border-camel-bright bg-ink px-3 text-white print:hidden">
+    <header className="flex h-14 shrink-0 items-center gap-2 border-b-[3px] border-camel-bright bg-denim-deep px-3 text-white print:hidden">
       <BrandMark invert className="size-8" />
       <Wordmark className="text-[16px]" />
       <div className="ms-3 hidden min-w-0 items-center gap-3 text-[12.5px] text-white/55 md:flex">
@@ -1027,7 +1029,7 @@ function PosBar({ cashier, shiftOpen, openCount, canPark, onNew, onOpenList }: {
             <span className="hidden sm:inline">{shiftOpen ? 'الوردية مفتوحة' : 'مفيش وردية'}</span>
           </Link>
         )}
-        <button type="button" disabled={!canPark} onClick={onNew} className="flex h-9 shrink-0 items-center gap-1.5 rounded-tag bg-camel-bright px-3 text-[13.5px] font-bold text-ink transition-colors hover:bg-[#e2b672] disabled:opacity-45">
+        <button type="button" disabled={!canPark} onClick={onNew} className="flex h-9 shrink-0 items-center gap-1.5 rounded-tag bg-camel-bright px-3 text-[13.5px] font-bold text-ink transition-colors hover:bg-[#6ba6ff] disabled:opacity-45">
           <FilePlus2 className="size-4" aria-hidden />
           <span className="hidden sm:inline">فاتورة جديدة</span>
         </button>

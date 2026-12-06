@@ -486,17 +486,17 @@ export function CapsuleBars({ points, highlight, format }: { points: MonthPoint[
         <svg width={width} height={BAR_HEIGHT} role="img" aria-describedby={tableId} className="block select-none">
           <defs>
             <pattern id={`${pattern}-hatch`} width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-              <rect width="7" height="7" fill="#f3f3f0" />
-              <line x1="0" y1="0" x2="0" y2="7" stroke="#e2e2dc" strokeWidth="3" />
+              <rect width="7" height="7" fill="#f1f3f7" />
+              <line x1="0" y1="0" x2="0" y2="7" stroke="#e3e7ee" strokeWidth="3" />
             </pattern>
             <linearGradient id={`${pattern}-blue`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stopColor="var(--color-chart)" />
-              <stop offset="1" stopColor="#e3c48f" stopOpacity="0.55" />
+              <stop offset="1" stopColor="#a9c9ff" stopOpacity="0.55" />
             </linearGradient>
           </defs>
           {ticks.map((tick, index) => (
             <g key={tick}>
-              <line x1={0} x2={width - BAR_PAD.axis} y1={y(tick)} y2={y(tick)} stroke="#e7e7e3" strokeDasharray={index ? '4 5' : undefined} />
+              <line x1={0} x2={width - BAR_PAD.axis} y1={y(tick)} y2={y(tick)} stroke="#e3e7ee" strokeDasharray={index ? '4 5' : undefined} />
               <text x={width - BAR_PAD.axis + 10} y={y(tick) + 4} textAnchor="start" direction="ltr" fontSize="12" className="num fill-muted">
                 {short(tick)}
               </text>
@@ -577,7 +577,7 @@ export function SegmentGauge({ value, label }: { value: number; label: string })
               height={48}
               rx={10}
               transform={`rotate(${90 - (theta * 180) / Math.PI} ${px} ${py})`}
-              fill={on ? 'var(--color-chart)' : '#ecece8'}
+              fill={on ? 'var(--color-chart)' : '#e8ecf3'}
               opacity={on ? fade : 1}
             />
           );

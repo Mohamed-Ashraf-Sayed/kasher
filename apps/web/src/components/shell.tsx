@@ -151,7 +151,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <ToastProvider>
           <div className="flex min-h-dvh flex-col lg:flex-row">
             {/* Desktop: the sections live on an ink rail down the side of the screen. */}
-            <aside className={cx('hidden w-[15.5rem] shrink-0 flex-col bg-ink text-white lg:sticky lg:top-0 lg:h-dvh print:hidden', !bare && 'lg:flex')}>
+            <aside className={cx('hidden w-[15.5rem] shrink-0 flex-col bg-denim-deep text-white lg:sticky lg:top-0 lg:h-dvh print:hidden', !bare && 'lg:flex')}>
               <div className="px-5 pt-5">
                 <div className="flex items-center gap-3">
                   <BrandMark invert className="size-9" />
@@ -251,7 +251,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 <div className="hidden flex-1 lg:block" />
                 {user.id && <AlertsBell newOrders={counts?.new ?? 0} canSell={canSell} canReport={user.capabilities.includes('reports')} />}
                 {canSell && !pathname.startsWith('/pos') && (
-                  <Link href="/pos" className="hidden h-9 items-center gap-1.5 rounded-tag bg-ink px-3.5 text-[13.5px] font-semibold text-white transition-colors hover:bg-black sm:inline-flex">
+                  <Link href="/pos" className="hidden h-9 items-center gap-1.5 rounded-tag bg-denim px-3.5 text-[13.5px] font-semibold text-white transition-colors hover:bg-denim-strong sm:inline-flex">
                     <Plus className="size-4" aria-hidden />
                     بيع جديد
                   </Link>

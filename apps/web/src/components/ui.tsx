@@ -45,7 +45,7 @@ export function Button({ variant = 'secondary', size = 'md', busy, className, ch
 }
 
 const fieldBox =
-  'h-10 w-full rounded-tag border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-faint focus:border-ink focus:outline-none focus:ring-[3px] focus:ring-ink/10 disabled:bg-subtle disabled:text-muted';
+  'h-10 w-full rounded-tag border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-faint focus:border-denim focus:outline-none focus:ring-[3px] focus:ring-denim/15 disabled:bg-subtle disabled:text-muted';
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -151,7 +151,7 @@ export function StatGrid({ children }: { children: ReactNode }) {
 /** Search box styled for toolbars. */
 export function SearchField({ value, onChange, placeholder, label, className }: { value: string; onChange: (value: string) => void; placeholder: string; label: string; className?: string }) {
   return (
-    <label className={cx('flex h-10 items-center gap-2 rounded-tag border border-line-strong bg-surface px-3 text-muted focus-within:border-ink focus-within:ring-[3px] focus-within:ring-ink/10', className)}>
+    <label className={cx('flex h-10 items-center gap-2 rounded-tag border border-line-strong bg-surface px-3 text-muted focus-within:border-denim focus-within:ring-[3px] focus-within:ring-denim/15', className)}>
       <Search className="size-[18px] shrink-0" aria-hidden />
       <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={label} className="w-full min-w-0 bg-transparent text-[14px] text-ink placeholder:text-muted focus:outline-none" />
     </label>
@@ -349,7 +349,7 @@ export function Wordmark({ className }: { className?: string }) {
 /** The mark used beside the wordmark and as the app icon: the V cut like a collar, ink on white or white on ink. */
 export function BrandMark({ className, invert }: { className?: string; invert?: boolean }) {
   return (
-    <span className={cx('inline-flex items-center justify-center rounded-[8px]', invert ? 'bg-white text-ink' : 'bg-ink text-white', className)} aria-hidden>
+    <span className={cx('inline-flex items-center justify-center rounded-[8px]', invert ? 'bg-white text-ink' : 'bg-denim text-white', className)} aria-hidden>
       <svg viewBox="0 0 24 24" className="size-[58%]" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="square" strokeLinejoin="miter">
         <path d="M5 6l7 13 7-13" />
       </svg>
@@ -372,7 +372,7 @@ export function Tabs<T extends string>({ value, onChange, items, label }: { valu
             onClick={() => onChange(item.value)}
             className={cx(
               'flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors',
-              active ? 'bg-ink text-white' : 'text-body hover:bg-hover',
+              active ? 'bg-denim text-white' : 'text-body hover:bg-hover',
             )}
           >
             {item.label}

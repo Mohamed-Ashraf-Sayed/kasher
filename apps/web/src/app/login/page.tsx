@@ -94,7 +94,7 @@ export default function LoginPage() {
 /** The ink side: the shop's name set large, and the thing the whole system turns on — the tag on a garment. */
 function BrandSide() {
   return (
-    <aside className="relative hidden overflow-hidden bg-ink text-white lg:flex lg:flex-col lg:justify-between lg:p-12">
+    <aside className="relative hidden overflow-hidden bg-denim-deep text-white lg:flex lg:flex-col lg:justify-between lg:p-12">
       <div className="flex items-center gap-3">
         <BrandMark invert className="size-10" />
         <div className="leading-tight">
@@ -140,7 +140,7 @@ function HangTag() {
       </p>
       <div className="thread-in absolute top-0 left-1/2 h-[calc(50%-9.5rem)] w-px bg-camel-bright/80" />
       <div className="animate-settle relative w-[15.5rem] rotate-[-5deg] bg-[#f7f5ef] px-6 pt-12 pb-6 text-ink shadow-[0_30px_60px_-20px_rgb(0_0_0/0.7)]" style={{ clipPath: 'polygon(18% 0, 82% 0, 100% 9%, 100% 100%, 0 100%, 0 9%)' }}>
-        <span className="absolute top-4 left-1/2 size-3.5 -translate-x-1/2 rounded-full border-2 border-camel bg-ink" />
+        <span className="absolute top-4 left-1/2 size-3.5 -translate-x-1/2 rounded-full border-2 border-camel bg-denim-deep" />
         <p dir="ltr" className="text-center text-[28px] font-extrabold tracking-[0.2em]">VERO</p>
         <p className="mt-1 text-center text-[12px] text-body">
           بليزر كلاسيك <bdo dir="ltr" className="num">VR-1004</bdo>
@@ -149,7 +149,7 @@ function HangTag() {
           {bars.map((width, index) => {
             const at = x;
             x += width;
-            return index % 2 === 0 ? <rect key={index} x={at} y={0} width={width} height={22} fill="#131416" /> : null;
+            return index % 2 === 0 ? <rect key={index} x={at} y={0} width={width} height={22} fill="#0b1e3d" /> : null;
           })}
         </svg>
         <div className="mt-3 flex items-start justify-between text-[12px]">
@@ -159,7 +159,7 @@ function HangTag() {
               المقاس: <bdo dir="ltr" className="font-bold">M</bdo>
             </p>
           </div>
-          <span dir="ltr" className="num bg-ink px-2 py-0.5 text-[12px] font-bold tracking-[0.08em] text-white">20000031</span>
+          <span dir="ltr" className="num bg-denim-deep px-2 py-0.5 text-[12px] font-bold tracking-[0.08em] text-white">20000031</span>
         </div>
         <div className="stitch mt-4 text-ink/25" />
         <p dir="ltr" className="num mt-3 flex items-baseline gap-2">
