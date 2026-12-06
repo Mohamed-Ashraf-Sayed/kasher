@@ -56,7 +56,7 @@ purchasingRouter.get('/purchases', async (req, res) => {
     where: { supplierId },
     include: {
       supplier: { select: { name: true } },
-      items: { include: { variant: { select: { sku: true, color: true, size: true, product: { select: { name: true, modelCode: true } } } } } },
+      items: { include: { variant: { select: { sku: true, barcode: true, color: true, colorHex: true, size: true, price: true, product: { select: { name: true, modelCode: true, price: true } } } } } },
     },
     orderBy: { createdAt: 'desc' },
     take: 60,

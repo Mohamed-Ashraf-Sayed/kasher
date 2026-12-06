@@ -107,12 +107,27 @@ export function LabelSizeSelect({ settings, onChange }: { settings: LabelSetting
   );
 }
 
-/** Choose how many tags to print for each piece of a model, then send them to the label printer. */
-export function LabelPrinter({ product }: { product: Product }) {
+type LabelProduct = Pick<Product, 'name' | 'price'>;
+type LabelVariant = Pick<Variant, 'barcode' | 'sku' | 'color' | 'colorHex' | 'size' | 'price'>;
+
+export interface LabelLine {
+  id: string;
+  product: LabelProduct;
+  variant: LabelVariant;
+}
+
+interface LabelRunProps {
+  lines: LabelLine[];
+  /** One-click ways to fill the quantities; the first one is what the screen opens with. */
+  presets: { label: string; pick: (line: LabelLine) => number }[];
+  /** Show the model's name on each row (when the list mixes models). */
+  showModel?: boolean;
+}
+
+/** Choose how many tags to print for each piece, then send them to the label printer. */
+export function LabelRun({ lines, presets, showModel }: LabelRunProps) {
   const [settings, setSettings] = useState<LabelSettings>(labelDefaults);
-  const [quantities, setQuantities] = useState<Record<string, number>>(() =>
-    Object.fromEntries(product.variants.map((variant) => [variant.id, Math.max(0, variant.quantity)])),
-  );
+  const [quantities, setQuantities] = useState<Record<string, number>>(() => Object.fromEntries(lines.map((line) => [line.id, Math.max(0, presets[0].pick(line))])));
 
   useEffect(() => setSettings(labelSettings()), []);
 
@@ -122,47 +137,43 @@ export function LabelPrinter({ product }: { product: Product }) {
     saveLabelSettings(next);
   }
 
-  const setAll = (pick: (variant: Variant) => number) =>
-    setQuantities(Object.fromEntries(product.variants.map((variant) => [variant.id, pick(variant)])));
+  const setAll = (pick: (line: LabelLine) => number) => setQuantities(Object.fromEntries(lines.map((line) => [line.id, Math.max(0, pick(line))])));
 
-  const total = sum(product.variants, (variant) => quantities[variant.id] ?? 0);
+  const total = sum(lines, (line) => quantities[line.id] ?? 0);
   const tooMany = total > MAX_LABELS;
-  const sample = product.variants.find((variant) => (quantities[variant.id] ?? 0) > 0) ?? product.variants[0];
-  const colors = [...new Set(product.variants.map((variant) => variant.color))];
-  const sizeOrder = sortSizes([...new Set(product.variants.map((variant) => variant.size))]);
-  const ordered = colors.flatMap((color) =>
-    sizeOrder.flatMap((variantSize) => product.variants.filter((variant) => variant.color === color && variant.size === variantSize)),
-  );
+  const sample = lines.find((line) => (quantities[line.id] ?? 0) > 0) ?? lines[0];
 
   return (
     <div className="grid gap-6 md:grid-cols-[1fr_auto]">
-      <div>
+      <div className="min-w-0">
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <Button size="sm" onClick={() => setAll((variant) => Math.max(0, variant.quantity))}>
-            تيكت لكل قطعة في المخزن
-          </Button>
-          <Button size="sm" onClick={() => setAll(() => 1)}>
-            واحد لكل مقاس
-          </Button>
+          {presets.map((preset) => (
+            <Button key={preset.label} size="sm" onClick={() => setAll(preset.pick)}>
+              {preset.label}
+            </Button>
+          ))}
           <Button size="sm" variant="quiet" onClick={() => setAll(() => 0)}>
             صفّر الكل
           </Button>
         </div>
-        <ul className="divide-y divide-line rounded-tag border border-line">
-          {ordered.map((variant) => (
-            <li key={variant.id} className="flex items-center gap-3 px-3 py-2">
+        <ul className="max-h-[46vh] divide-y divide-line overflow-y-auto rounded-tag border border-line">
+          {lines.map(({ id, product, variant }) => (
+            <li key={id} className="flex items-center gap-3 px-3 py-2">
               <Swatch hex={variant.colorHex} size={14} />
-              <span className="min-w-0 flex-1 truncate">{variant.color}</span>
+              <span className="min-w-0 flex-1 truncate">
+                {showModel && <span className="font-medium">{product.name} — </span>}
+                {variant.color}
+              </span>
               <span dir="ltr" className="num w-12 rounded-tag bg-canvas px-1.5 text-center text-sm">{variant.size}</span>
               <span dir="ltr" className="num hidden w-24 text-sm text-muted sm:block">{variant.barcode ?? variant.sku}</span>
               <input
                 type="number"
                 min={0}
                 inputMode="numeric"
-                aria-label={`عدد التيكت: ${variant.color} مقاس ${variant.size}`}
-                value={quantities[variant.id] ?? 0}
+                aria-label={`عدد التيكت: ${showModel ? `${product.name} ` : ''}${variant.color} مقاس ${variant.size}`}
+                value={quantities[id] ?? 0}
                 onFocus={(event) => event.target.select()}
-                onChange={(event) => setQuantities({ ...quantities, [variant.id]: Math.max(0, Math.floor(Number(event.target.value) || 0)) })}
+                onChange={(event) => setQuantities({ ...quantities, [id]: Math.max(0, Math.floor(Number(event.target.value) || 0)) })}
                 className="num h-9 w-16 rounded-tag border border-line bg-surface text-center focus:border-denim focus:outline-none focus:ring-2 focus:ring-denim/20"
               />
             </li>
@@ -175,9 +186,9 @@ export function LabelPrinter({ product }: { product: Product }) {
           <span className="mb-1 block text-sm font-medium">مقاس التيكت</span>
           <LabelSizeSelect settings={settings} onChange={update} />
         </label>
-        <div className="mt-4 flex justify-center rounded-tag bg-canvas px-4 py-6">
-          <div className="shadow-lift" style={{ zoom: 1.25 }}>
-            {sample && <TagLabel product={product} variant={sample} settings={settings} />}
+        <div className="mt-4 flex justify-center overflow-hidden rounded-tag bg-canvas px-4 py-6">
+          <div className="shadow-lift" style={{ zoom: Math.min(1.25, 58 / labelDimensions(settings).width) }}>
+            {sample && <TagLabel product={sample.product} variant={sample.variant} settings={settings} />}
           </div>
         </div>
         <Button variant="primary" size="lg" className="mt-4 w-full" disabled={total === 0 || tooMany} onClick={printLabelSheet}>
@@ -192,12 +203,31 @@ export function LabelPrinter({ product }: { product: Product }) {
       </div>
 
       <LabelSheet settings={settings}>
-        {ordered.flatMap((variant) =>
-          Array.from({ length: tooMany ? 0 : (quantities[variant.id] ?? 0) }, (_, index) => (
-            <TagLabel key={`${variant.id}-${index}`} product={product} variant={variant} settings={settings} />
+        {lines.flatMap((line) =>
+          Array.from({ length: tooMany ? 0 : (quantities[line.id] ?? 0) }, (_, index) => (
+            <TagLabel key={`${line.id}-${index}`} product={line.product} variant={line.variant} settings={settings} />
           )),
         )}
       </LabelSheet>
     </div>
+  );
+}
+
+/** Tags for one model: by default one for every piece on the shelf. */
+export function LabelPrinter({ product }: { product: Product }) {
+  const colors = [...new Set(product.variants.map((variant) => variant.color))];
+  const sizeOrder = sortSizes([...new Set(product.variants.map((variant) => variant.size))]);
+  const ordered = colors.flatMap((color) =>
+    sizeOrder.flatMap((variantSize) => product.variants.filter((variant) => variant.color === color && variant.size === variantSize)),
+  );
+  const stock = new Map(ordered.map((variant) => [variant.id, variant.quantity]));
+  return (
+    <LabelRun
+      lines={ordered.map((variant) => ({ id: variant.id, product, variant }))}
+      presets={[
+        { label: 'تيكت لكل قطعة في المخزن', pick: (line) => stock.get(line.id) ?? 0 },
+        { label: 'واحد لكل مقاس', pick: () => 1 },
+      ]}
+    />
   );
 }

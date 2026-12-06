@@ -2,13 +2,14 @@
 
 import { useState } from 'react';
 import useSWR from 'swr';
-import { Factory, PackagePlus, Plus, Shirt, Trash2, Wallet } from 'lucide-react';
+import { Factory, PackagePlus, Plus, Shirt, Tags, Trash2, Wallet } from 'lucide-react';
 import { api, fetcher } from '@/lib/api';
 import { egp, formatDate, num, sum } from '@/lib/format';
 import type { Product } from '@/lib/types';
 import { Badge, Button, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Select, StatCard, StatGrid, TableCard, cx, table, useAction } from '@/components/ui';
 import { VariantMatrix, cellKey, matrixFromVariants } from '@/components/matrix';
 import { ProductPicker } from '@/components/product-picker';
+import { LabelRun } from '@/components/labels';
 import { useUser } from '@/components/shell';
 
 interface Supplier {
@@ -29,7 +30,13 @@ interface Purchase {
   returned: string;
   createdAt: string;
   supplier: { name: string };
-  items: { id: string; quantity: number; returnedQty: number; unitCost: string; variant: { color: string; size: string; product: { name: string } } }[];
+  items: {
+    id: string;
+    quantity: number;
+    returnedQty: number;
+    unitCost: string;
+    variant: { sku: string; barcode: string | null; color: string; colorHex: string | null; size: string; price: string | null; product: { name: string; price: string } };
+  }[];
 }
 
 export default function PurchasesPage() {
@@ -41,6 +48,9 @@ export default function PurchasesPage() {
   const [receiving, setReceiving] = useState(false);
   const [paying, setPaying] = useState<Supplier | null>(null);
   const [returning, setReturning] = useState<Purchase | null>(null);
+  /** The invoice whose tags are being printed; set right after an invoice is saved, or from its row. */
+  const [labelling, setLabelling] = useState<string | null>(null);
+  const labelled = labelling ? purchases?.find((purchase) => purchase.id === labelling) : undefined;
   const reload = () => (reloadSuppliers(), reloadPurchases());
 
   if (user.id && !isAdmin) {
@@ -128,7 +138,7 @@ export default function PurchasesPage() {
                     <th scope="col" className={table.th}>الأصناف</th>
                     <th scope="col" className={table.th}>الحالة</th>
                     <th scope="col" className={cx(table.th, 'text-end')}>الإجمالي</th>
-                    <th scope="col" className={table.th}><span className="sr-only">مرتجع</span></th>
+                    <th scope="col" className={table.th}><span className="sr-only">تيكت ومرتجع</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -150,7 +160,11 @@ export default function PurchasesPage() {
                           {Number(purchase.returned) > 0 && <span className="mt-1 block text-[12px] text-muted">مرتجع {egp(purchase.returned)}</span>}
                         </td>
                         <td className={cx(table.td, 'num text-end font-medium whitespace-nowrap text-ink')}>{egp(purchase.total)}</td>
-                        <td className={cx(table.td, 'text-end')}>
+                        <td className={cx(table.td, 'text-end whitespace-nowrap')}>
+                          <Button size="sm" variant="quiet" onClick={() => setLabelling(purchase.id)}>
+                            <Tags className="size-4" aria-hidden />
+                            تيكت
+                          </Button>
                           <Button size="sm" variant="quiet" onClick={() => setReturning(purchase)}>
                             مرتجع
                           </Button>
@@ -168,7 +182,19 @@ export default function PurchasesPage() {
       {adding && <SupplierModal onClose={() => setAdding(false)} onDone={() => (setAdding(false), reload())} />}
       {returning && <PurchaseReturnModal purchase={returning} onClose={() => setReturning(null)} onDone={() => (setReturning(null), reload())} />}
       {paying && <PaymentModal supplier={paying} onClose={() => setPaying(null)} onDone={() => (setPaying(null), reload())} />}
-      {receiving && suppliers && <PurchaseModal suppliers={suppliers} onClose={() => setReceiving(false)} onDone={() => (setReceiving(false), reload())} />}
+      {receiving && suppliers && (
+        <PurchaseModal
+          suppliers={suppliers}
+          onClose={() => setReceiving(false)}
+          onDone={(purchaseId) => {
+            setReceiving(false);
+            reload();
+            // Straight to the tags: the pieces that just arrived have nothing on them yet.
+            setLabelling(purchaseId);
+          }}
+        />
+      )}
+      {labelled && <PurchaseLabelsModal purchase={labelled} onClose={() => setLabelling(null)} />}
     </div>
   );
 }
@@ -248,7 +274,7 @@ interface Batch {
   quantities: Record<string, number | undefined>;
 }
 
-function PurchaseModal({ suppliers, onClose, onDone }: { suppliers: Supplier[]; onClose: () => void; onDone: () => void }) {
+function PurchaseModal({ suppliers, onClose, onDone }: { suppliers: Supplier[]; onClose: () => void; onDone: (purchaseId: string) => void }) {
   const { busy, run } = useAction();
   const [supplierId, setSupplierId] = useState(suppliers[0].id);
   const [invoiceNo, setInvoiceNo] = useState('');
@@ -271,10 +297,10 @@ function PurchaseModal({ suppliers, onClose, onDone }: { suppliers: Supplier[]; 
 
   async function save() {
     const saved = await run(
-      () => api('/purchases', { body: { supplierId, invoiceNo: invoiceNo || undefined, paid: paidValue, items } }),
+      () => api<{ id: string }>('/purchases', { body: { supplierId, invoiceNo: invoiceNo || undefined, paid: paidValue, items } }),
       'اتسجّلت فاتورة الشراء ودخلت البضاعة المخزن',
     );
-    if (saved) onDone();
+    if (saved) onDone(saved.id);
   }
 
   if (searching) {
@@ -367,6 +393,33 @@ function PurchaseModal({ suppliers, onClose, onDone }: { suppliers: Supplier[]; 
         {batches.length === 0 ? 'اختار الموديل اللي وصل' : 'موديل كمان'}
       </Button>
       {batches.length === 0 && <p className="mt-2 text-sm text-muted">لو الموديل جديد خالص، ضيفه الأول من «الموديلات والجرد» بكميات صفر.</p>}
+    </Modal>
+  );
+}
+
+/** Barcode tags for what came on one supplier invoice: one per piece still in the shop. */
+function PurchaseLabelsModal({ purchase, onClose }: { purchase: Purchase; onClose: () => void }) {
+  const lines = purchase.items
+    .filter((item) => item.quantity > item.returnedQty)
+    .map((item) => ({ id: item.id, product: item.variant.product, variant: item.variant }));
+  const arrived = new Map(purchase.items.map((item) => [item.id, item.quantity - item.returnedQty]));
+  return (
+    <Modal title={`تيكت بضاعة فاتورة P-${String(purchase.seq).padStart(4, '0')}`} onClose={onClose} wide footer={<Button onClick={onClose}>إغلاق</Button>}>
+      {lines.length === 0 ? (
+        <Empty title="كل قطع الفاتورة دي رجعت للمورد" />
+      ) : (
+        <>
+          <p className="mb-3 text-muted">تيكت لكل قطعة دخلت من {purchase.supplier.name}. الزق التيكت على القطعة قبل ما تتحط في المحل عشان تتمسح في البيع والجرد.</p>
+          <LabelRun
+            showModel
+            lines={lines}
+            presets={[
+              { label: 'تيكت لكل قطعة وصلت', pick: (line) => arrived.get(line.id) ?? 0 },
+              { label: 'واحد لكل مقاس', pick: () => 1 },
+            ]}
+          />
+        </>
+      )}
     </Modal>
   );
 }
