@@ -750,3 +750,37 @@ model JournalLine {
 
   @@index([accountKey])
 }
+
+// ---- Staff and attendance ----
+model Employee {
+  id          String            @id @default(cuid())
+  name        String
+  phone       String?
+  jobTitle    String?
+  // The number this person is enrolled under on the fingerprint device.
+  deviceCode  String?           @unique
+  salary      Decimal           @default(0) @db.Decimal(10, 2)
+  hiredAt     DateTime?
+  // Working hours as HH:MM, and the weekly day off (0 = Sunday … 6 = Saturday).
+  workStart   String            @default("10:00")
+  workEnd     String            @default("22:00")
+  dayOff      Int               @default(5)
+  active      Boolean           @default(true)
+  createdAt   DateTime          @default(now())
+  punches     AttendancePunch[]
+}
+
+// One press on the fingerprint device, or a time entered by hand. The first of a day is arrival, the last is leaving.
+model AttendancePunch {
+  id         String   @id @default(cuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  at         DateTime
+  // DEVICE, FILE or MANUAL.
+  source     String
+  note       String?
+  createdAt  DateTime @default(now())
+
+  @@unique([employeeId, at])
+  @@index([at])
+}

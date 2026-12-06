@@ -4,6 +4,7 @@ import { createVariant, moveStock } from '../src/lib/stock.js';
 import { setSetting } from '../src/lib/settings.js';
 import { createOnlineOrder, markDelivered, returnOrderItems } from '../src/services/orders.js';
 import { attachDemoImages } from './demo-images.js';
+import { addDemoStaff } from './demo-staff.js';
 
 // Demo accounts for local development only. Change them before going live.
 const DEMO_USERS = [
@@ -151,6 +152,7 @@ async function main() {
   }
 
   await attachDemoImages();
+  await addDemoStaff(prisma);
 
   const inStock = () => prisma.variant.findMany({ where: { quantity: { gte: 2 } }, include: { product: true } });
 

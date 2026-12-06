@@ -17,6 +17,8 @@ import {
   Plus,
   Printer,
   MonitorSmartphone,
+  IdCard,
+  Fingerprint,
   TrendingUp,
   Scale,
   BookOpenText,
@@ -93,6 +95,13 @@ export const navGroups: { title: string | null; items: NavItem[] }[] = [
       { href: '/accounting/journal', label: 'قيود اليومية', short: 'القيود', icon: BookOpenText, needs: 'reports' },
       { href: '/accounting/chart', label: 'دليل الحسابات', short: 'الدليل', icon: ListTree, needs: 'reports' },
       { href: '/accounting/partners', label: 'الشركاء ورأس المال', short: 'الشركاء', icon: Handshake, needs: 'reports' },
+    ],
+  },
+  {
+    title: 'الموظفون',
+    items: [
+      { href: '/staff/employees', label: 'الموظفون والمرتبات', short: 'الموظفون', icon: IdCard, needs: 'reports' },
+      { href: '/staff/attendance', label: 'الحضور والبصمة', short: 'الحضور', icon: Fingerprint, needs: 'reports' },
     ],
   },
   {

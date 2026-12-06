@@ -77,6 +77,13 @@ export interface WooSettings {
   webhookSecret: string;
 }
 
+export interface AttendanceSettings {
+  /** Serial numbers of the fingerprint devices allowed to send punches. */
+  deviceSerials: string[];
+  /** Minutes after the start of work before an arrival counts as late. */
+  graceMinutes: number;
+}
+
 const defaults = {
   store: { name: 'VERO', phone: '', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0, monthlyTarget: 100000, fastSellPieces: 5, lowModelPieces: 5, staleDays: 60 } as StoreSettings,
   permissions: { cashierMaxDiscountPercent: 10, cashierCanRefund: true, cashierCanCancelOrders: false } as PermissionSettings,
@@ -87,6 +94,7 @@ const defaults = {
   } as MessageSettings,
   loyalty: { enabled: false, spendPerPoint: 100, pointValue: 1, minRedeem: 20 } as LoyaltySettings,
   accounts: { safe: null, CARD: null, WALLET: null, INSTAPAY: null } as AccountSettings,
+  attendance: { deviceSerials: [], graceMinutes: 10 } as AttendanceSettings,
   woo: { enabled: false, url: '', consumerKey: '', consumerSecret: '', webhookSecret: '' } as WooSettings,
 };
 

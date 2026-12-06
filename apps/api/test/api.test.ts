@@ -974,3 +974,47 @@ describe('الدورة المحاسبية', () => {
     assert.equal(chart.find((row: any) => row.key === `TREASURY:${safe.id}`).balance, safeNow, 'حذف القيد رجّع الخزنة');
   });
 });
+
+describe('الموظفين والبصمة', () => {
+  it('موظف برقم بصمة، تسجيلات من الجهاز والملف واليدوي، وملخص الشهر', async () => {
+    const made = await call(admin, '/api/employees', { name: 'محمود البائع', jobTitle: 'بائع', deviceCode: '7', salary: 6000, workStart: '10:00', workEnd: '22:00', dayOff: 5 });
+    assert.equal(made.status, 201);
+    assert.equal((await call(admin, '/api/employees', { name: 'تاني', deviceCode: '7' })).status, 409, 'رقم البصمة مبيتكررش');
+    assert.equal((await call(cashier, '/api/employees')).status, 403);
+
+    // A device that was not registered is refused; once its serial is saved, its records come in.
+    const push = (serial: string, body: string) => fetch(`${base}/iclock/cdata?SN=${serial}&table=ATTLOG`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body });
+    const monday = new Date();
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7) - 7); // Monday of last week
+    const iso = (offset: number) => {
+      const date = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + offset);
+      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    };
+    const log = `7\t${iso(0)} 09:55:10\t0\t1\t0\t0\n7\t${iso(0)} 22:05:00\t1\t1\t0\t0\n99\t${iso(0)} 10:00:00\t0\t1\t0\t0\n`;
+    assert.equal((await push('ZK123', log)).status, 403);
+    await call(admin, '/api/attendance/settings', { deviceSerials: ['ZK123'], graceMinutes: 10 }, 'PUT');
+    const accepted = await push('ZK123', log);
+    assert.equal(accepted.status, 200);
+    assert.match(await accepted.text(), /^OK/);
+    assert.match(await (await fetch(`${base}/iclock/cdata?SN=ZK123&options=all`)).text(), /GET OPTION FROM: ZK123/);
+
+    // The same file again adds nothing; a late day comes from the exported file; a missed time is added by hand.
+    const file = await call(admin, '/api/attendance/import', { text: `${log}7 ${iso(1)} 10:40:00 0 1\n` });
+    assert.equal(file.data.saved, 1);
+    assert.equal(file.data.repeated, 2);
+    assert.deepEqual(file.data.unknown, ['99']);
+    assert.equal((await call(admin, '/api/attendance/punch', { employeeId: made.data.id, date: iso(1), time: '21:10' })).status, 201);
+
+    const days = (await call(admin, `/api/attendance?from=${iso(0)}&to=${iso(2)}&employeeId=${made.data.id}`)).data.rows;
+    const at = (date: string) => days.find((row: any) => row.date === date);
+    assert.equal(at(iso(0)).status, 'PRESENT');
+    assert.equal(at(iso(0)).hours, 12.2);
+    assert.equal(at(iso(1)).status, 'LATE');
+    assert.equal(at(iso(1)).lateMinutes, 30);
+    assert.equal(at(iso(2)).status, 'ABSENT');
+
+    const summary = (await call(admin, `/api/attendance/summary?month=${iso(0).slice(0, 7)}`)).data.find((row: any) => row.id === made.data.id);
+    assert.ok(summary.present >= 1 && summary.salary === 6000);
+    assert.equal(summary.net, Math.round((6000 - (6000 / 30) * summary.absent) * 100) / 100);
+  });
+});
