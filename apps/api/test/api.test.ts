@@ -77,6 +77,17 @@ describe('الدخول والصلاحيات', () => {
     assert.equal((await call(null, '/api/auth/login', { email: 'admin@test.local', password: 'wrong' })).status, 401);
   });
 
+  it('الدخول السريع مقفول إلا لو السيرفر شغال بـ QUICK_LOGIN=1', async () => {
+    const someone = await prisma.user.findFirstOrThrow({ where: { email: 'admin@test.local' } });
+    delete process.env.QUICK_LOGIN;
+    assert.equal((await call(null, '/api/auth/quick', { userId: someone.id })).status, 404);
+    process.env.QUICK_LOGIN = '1';
+    const opened = await call(null, '/api/auth/quick', { userId: someone.id });
+    delete process.env.QUICK_LOGIN;
+    assert.equal(opened.status, 200);
+    assert.ok(opened.data.token);
+  });
+
   it('يرفض أي طلب من غير توكن', async () => {
     assert.equal((await call(null, '/api/products')).status, 401);
   });

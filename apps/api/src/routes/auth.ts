@@ -20,6 +20,26 @@ authRouter.post('/auth/login', async (req, res) => {
   res.json({ token: signToken(authUser), user: { ...authUser, avatarUrl: user.avatarUrl, capabilities: capabilitiesOf(user.role) } });
 });
 
+/**
+ * Quick sign-in for a demo or a local copy: one click per account, no password.
+ * Off unless the server is started with QUICK_LOGIN=1 — never set it where real data lives.
+ */
+const quickLogin = () => process.env.QUICK_LOGIN === '1';
+
+authRouter.get('/auth/quick', async (_req, res) => {
+  if (!quickLogin()) return void res.json([]);
+  res.json(await prisma.user.findMany({ where: { active: true }, select: { id: true, name: true, role: true }, orderBy: { createdAt: 'asc' } }));
+});
+
+authRouter.post('/auth/quick', async (req, res) => {
+  if (!quickLogin()) throw new HttpError(404, 'الدخول السريع مقفول');
+  const { userId } = z.object({ userId: z.string().min(1) }).parse(req.body);
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user || !user.active) throw new HttpError(404, 'الحساب ده مش موجود');
+  const authUser = { id: user.id, name: user.name, role: user.role };
+  res.json({ token: signToken(authUser), user: { ...authUser, avatarUrl: user.avatarUrl, capabilities: capabilitiesOf(user.role) } });
+});
+
 authRouter.get('/auth/me', requireAuth, async (req, res) => {
   const me = await prisma.user.findUniqueOrThrow({ where: { id: req.user!.id }, select: { avatarUrl: true } });
   res.json({ user: { ...req.user, avatarUrl: me.avatarUrl, capabilities: capabilitiesOf(req.user!.role) } });

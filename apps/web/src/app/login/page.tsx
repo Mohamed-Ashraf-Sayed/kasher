@@ -1,11 +1,12 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import useSWR from 'swr';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Eye, EyeOff, PackageCheck, ScanBarcode, Shirt } from 'lucide-react';
-import { api, session } from '@/lib/api';
-import type { User } from '@/lib/types';
+import { api, fetcher, session } from '@/lib/api';
+import { roleLabels, type Role, type User } from '@/lib/types';
 import { BrandMark, Button, ErrorNote, Field, Input, Wordmark } from '@/components/ui';
 
 export default function LoginPage() {
@@ -16,12 +17,19 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  async function signIn(event: FormEvent) {
+  // Filled only when the server runs with quick sign-in on (a demo or a local copy).
+  const { data: quick } = useSWR<{ id: string; name: string; role: Role }[]>('/auth/quick', fetcher, { shouldRetryOnError: false });
+
+  const signIn = (event: FormEvent) => {
     event.preventDefault();
+    return enter('/auth/login', { email, password });
+  };
+
+  async function enter(path: string, body: Record<string, string>) {
     setBusy(true);
     setError('');
     try {
-      const { token, user } = await api<{ token: string; user: User }>('/auth/login', { body: { email, password } });
+      const { token, user } = await api<{ token: string; user: User }>(path, { body });
       session.clear();
       session.save(token, user);
       // Land each role where its day starts.
@@ -83,6 +91,26 @@ export default function LoginPage() {
               دخول
             </Button>
           </form>
+
+          {quick && quick.length > 0 && (
+            <div className="mt-8 border-t border-line pt-5">
+              <h2 className="text-[14.5px] font-semibold text-ink">دخول سريع</h2>
+              <div className="mt-3 grid gap-2">
+                {quick.map((account) => (
+                  <button
+                    key={account.id}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => enter('/auth/quick', { userId: account.id })}
+                    className="flex h-12 items-center justify-between rounded-tag border border-line-strong bg-surface px-4 text-start transition-colors hover:border-denim hover:bg-denim-soft disabled:opacity-50"
+                  >
+                    <span className="text-[15px] font-semibold text-ink">{roleLabels[account.role]}</span>
+                    <span className="text-[13.5px] text-muted">{account.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <p className="mt-8 border-t border-line pt-5 text-[13px] leading-relaxed text-muted">نسيت كلمة المرور؟ صاحب المحل يغيّرها من «الإعدادات ← حسابات الموظفين».</p>
         </div>
