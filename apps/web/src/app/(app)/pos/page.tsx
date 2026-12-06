@@ -460,7 +460,7 @@ export default function PosPage() {
       />
       <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
       <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="flex gap-2 px-3 pt-3">
+        <div className="flex gap-2 px-3 pt-3 sm:px-4 sm:pt-4">
           <div className="relative min-w-0 flex-1">
             <ScanBarcode className="pointer-events-none absolute start-4 top-1/2 size-5 -translate-y-1/2 text-muted" aria-hidden />
             <input
@@ -509,7 +509,7 @@ export default function PosPage() {
         )}
 
         {sections.length > 0 && (
-          <div className="flex shrink-0 gap-2 overflow-x-auto px-3 pt-3 pb-2" role="group" aria-label="الأقسام">
+          <div className="flex shrink-0 gap-2 overflow-x-auto px-3 pt-3 pb-3 sm:px-4" role="group" aria-label="الأقسام">
             {[{ name: '', count: (products ?? []).length }, ...sections].map((entry) => (
               <button
                 key={entry.name || 'all'}
@@ -520,7 +520,7 @@ export default function PosPage() {
                   setCategory('');
                 }}
                 className={cx(
-                  'flex h-12 shrink-0 items-center gap-2 rounded-tag border px-4 text-[15px] font-semibold transition-colors select-none active:scale-[0.98]',
+                  'flex h-11 shrink-0 items-center gap-2 rounded-tag border px-4 text-[15px] font-semibold transition-colors select-none active:scale-[0.98]',
                   section === entry.name ? 'border-denim bg-denim text-white' : 'border-line-strong bg-surface text-ink hover:bg-hover',
                 )}
               >
@@ -531,7 +531,7 @@ export default function PosPage() {
           </div>
         )}
         {kinds.length > 1 && (
-          <div className="flex shrink-0 gap-1.5 overflow-x-auto px-3 pb-2" role="group" aria-label="التصنيفات">
+          <div className="flex shrink-0 gap-2 overflow-x-auto px-3 pb-3 sm:px-4" role="group" aria-label="التصنيفات">
             {[{ name: '', count: 0 }, ...kinds].map((entry) => (
               <button
                 key={entry.name || 'all'}
@@ -550,13 +550,13 @@ export default function PosPage() {
           </div>
         )}
 
-        <div className={cx('min-h-0 flex-1 overflow-y-auto px-3 pb-3', sections.length === 0 && 'pt-3', cart.length > 0 && 'max-xl:pb-20')}>
+        <div className={cx('min-h-0 flex-1 overflow-y-auto px-3 pb-3 sm:px-4 sm:pb-4', sections.length === 0 && 'pt-3', cart.length > 0 && 'max-xl:pb-20')}>
           {!products ? (
             <Loading />
           ) : visible.length === 0 ? (
             <Empty title="مفيش موديل بالاسم ده" hint="جرّب كود الموديل، أو امسح الباركود اللي على التيكت." />
           ) : (
-            <ul className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3 lg:grid-cols-[repeat(auto-fill,minmax(172px,1fr))]">
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3 lg:grid-cols-[repeat(auto-fill,minmax(164px,1fr))] lg:gap-4">
               {visible.map((product) => {
                 const stock = sum(product.variants, (variant) => variant.quantity);
                 return (
@@ -569,13 +569,13 @@ export default function PosPage() {
                       className="group flex h-full w-full flex-col overflow-hidden rounded-card border border-line bg-surface text-start transition-transform select-none hover:border-denim active:scale-[0.97] disabled:opacity-55"
                     >
                       <div className="relative w-full bg-subtle">
-                        <ProductVisual product={product} className="aspect-[4/3] w-full" />
-                        <span className={cx('num absolute start-1.5 top-1.5 rounded-[6px] px-1.5 py-0.5 text-[12.5px] font-semibold', stock === 0 ? 'bg-selvedge text-white' : 'bg-surface/90 text-ink')}>
+                        <ProductVisual product={product} className="aspect-square w-full" />
+                        <span className={cx('num absolute start-2 top-2 rounded-[6px] px-2 py-0.5 text-[12.5px] font-semibold', stock === 0 ? 'bg-selvedge text-white' : 'bg-surface/90 text-ink')}>
                           {stock === 0 ? 'خلص' : `${num(stock)} قطعة`}
                         </span>
-                        {product.salePrice && <span className="absolute end-1.5 top-1.5 rounded-[6px] bg-selvedge px-1.5 py-0.5 text-[12.5px] font-semibold text-white">عرض</span>}
+                        {product.salePrice && <span className="absolute end-2 top-2 rounded-[6px] bg-selvedge px-2 py-0.5 text-[12.5px] font-semibold text-white">عرض</span>}
                       </div>
-                      <div className="flex flex-1 flex-col justify-between gap-1 p-2.5">
+                      <div className="flex flex-1 flex-col justify-between gap-2 p-3">
                         <div>
                           <p className="line-clamp-2 text-[15px] leading-snug font-bold text-ink">{product.name}</p>
                           <p className="num mt-0.5 text-[13px] text-muted">{product.modelCode}</p>
@@ -607,12 +607,12 @@ export default function PosPage() {
 
       <aside
         className={cx(
-          'w-full shrink-0 flex-col bg-surface xl:static xl:z-auto xl:flex xl:w-[26.5rem] xl:overflow-hidden xl:border-s xl:border-line',
+          'w-full shrink-0 flex-col bg-surface xl:static xl:z-auto xl:flex xl:w-[27rem] xl:overflow-hidden 2xl:w-[30rem] xl:border-s xl:border-line',
           cartOpen ? 'animate-rise fixed inset-0 z-30 flex' : 'hidden',
         )}
         aria-label="الفاتورة"
       >
-        <div className="flex items-center justify-between gap-3 px-3 pt-3">
+        <div className="flex items-center justify-between gap-3 px-4 pt-4">
           <h2 className="text-[17px] font-bold text-ink">
             الفاتورة
             {cart.length > 0 && <span className="num ms-2 text-[13.5px] font-medium text-muted">{num(pieces)} قطعة</span>}
@@ -624,7 +624,7 @@ export default function PosPage() {
         </div>
         {/* Several invoices open at once: jump between them from here; a new one starts from the bar above. */}
         {parked.length > 0 && (
-          <div className="mx-3 mt-2 flex gap-1.5 overflow-x-auto" role="list" aria-label="الفواتير المفتوحة">
+          <div className="mx-4 mt-3 flex gap-2 overflow-x-auto" role="list" aria-label="الفواتير المفتوحة">
             {parked.map((entry, index) => (
               <button
                 key={entry.id}
@@ -640,7 +640,7 @@ export default function PosPage() {
             ))}
           </div>
         )}
-        <div className="m-3 grid grid-cols-2 gap-2" role="group" aria-label="نوع العملية">
+        <div className="mx-4 mt-3 mb-4 grid grid-cols-2 gap-2" role="group" aria-label="نوع العملية">
           {([
             ['store', 'بيع في المحل', Store],
             ['online', 'طلب شحن', Truck],
@@ -680,11 +680,11 @@ export default function PosPage() {
                     </p>
                   </div>
                   <div className="flex items-center rounded-tag border border-line">
-                    <button type="button" onClick={() => changeQuantity(line.variantId, -1)} aria-label={line.quantity === 1 ? 'شيل من الفاتورة' : 'قلّل الكمية'} className="flex size-8 items-center justify-center text-muted hover:text-selvedge">
+                    <button type="button" onClick={() => changeQuantity(line.variantId, -1)} aria-label={line.quantity === 1 ? 'شيل من الفاتورة' : 'قلّل الكمية'} className="flex size-10 items-center justify-center text-muted hover:text-selvedge">
                       {line.quantity === 1 ? <Trash2 className="size-4" /> : <Minus className="size-4" />}
                     </button>
-                    <span className="num w-7 text-center font-semibold">{line.quantity}</span>
-                    <button type="button" onClick={() => changeQuantity(line.variantId, 1)} aria-label="زوّد الكمية" className="flex size-8 items-center justify-center text-muted hover:text-denim">
+                    <span className="num w-8 text-center text-[15px] font-semibold">{line.quantity}</span>
+                    <button type="button" onClick={() => changeQuantity(line.variantId, 1)} aria-label="زوّد الكمية" className="flex size-10 items-center justify-center text-muted hover:text-denim">
                       <Plus className="size-4" />
                     </button>
                   </div>
@@ -771,7 +771,7 @@ export default function PosPage() {
         <div className="border-t border-line bg-subtle p-4">
           {mode === 'store' && (
             <>
-              <div className="mb-3 flex gap-1" role="group" aria-label="طريقة الدفع">
+              <div className="mb-3 flex gap-1.5" role="group" aria-label="طريقة الدفع">
                 {methods.map((value) => (
                   <button
                     key={value}
@@ -784,7 +784,7 @@ export default function PosPage() {
                       if (value === 'CREDIT' && buyer.phone.trim().length < 8) setExtra('buyer');
                     }}
                     className={cx(
-                      'h-9 min-w-0 flex-1 rounded-tag border text-[13.5px] font-medium transition-colors',
+                      'h-10 min-w-0 flex-1 rounded-tag border text-[14px] font-medium transition-colors',
                       !split && method === value ? 'border-denim bg-denim-soft text-denim' : 'border-line bg-surface text-muted hover:border-denim',
                     )}
                   >
@@ -798,7 +798,7 @@ export default function PosPage() {
                   title="الدفع بأكتر من طريقة"
                   disabled={total <= 0}
                   onClick={() => setSplitting(true)}
-                  className={cx('flex h-9 w-10 shrink-0 items-center justify-center rounded-tag border transition-colors disabled:opacity-50', split ? 'border-denim bg-denim-soft text-denim' : 'border-line bg-surface text-muted hover:border-denim')}
+                  className={cx('flex h-10 w-11 shrink-0 items-center justify-center rounded-tag border transition-colors disabled:opacity-50', split ? 'border-denim bg-denim-soft text-denim' : 'border-line bg-surface text-muted hover:border-denim')}
                 >
                   <Split className="size-4" aria-hidden />
                 </button>
@@ -852,7 +852,7 @@ export default function PosPage() {
                     aria-expanded={extra === key}
                     onClick={() => setExtra(extra === key ? null : key)}
                     className={cx(
-                      'h-8 max-w-[36%] truncate rounded-tag px-3 text-sm font-medium transition-colors',
+                      'h-9 max-w-[36%] truncate rounded-tag px-3 text-sm font-medium transition-colors',
                       (key === 'coupon' ? coupon : key === 'buyer' ? buyer.phone : sellerId) ? 'bg-denim-soft text-denim' : 'text-denim hover:bg-denim-soft',
                     )}
                   >
@@ -1052,7 +1052,7 @@ function PosBar({ cashier, shiftOpen, openCount, canPark, onNew, onOpenList }: {
   }, []);
   const ghost = 'flex h-9 shrink-0 items-center gap-1.5 rounded-tag border border-white/15 px-3 text-[13.5px] font-semibold text-white transition-colors hover:bg-white/10 disabled:opacity-40';
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2 border-b-[3px] border-camel-bright bg-denim-deep px-3 text-white print:hidden">
+    <header className="flex h-14 shrink-0 items-center gap-2 border-b-[3px] border-camel-bright bg-denim-deep px-3 text-white sm:px-4 print:hidden">
       <BrandMark invert className="size-8" />
       <Wordmark className="text-[16px]" />
       <div className="ms-3 hidden min-w-0 items-center gap-3 text-[13px] text-white/55 md:flex">

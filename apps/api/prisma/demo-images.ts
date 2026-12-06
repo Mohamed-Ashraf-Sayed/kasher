@@ -8,7 +8,7 @@ import { UPLOADS_DIR } from '../src/routes/products.js';
 const SOURCE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'demo-images');
 
 /**
- * Give the demo models their pictures: one per colour, drawn in that colour, the first is the cover.
+ * Give the demo models their pictures: photos named by model code, the first is the cover.
  * Files are named `<model code>-<colour number>.jpg`; they are copied into the uploads folder
  * under the same kind of name a real upload gets, so they can be removed from the screen like any other.
  */
