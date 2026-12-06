@@ -75,6 +75,8 @@ export default function PosPage() {
   const [buyer, setBuyer] = useState({ name: '', phone: '' });
   const [extra, setExtra] = useState<'coupon' | 'buyer' | 'seller' | null>(null);
   const [charging, setCharging] = useState(false);
+  /** The step after the order is rung up: who is buying. */
+  const [asking, setAsking] = useState(false);
   const [queue, setQueue] = useState<QueuedSale[]>([]);
   const [discounting, setDiscounting] = useState<string | null>(null);
   /** Set when the invoice is paid more than one way. */
@@ -193,7 +195,7 @@ export default function PosPage() {
   }
 
   // A scan made while the cursor is somewhere else on the screen still reaches the invoice.
-  useScannerCapture((code) => scan(code));
+  useScannerCapture((code) => scan(code), !asking);
 
   const changeQuantity = (variantId: string, delta: number) =>
     setCart((lines) =>
@@ -312,7 +314,7 @@ export default function PosPage() {
     scanner.current?.focus();
   }
 
-  async function checkout() {
+  async function checkout(who = buyer) {
     const items = cart.map((line) => ({ variantId: line.variantId, quantity: line.quantity, unitDiscount: mode === 'store' && line.unitDiscount > 0 ? line.unitDiscount : undefined }));
     if (mode === 'online') {
       const order = await run(() =>
@@ -335,8 +337,8 @@ export default function PosPage() {
       paid: parts ? paidValue : method === 'CASH' ? paidValue : total,
       sellerId: sellerId || undefined,
       redeemPoints: redeemPoints > 0 ? redeemPoints : undefined,
-      customerName: buyer.name || undefined,
-      customerPhone: buyer.phone || undefined,
+      customerName: who.name.trim() || undefined,
+      customerPhone: who.phone.trim() || undefined,
       // Lets the server recognise this sale if it has to be sent again after an outage.
       clientRef: crypto.randomUUID(),
     };
@@ -373,8 +375,8 @@ export default function PosPage() {
           couponCode: coupon?.code ?? null,
           exchangeCredit: '0',
           exchangeOfId: null,
-          customerName: buyer.name || null,
-          customerPhone: buyer.phone || null,
+          customerName: who.name.trim() || null,
+          customerPhone: who.phone.trim() || null,
           createdAt: new Date().toISOString(),
           cashier: { name: user.name },
           items: cart.map((line) => ({
@@ -423,7 +425,7 @@ export default function PosPage() {
   const canCheckout =
     cart.length > 0 &&
     (mode === 'store'
-      ? change >= 0 && (creditPart === 0 || buyer.phone.trim().length >= 8)
+      ? change >= 0
       : customer.customerName.trim().length > 1 && customer.phone.trim().length >= 8 && customer.address.trim().length > 2);
 
   return (
@@ -880,7 +882,7 @@ export default function PosPage() {
             )}
           </dl>
 
-          <Button variant="primary" size="lg" busy={busy || charging} disabled={!canCheckout} onClick={checkout} className="mt-3 w-full justify-between">
+          <Button variant="primary" size="lg" busy={busy || charging} disabled={!canCheckout} onClick={() => (mode === 'store' && buyer.phone.trim().length < 8 ? setAsking(true) : checkout())} className="mt-3 w-full justify-between">
             <span>{mode === 'store' ? 'تحصيل' : 'تسجيل طلب الشحن'}</span>
             <span className="num">{egp(total)}</span>
           </Button>
@@ -896,6 +898,19 @@ export default function PosPage() {
           onClose={() => {
             setPicking(null);
             scanner.current?.focus();
+          }}
+        />
+      )}
+      {asking && (
+        <BuyerModal
+          initial={buyer}
+          total={total}
+          required={creditPart > 0}
+          onClose={() => setAsking(false)}
+          onDone={(who) => {
+            setAsking(false);
+            setBuyer(who);
+            checkout(who);
           }}
         />
       )}
@@ -978,6 +993,78 @@ function VariantPicker({ product, inCart, onPick, onClose }: { product: Product;
           if (variant) onPick(variant);
         }}
       />
+    </Modal>
+  );
+}
+
+/** Asked once the order is rung up: the buyer's mobile and name go on the invoice and into the customers list. */
+function BuyerModal({
+  initial,
+  total,
+  required,
+  onClose,
+  onDone,
+}: {
+  initial: { name: string; phone: string };
+  total: number;
+  /** An invoice with a part on account cannot go through without knowing whose account. */
+  required: boolean;
+  onClose: () => void;
+  onDone: (who: { name: string; phone: string }) => void;
+}) {
+  const [phone, setPhone] = useState(initial.phone);
+  const [name, setName] = useState(initial.name);
+  const [found, setFound] = useState<Customer | null>(null);
+  const digits = phone.trim();
+  const ready = digits.length >= 8 && name.trim().length > 1;
+
+  // A returning customer's name comes back from the number alone.
+  useEffect(() => {
+    if (digits.length < 10) return setFound(null);
+    let current = true;
+    api<Customer | null>(`/customers/lookup?phone=${encodeURIComponent(digits)}`)
+      .then((customer) => {
+        if (!current) return;
+        setFound(customer);
+        if (customer) setName((typed) => typed || customer.name);
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [digits]);
+
+  const submit = () => ready && onDone({ name: name.trim(), phone: digits });
+  const onEnter = (event: React.KeyboardEvent) => event.key === 'Enter' && submit();
+
+  return (
+    <Modal
+      title="بيانات العميل"
+      onClose={onClose}
+      footer={
+        <>
+          {!required && (
+            <Button className="me-auto" onClick={() => onDone({ name: '', phone: '' })}>
+              من غير بيانات
+            </Button>
+          )}
+          <Button onClick={onClose}>رجوع</Button>
+          <Button variant="primary" disabled={!ready} onClick={submit}>
+            حصّل <span className="num">{egp(total)}</span>
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <Field label="رقم الموبايل">
+          <Input autoFocus dir="ltr" inputMode="tel" placeholder="01xxxxxxxxx" value={phone} onChange={(event) => setPhone(event.target.value.replace(/[^\d+]/g, ''))} onKeyDown={onEnter} />
+        </Field>
+        <Field label="اسم العميل">
+          <Input value={name} onChange={(event) => setName(event.target.value)} onKeyDown={onEnter} />
+        </Field>
+        {found && <p className="text-[13px] text-muted">عميل مسجّل قبل كده{(found.balance ?? 0) > 0 && <> — عليه <span className="num font-medium text-selvedge">{egp(found.balance ?? 0)}</span></>}</p>}
+        {required && <p className="text-[13px] text-muted">في جزء من الفاتورة على الحساب، فلازم بيانات العميل.</p>}
+      </div>
     </Modal>
   );
 }
