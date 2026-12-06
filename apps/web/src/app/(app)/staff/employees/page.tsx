@@ -75,7 +75,7 @@ export default function EmployeesPage() {
             <StatCard icon={CalendarCheck} label="أيام الغياب" value={num(summary?.reduce((sum, row) => sum + row.absent, 0) ?? 0)} footer={monthLabel(month)} tone={summary?.some((row) => row.absent > 0) ? 'warn' : undefined} />
             <StatCard icon={Clock} label="دقائق التأخير" value={num(summary?.reduce((sum, row) => sum + row.lateMinutes, 0) ?? 0)} footer={monthLabel(month)} />
           </StatGrid>
-          <Panel className="flex flex-col lg:max-h-[calc(100dvh-21.5rem)] lg:min-h-64">
+          <Panel className="flex flex-col lg:max-h-[calc(100dvh-26rem)] lg:min-h-56">
             <PanelHeader title={`حضور ومرتبات ${monthLabel(month)}`} hint="خصم الغياب: المرتب ÷ 30 عن كل يوم" />
             {employees.length === 0 ? (
               <Empty title="لم يُسجَّل موظفون" hint="أضف الموظفين ورقم كل منهم على جهاز البصمة." />

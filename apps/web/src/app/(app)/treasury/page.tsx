@@ -87,7 +87,7 @@ export default function TreasuryPage() {
             {all.length === 0 ? (
               <Loading />
             ) : (
-              <ul>
+              <ul className="lg:max-h-[calc(100dvh-36rem)] lg:min-h-36 lg:overflow-y-auto">
                 {all.map((entry) => {
                   const Icon = icons[entry.type];
                   const active = entry.id === account?.id;
@@ -172,7 +172,7 @@ export default function TreasuryPage() {
                 </dl>
               )}
 
-              <div className="mt-3 max-h-[calc(100dvh-22rem)] min-h-48 overflow-auto">
+              <div className="mt-3 max-h-[calc(100dvh-23.5rem)] min-h-40 overflow-auto">
                 {!entries ? (
                   <Loading />
                 ) : entries.rows.length === 0 ? (
