@@ -49,13 +49,11 @@ dashboardRouter.get('/dashboard', async (req, res) => {
       select: { id: true, seq: true, customerName: true, total: true, deliveredAt: true, returnDeadline: true, items: { select: { quantity: true } } },
       take: 5,
     }),
-    prisma.variant.findMany({
-      where: { quantity: { lte: lowStockThreshold }, product: { active: true } },
-      include: { product: { select: { name: true, modelCode: true } } },
-      orderBy: { quantity: 'asc' },
-      take: 6,
-    }),
-    prisma.variant.count({ where: { quantity: { lte: lowStockThreshold }, product: { active: true } } }),
+    // A model's own reorder level wins over the shop-wide one, so the comparison is per row.
+    prisma.variant
+      .findMany({ where: { product: { active: true } }, include: { product: { select: { name: true, modelCode: true, reorderLevel: true } } }, orderBy: { quantity: 'asc' } })
+      .then((rows) => rows.filter((row) => row.quantity <= (row.product.reorderLevel ?? lowStockThreshold))),
+    Promise.resolve(0),
     prisma.variant.aggregate({ where: { product: { active: true }, quantity: { gt: 0 } }, _sum: { quantity: true } }),
     prisma.saleItem.findMany({
       where: { sale: { createdAt: { gte: periodStart } } },
@@ -170,8 +168,8 @@ dashboardRouter.get('/dashboard', async (req, res) => {
     heat,
     activity,
     endingSoon: endingSoon.map(({ items, ...order }) => ({ ...order, pieces: items.reduce((sum, item) => sum + item.quantity, 0) })),
-    lowStock,
-    lowStockCount,
+    lowStock: lowStock.slice(0, 6),
+    lowStockCount: lowStock.length,
     lowStockThreshold,
     piecesInStock: pieces._sum.quantity ?? 0,
     // Stock keepers see the home screen without the money.

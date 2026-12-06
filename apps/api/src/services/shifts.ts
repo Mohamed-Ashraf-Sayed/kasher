@@ -12,22 +12,27 @@ export async function requireShift(tx: Tx, userId: string) {
   return shift;
 }
 
-const methods = ['CASH', 'CARD', 'WALLET', 'INSTAPAY'] as const;
+const methods = ['CASH', 'CARD', 'WALLET', 'INSTAPAY', 'CREDIT'] as const;
 
 /** Everything that happened in a shift, and how much cash should be in the drawer. */
 export async function summarizeShift(shiftId: string) {
-  const [shift, sales, refunds, movements] = await Promise.all([
+  const [shift, invoices, sales, refunds, movements, collections] = await Promise.all([
     prisma.shift.findUniqueOrThrow({ where: { id: shiftId }, include: { user: { select: { name: true } } } }),
-    prisma.sale.groupBy({ by: ['paymentMethod'], where: { shiftId }, _sum: { total: true }, _count: true }),
+    prisma.sale.aggregate({ where: { shiftId }, _sum: { total: true }, _count: true }),
+    // By how each invoice was actually settled: one invoice can be part cash, part card, part on account.
+    prisma.salePayment.groupBy({ by: ['method'], where: { sale: { shiftId } }, _sum: { amount: true } }),
     prisma.saleReturn.groupBy({ by: ['method'], where: { shiftId }, _sum: { amount: true }, _count: true }),
     prisma.cashMovement.findMany({ where: { shiftId }, orderBy: { createdAt: 'asc' } }),
+    // Money customers paid on their accounts, and deposits on holds, taken at this till.
+    prisma.customerPayment.groupBy({ by: ['method'], where: { shiftId }, _sum: { amount: true }, _count: true }),
   ]);
 
   const byMethod = Object.fromEntries(
-    methods.map((method) => [method, Number(sales.find((row) => row.paymentMethod === method)?._sum.total ?? 0)]),
+    methods.map((method) => [method, Number(sales.find((row) => row.method === method)?._sum.amount ?? 0)]),
   ) as Record<(typeof methods)[number], number>;
   const cashRefunds = Number(refunds.find((row) => row.method === 'CASH')?._sum.amount ?? 0);
   const cashIn = movements.filter((m) => Number(m.amount) > 0).reduce((sum, m) => sum + Number(m.amount), 0);
+  const collectedCash = Number(collections.find((row) => row.method === 'CASH')?._sum.amount ?? 0);
   const cashOut = movements.filter((m) => Number(m.amount) < 0).reduce((sum, m) => sum - Number(m.amount), 0);
 
   return {
@@ -38,8 +43,8 @@ export async function summarizeShift(shiftId: string) {
     closedAt: shift.closedAt,
     openingCash: Number(shift.openingCash),
     sales: {
-      count: sales.reduce((sum, row) => sum + row._count, 0),
-      total: money(Object.values(byMethod).reduce((sum, value) => sum + value, 0)),
+      count: invoices._count,
+      total: money(Number(invoices._sum.total ?? 0)),
       byMethod,
     },
     refunds: {
@@ -47,10 +52,15 @@ export async function summarizeShift(shiftId: string) {
       total: money(refunds.reduce((sum, row) => sum + Number(row._sum.amount ?? 0), 0)),
       cash: cashRefunds,
     },
+    collections: {
+      count: collections.reduce((sum, row) => sum + row._count, 0),
+      total: money(collections.reduce((sum, row) => sum + Number(row._sum.amount ?? 0), 0)),
+      cash: money(collectedCash),
+    },
     cashIn: money(cashIn),
     cashOut: money(cashOut),
     movements: movements.map((m) => ({ id: m.id, amount: Number(m.amount), reason: m.reason, createdAt: m.createdAt })),
-    expectedCash: money(Number(shift.openingCash) + byMethod.CASH - cashRefunds + cashIn - cashOut),
+    expectedCash: money(Number(shift.openingCash) + byMethod.CASH + collectedCash - cashRefunds + cashIn - cashOut),
     countedCash: shift.countedCash === null ? null : Number(shift.countedCash),
     note: shift.note,
   };

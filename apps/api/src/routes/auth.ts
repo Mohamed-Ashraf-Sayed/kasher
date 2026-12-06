@@ -25,7 +25,7 @@ authRouter.get('/auth/me', requireAuth, async (req, res) => {
   res.json({ user: { ...req.user, avatarUrl: me.avatarUrl, capabilities: capabilitiesOf(req.user!.role) } });
 });
 
-const publicUser = { id: true, name: true, email: true, role: true, active: true, avatarUrl: true, createdAt: true } as const;
+const publicUser = { id: true, name: true, email: true, role: true, active: true, avatarUrl: true, commissionPercent: true, createdAt: true } as const;
 
 /** Everyone can change their own photo; changing someone else's needs the settings permission. */
 function mayEditPhoto(req: Request) {
@@ -62,6 +62,7 @@ authRouter.post('/users', requireAuth, requireCan('settings'), async (req, res) 
       email: z.string().email(),
       password: z.string().min(8),
       role: z.enum(['ADMIN', 'MANAGER', 'CASHIER', 'STOCK']),
+      commissionPercent: z.number().min(0).max(100).optional(),
     })
     .parse(req.body);
   const user = await prisma.user.create({
@@ -69,6 +70,7 @@ authRouter.post('/users', requireAuth, requireCan('settings'), async (req, res) 
       name: body.name,
       email: body.email.toLowerCase(),
       role: body.role,
+      commissionPercent: body.commissionPercent ?? 0,
       passwordHash: await bcrypt.hash(body.password, 10),
     },
     select: publicUser,
@@ -78,7 +80,7 @@ authRouter.post('/users', requireAuth, requireCan('settings'), async (req, res) 
 
 authRouter.patch('/users/:id', requireAuth, requireCan('settings'), async (req, res) => {
   const body = z
-    .object({ active: z.boolean().optional(), password: z.string().min(8).optional() })
+    .object({ active: z.boolean().optional(), password: z.string().min(8).optional(), commissionPercent: z.number().min(0).max(100).optional() })
     .parse(req.body);
   if (req.params.id === req.user!.id && body.active === false) {
     throw new HttpError(400, 'مينفعش توقف حسابك');
@@ -87,6 +89,7 @@ authRouter.patch('/users/:id', requireAuth, requireCan('settings'), async (req, 
     where: { id: String(req.params.id) },
     data: {
       active: body.active,
+      commissionPercent: body.commissionPercent,
       passwordHash: body.password ? await bcrypt.hash(body.password, 10) : undefined,
     },
     select: publicUser,

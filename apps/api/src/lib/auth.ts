@@ -21,14 +21,15 @@ export type Capability =
   | 'purchasing' // suppliers and purchase invoices
   | 'reports' // profit, expenses, audit log, everyone's shifts
   | 'shipping' // carriers, price table, cash settlements
+  | 'treasury' // the safe, bank accounts and transfers between them
   | 'settings' // store settings, staff accounts, integrations, coupons, backups
   | 'unlimited' // no discount cap, may always refund and cancel, sees the expected till cash
   | 'cost'; // sees cost prices
 
 const capabilities: Record<Role, Capability[]> = {
-  ADMIN: ['sell', 'catalog', 'purchasing', 'reports', 'shipping', 'settings', 'unlimited', 'cost'],
+  ADMIN: ['sell', 'catalog', 'purchasing', 'reports', 'shipping', 'treasury', 'settings', 'unlimited', 'cost'],
   // Runs the shop day to day, but cannot touch accounts, integrations or backups.
-  MANAGER: ['sell', 'catalog', 'purchasing', 'reports', 'shipping', 'unlimited', 'cost'],
+  MANAGER: ['sell', 'catalog', 'purchasing', 'reports', 'shipping', 'treasury', 'unlimited', 'cost'],
   CASHIER: ['sell'],
   // Stock keeper: receives and counts goods, never sells.
   STOCK: ['catalog', 'purchasing', 'cost'],
@@ -73,6 +74,7 @@ const refusals: Record<Capability, string> = {
   purchasing: 'المشتريات محتاجة أمين مخزن أو مدير',
   reports: 'التقارير محتاجة مدير',
   shipping: 'إدارة شركات الشحن محتاجة مدير',
+  treasury: 'الخزنة والبنك محتاجين مدير',
   settings: 'الصلاحية دي لصاحب المحل فقط',
   unlimited: 'محتاجة مدير',
   cost: 'محتاجة مدير',

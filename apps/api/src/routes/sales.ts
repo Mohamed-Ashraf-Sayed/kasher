@@ -8,12 +8,13 @@ import { audit } from '../lib/audit.js';
 import { couponDiscount, priceOf, upsertCustomer } from '../lib/pricing.js';
 import { getSetting } from '../lib/settings.js';
 import { requireShift } from '../services/shifts.js';
+import { assertMayOwe, bankPayments, mainMethod, partOf, pointsFor, recordRefund, resolvePayments } from '../services/payments.js';
 
 export const salesRouter = Router();
 salesRouter.use(requireAuth);
 salesRouter.use('/sales', requireCan('sell'));
 
-const saleInclude = { items: true, cashier: { select: { name: true } } } as const;
+const saleInclude = { items: true, payments: true, cashier: { select: { name: true } }, seller: { select: { name: true } } } as const;
 const itemsSchema = z.array(
   z.object({
     variantId: z.string(),
@@ -28,7 +29,9 @@ async function vatWithin(total: number) {
   const { vatPercent } = await getSetting('store');
   return money((total * vatPercent) / (100 + vatPercent));
 }
-const paymentMethod = z.enum(['CASH', 'CARD', 'WALLET', 'INSTAPAY']);
+const paymentMethod = z.enum(['CASH', 'CARD', 'WALLET', 'INSTAPAY', 'CREDIT']);
+/** An invoice can be settled several ways at once; the parts add up to its total. */
+const paymentParts = z.array(z.object({ method: paymentMethod, amount: z.number().positive() })).max(5);
 
 /** Turn cart entries into invoice lines, with the price and cost frozen as they are now. */
 async function buildLines(tx: Tx, items: z.infer<typeof itemsSchema>) {
@@ -69,7 +72,13 @@ salesRouter.post('/sales', async (req, res) => {
       discount: z.number().min(0).default(0),
       couponCode: z.string().trim().max(40).optional(),
       paymentMethod,
+      payments: paymentParts.optional(),
+      /** Cash handed over, for working out the change. */
       paid: z.number().min(0).optional(),
+      /** Who served the customer, when it is not the cashier. */
+      sellerId: z.string().optional(),
+      /** Loyalty points the customer spends on this invoice. */
+      redeemPoints: z.number().int().positive().optional(),
       customerName: z.string().trim().max(80).optional(),
       customerPhone: z.string().trim().max(20).optional(),
       clientRef: z.string().trim().min(8).max(64).optional(),
@@ -100,30 +109,60 @@ salesRouter.post('/sales', async (req, res) => {
     const coupon = body.couponCode ? await couponDiscount(tx, body.couponCode, subtotal) : null;
     const discount = money(body.discount + (coupon?.amount ?? 0));
     if (discount > subtotal) throw new HttpError(400, 'الخصم أكبر من إجمالي الفاتورة');
-    const total = money(subtotal - discount);
-    const paid = body.paid ?? total;
-    if (paid < total) throw new HttpError(400, 'المبلغ المدفوع أقل من الإجمالي');
-
     const customer = await upsertCustomer(tx, body.customerName, body.customerPhone);
+
+    // Points come off like money, after every other discount.
+    let pointsDiscount = 0;
+    if (body.redeemPoints) {
+      const loyalty = await getSetting('loyalty');
+      if (!loyalty.enabled) throw new HttpError(400, 'نقاط الولاء مش مفعّلة');
+      if (!customer) throw new HttpError(400, 'استخدام النقاط محتاج عميل مسجّل برقم موبايله');
+      if (body.redeemPoints > customer.points) throw new HttpError(400, `${customer.name} معاه ${customer.points} نقطة بس`);
+      if (body.redeemPoints < loyalty.minRedeem) throw new HttpError(400, `أقل عدد نقاط يتستخدم ${loyalty.minRedeem}`);
+      pointsDiscount = money(body.redeemPoints * loyalty.pointValue);
+      if (pointsDiscount > money(subtotal - discount)) throw new HttpError(400, 'قيمة النقاط أكبر من الفاتورة — قلّل عدد النقاط');
+    }
+    const total = money(subtotal - discount - pointsDiscount);
+
+    const payments = resolvePayments(total, body.payments, body.paymentMethod);
+    const cashPart = partOf(payments, 'CASH');
+    const tendered = body.paid ?? cashPart;
+    if (body.payments ? tendered < cashPart : (body.paid ?? total) < total) throw new HttpError(400, 'المبلغ المدفوع أقل من الإجمالي');
+    await assertMayOwe(tx, customer, partOf(payments, 'CREDIT'), req.user!);
+
+    const seller = body.sellerId ? await tx.user.findFirst({ where: { id: body.sellerId, active: true } }) : null;
+    if (body.sellerId && !seller) throw notFound('البائع');
+    const pointsEarned = customer ? await pointsFor(total) : 0;
+
     const created = await tx.sale.create({
       data: {
         cashierId: req.user!.id,
+        sellerId: seller?.id ?? req.user!.id,
         shiftId: shift.id,
         subtotal,
         discount,
+        pointsRedeemed: body.redeemPoints ?? 0,
+        pointsDiscount,
+        pointsEarned,
         total,
         vat: await vatWithin(total),
-        paid,
-        paymentMethod: body.paymentMethod,
+        // What was handed over in all: so `paid − total` is the change to give back.
+        paid: body.payments ? money(total - cashPart + tendered) : (body.paid ?? total),
+        paymentMethod: mainMethod(payments, body.paymentMethod),
         couponCode: coupon?.coupon.code,
         clientRef: body.clientRef,
         customerId: customer?.id,
         customerName: customer?.name ?? (body.customerName || null),
         customerPhone: customer?.phone ?? (body.customerPhone || null),
         items: { create: lines },
+        payments: { create: payments },
       },
       include: saleInclude,
     });
+    await bankPayments(tx, payments, { note: `فاتورة رقم ${created.seq}`, refId: created.id, userId: req.user!.id });
+    if (customer && (pointsEarned || body.redeemPoints)) {
+      await tx.customer.update({ where: { id: customer.id }, data: { points: { increment: pointsEarned - (body.redeemPoints ?? 0) } } });
+    }
     if (coupon) await tx.coupon.update({ where: { id: coupon.coupon.id }, data: { usedCount: { increment: 1 } } });
     for (const line of lines) {
       await moveStock(tx, { variantId: line.variantId, delta: -line.quantity, reason: 'SALE', refId: created.id, userId: req.user!.id });
@@ -156,7 +195,7 @@ async function takeBack(tx: Tx, saleId: string, entries: z.infer<typeof returnsS
   if (!sale) throw notFound('الفاتورة');
   // A discounted invoice refunds what was actually paid for each piece.
   const gross = Number(sale.subtotal);
-  const paidRatio = gross > 0 ? (gross - Number(sale.discount)) / gross : 1;
+  const paidRatio = gross > 0 ? (gross - Number(sale.discount) - Number(sale.pointsDiscount)) / gross : 1;
   let value = 0;
   for (const entry of entries) {
     const item = sale.items.find((line) => line.id === entry.itemId);
@@ -171,15 +210,14 @@ async function takeBack(tx: Tx, saleId: string, entries: z.infer<typeof returnsS
 
 /** Return pieces from an in-store sale for money back. */
 salesRouter.post('/sales/:id/return', async (req, res) => {
-  const { items } = z.object({ items: returnsSchema.min(1) }).parse(req.body);
+  const { items, method } = z.object({ items: returnsSchema.min(1), method: paymentMethod.optional() }).parse(req.body);
   await assertMayRefund(req.user!);
 
   const sale = await prisma.$transaction(async (tx) => {
     const shift = await requireShift(tx, req.user!.id);
     const { sale: existing, value } = await takeBack(tx, String(req.params.id), items, req.user!);
-    await tx.saleReturn.create({
-      data: { saleId: existing.id, shiftId: shift.id, userId: req.user!.id, amount: value, method: existing.paymentMethod },
-    });
+    // Money goes back the way it came unless the cashier says otherwise.
+    await recordRefund(tx, { sale: existing, amount: value, method: method ?? existing.paymentMethod, shiftId: shift.id, user: req.user! });
     await audit(tx, req.user, 'sale.return', `مرتجع بقيمة ${value} ج.م من فاتورة رقم ${existing.seq}`);
     return tx.sale.findUnique({ where: { id: existing.id }, include: saleInclude });
   });
@@ -206,10 +244,14 @@ salesRouter.post('/sales/:id/exchange', async (req, res) => {
     const refundDue = money(credit - usedCredit);
     const paid = body.paid ?? total;
     if (paid < total) throw new HttpError(400, 'المبلغ المدفوع أقل من فرق السعر');
+    const payments = resolvePayments(total, undefined, body.paymentMethod);
+    const customer = original.customerId ? await tx.customer.findUnique({ where: { id: original.customerId } }) : null;
+    await assertMayOwe(tx, customer, partOf(payments, 'CREDIT'), req.user!);
 
     const created = await tx.sale.create({
       data: {
         cashierId: req.user!.id,
+        sellerId: original.sellerId ?? req.user!.id,
         shiftId: shift.id,
         subtotal,
         exchangeCredit: usedCredit,
@@ -222,17 +264,15 @@ salesRouter.post('/sales/:id/exchange', async (req, res) => {
         customerName: original.customerName,
         customerPhone: original.customerPhone,
         items: { create: lines },
+        payments: { create: payments },
       },
       include: saleInclude,
     });
     for (const line of lines) {
       await moveStock(tx, { variantId: line.variantId, delta: -line.quantity, reason: 'SALE', refId: created.id, userId: req.user!.id });
     }
-    if (refundDue > 0) {
-      await tx.saleReturn.create({
-        data: { saleId: original.id, shiftId: shift.id, userId: req.user!.id, amount: refundDue, method: original.paymentMethod },
-      });
-    }
+    await bankPayments(tx, payments, { note: `فاتورة استبدال رقم ${created.seq}`, refId: created.id, userId: req.user!.id });
+    await recordRefund(tx, { sale: original, amount: refundDue, method: original.paymentMethod, shiftId: shift.id, user: req.user! });
     await audit(tx, req.user, 'sale.exchange', `استبدال من فاتورة رقم ${original.seq} بفاتورة رقم ${created.seq} — رصيد ${credit} ج.م`);
     return { sale: created, credit, refundDue };
   });

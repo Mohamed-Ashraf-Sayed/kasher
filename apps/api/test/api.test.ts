@@ -8,6 +8,7 @@ import { app } from '../src/app.js';
 import { prisma } from '../src/db.js';
 import { setSetting } from '../src/lib/settings.js';
 import { closeExpiredOrders } from '../src/services/orders.js';
+import { summarizeShift } from '../src/services/shifts.js';
 
 if (!process.env.DATABASE_URL?.includes('_test')) throw new Error('Refusing to run: tests need a *_test database (use npm test)');
 
@@ -468,3 +469,251 @@ describe('الأدوار', () => {
     assert.deepEqual(response.data.user.capabilities, ['sell']);
   });
 });
+
+describe('الحسابات: الخزنة، الموردين، الآجل، الحجز', () => {
+  let model: Awaited<ReturnType<typeof makeModel>>;
+  let safe = '';
+  let bank = '';
+  const balanceOf = async (id: string) => (await call(admin, '/api/accounts')).data.accounts.find((row: any) => row.id === id).balance as number;
+  /** The cashier's open till, as a manager sees it. */
+  const cashierShift = async () => summarizeShift((await prisma.shift.findFirstOrThrow({ where: { closedAt: null, user: { email: 'cashier@test.local' } } })).id);
+  const customerOf = async (phone: string) => (await call(admin, `/api/customers/lookup?phone=${phone}`)).data;
+
+  before(async () => {
+    model = await makeModel('A-100', 400, 20, 150);
+    if (!(await call(admin, '/api/shifts/current')).data) await call(admin, '/api/shifts/open', { openingCash: 0 });
+    safe = (await call(admin, '/api/accounts', { name: 'خزنة الاختبار', type: 'SAFE', openingBalance: 1000 })).data.id;
+    bank = (await call(admin, '/api/accounts', { name: 'بنك الاختبار', type: 'BANK' })).data.id;
+    await call(admin, '/api/settings/accounts', { safe, CARD: bank, WALLET: null, INSTAPAY: null }, 'PUT');
+  });
+
+  it('الخزنة: إيداع وسحب وتحويل، والسحب أكتر من الرصيد بيترفض، والكاشير مبيشوفش الأرصدة', async () => {
+    assert.equal(await balanceOf(safe), 1000);
+    assert.equal((await call(admin, `/api/accounts/${safe}/entries`, { direction: 'OUT', amount: 5000, note: 'سحب كبير' })).status, 409);
+    assert.equal((await call(admin, `/api/accounts/${safe}/entries`, { direction: 'IN', amount: 500, note: 'إيداع المالك' })).status, 201);
+    assert.equal((await call(admin, '/api/accounts/transfer', { fromId: safe, toId: bank, amount: 300 })).status, 201);
+    assert.equal(await balanceOf(safe), 1200);
+    assert.equal(await balanceOf(bank), 300);
+    const seen = await call(cashier, '/api/accounts');
+    assert.equal(seen.status, 200);
+    assert.equal(seen.data.accounts[0].balance, null);
+    assert.equal((await call(cashier, `/api/accounts/${safe}/entries`, { direction: 'IN', amount: 1, note: 'محاولة' })).status, 403);
+  });
+
+  it('كشف حساب المورد: رصيد افتتاحي، فاتورة، مرتجع، سداد من الخزنة — والرصيد بعد كل حركة', async () => {
+    const supplier = (await call(admin, '/api/suppliers', { name: 'مصنع الكشف', openingBalance: 200 })).data;
+    const purchase = await call(admin, '/api/purchases', { supplierId: supplier.id, paid: 100, accountId: safe, items: [{ variantId: model.M.id, quantity: 5, unitCost: 100 }] });
+    assert.equal(purchase.status, 201);
+    assert.equal(await balanceOf(safe), 1100);
+    const item = (await call(admin, '/api/purchases')).data[0].items[0];
+    await call(admin, `/api/purchases/${purchase.data.id}/return`, { items: [{ itemId: item.id, quantity: 1 }] });
+    assert.equal((await call(admin, `/api/suppliers/${supplier.id}/payments`, { amount: 99999, accountId: safe })).status, 409, 'الخزنة مفيهاش');
+    assert.equal((await call(admin, `/api/suppliers/${supplier.id}/payments`, { amount: 250, accountId: safe, note: 'دفعة' })).status, 201);
+    assert.equal(await balanceOf(safe), 850);
+
+    const statement = (await call(admin, `/api/suppliers/${supplier.id}/statement`)).data;
+    assert.equal(statement.opening, 200);
+    // 200 + 500 invoice − 100 paid with it − 100 returned − 250 paid
+    assert.equal(statement.closing, 250);
+    assert.equal(statement.rows.at(-1).balance, 250);
+    assert.equal((await call(admin, '/api/suppliers')).data.find((row: any) => row.id === supplier.id).balance, 250);
+
+    const aging = (await call(admin, '/api/reports/supplier-aging')).data;
+    const row = aging.rows.find((entry: any) => entry.id === supplier.id);
+    assert.equal(row.balance, 250);
+    assert.equal(row.d30, 250);
+
+    const file = await call(admin, `/api/export/supplier-statement.xlsx?id=${supplier.id}`);
+    assert.equal(file.status, 200);
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(file.data);
+    assert.equal(workbook.worksheets[0].lastRow!.getCell(5).value, 250);
+  });
+
+  it('الدفع بأكتر من طريقة: الكارت بيدخل البنك، والوردية بتفصّل كل طريقة', async () => {
+    const before = await balanceOf(bank);
+    const was = (await call(admin, '/api/shifts/current')).data.sales.byMethod;
+    const bad = await call(admin, '/api/sales', { items: [{ variantId: model.M.id, quantity: 1 }], paymentMethod: 'CASH', payments: [{ method: 'CASH', amount: 100 }, { method: 'CARD', amount: 200 }] });
+    assert.equal(bad.status, 400, 'المجموع لازم يساوي الفاتورة');
+    const sale = await call(admin, '/api/sales', { items: [{ variantId: model.M.id, quantity: 1 }], paymentMethod: 'CASH', paid: 150, payments: [{ method: 'CASH', amount: 100 }, { method: 'CARD', amount: 300 }] });
+    assert.equal(sale.status, 201);
+    assert.equal(sale.data.paymentMethod, 'CARD');
+    assert.equal(Number(sale.data.paid) - Number(sale.data.total), 50, 'الباقي للعميل');
+    assert.equal(sale.data.payments.length, 2);
+    assert.equal(await balanceOf(bank), before + 300);
+    const shift = (await call(admin, '/api/shifts/current')).data;
+    assert.equal(shift.sales.byMethod.CASH - was.CASH, 100);
+    assert.equal(shift.sales.byMethod.CARD - was.CARD, 300);
+  });
+
+  it('البيع الآجل: محتاج عميل، الكاشير جوه الحد بس، والتحصيل بيقفل الحساب وبيدخل الدرج', async () => {
+    await call(cashier, '/api/shifts/open', { openingCash: 0 });
+    const item = [{ variantId: model.L.id, quantity: 1 }];
+    assert.equal((await call(cashier, '/api/sales', { items: item, paymentMethod: 'CREDIT' })).status, 400, 'من غير عميل');
+    const who = { customerName: 'عميل آجل', customerPhone: '01011112222' };
+    assert.equal((await call(cashier, '/api/customers', { name: who.customerName, phone: who.customerPhone })).status, 201);
+    assert.equal((await call(cashier, '/api/customers', { name: who.customerName, phone: who.customerPhone })).status, 409);
+    assert.equal((await call(cashier, '/api/sales', { items: item, paymentMethod: 'CREDIT', ...who })).status, 403, 'ملوش حد آجل');
+    const customer = await customerOf('01011112222');
+    assert.equal((await call(cashier, `/api/customers/${customer.id}`, { name: 'عميل آجل', creditLimit: 9999 }, 'PATCH')).status, 403);
+    assert.equal((await call(admin, `/api/customers/${customer.id}`, { name: 'عميل آجل', creditLimit: 500 }, 'PATCH')).status, 200);
+    const sale = await call(cashier, '/api/sales', { items: item, paymentMethod: 'CREDIT', ...who });
+    assert.equal(sale.status, 201);
+    assert.equal((await customerOf('01011112222')).balance, 400);
+    assert.equal((await call(cashier, '/api/sales', { items: item, paymentMethod: 'CREDIT', ...who })).status, 403, 'هيعدّي الحد');
+    // Part cash, part on account stays inside the limit.
+    assert.equal((await call(cashier, '/api/sales', { items: item, paymentMethod: 'CASH', payments: [{ method: 'CASH', amount: 300 }, { method: 'CREDIT', amount: 100 }], ...who })).status, 201);
+    assert.equal((await customerOf('01011112222')).balance, 500);
+
+    const paid = await call(cashier, `/api/customers/${customer.id}/payments`, { amount: 350, method: 'CASH' });
+    assert.equal(paid.status, 201);
+    assert.equal(paid.data.balance, 150);
+    const shift = await cashierShift();
+    assert.equal(shift.collections.cash, 350);
+    assert.equal(shift.sales.byMethod.CREDIT, 500);
+    assert.equal(shift.expectedCash, 300 + 350, 'كاش الفاتورة + التحصيل');
+    assert.equal((await call(cashier, `/api/customers/${customer.id}/payments`, { amount: 10, method: 'CASH', direction: 'OUT' })).status, 400, 'مفيش رصيد يترد');
+
+    const statement = (await call(cashier, `/api/customers/${customer.id}/statement`)).data;
+    assert.equal(statement.closing, 150);
+    assert.equal(statement.rows.length, 3);
+    assert.equal((await call(admin, '/api/customers')).data.find((row: any) => row.id === customer.id).balance, 150);
+
+    // A credit invoice returned on account lowers what is owed, no cash leaves the till.
+    const back = await call(admin, `/api/sales/${sale.data.id}/return`, { items: [{ itemId: sale.data.items[0].id, quantity: 1 }], method: 'CREDIT' });
+    assert.equal(back.status, 200);
+    assert.equal((await customerOf('01011112222')).balance, -250);
+  });
+
+  it('الحجز بعربون: القطعة بتتشال من الرف، والتسليم بيخصم العربون، والإلغاء بيرجّع القطعة والعربون', async () => {
+    const stock = await stockOf(model.M.id);
+    const who = { customerName: 'عميل حجز', customerPhone: '01033334444' };
+    const held = await call(cashier, '/api/reservations', { items: [{ variantId: model.M.id, quantity: 2 }], deposit: 300, method: 'CASH', ...who });
+    assert.equal(held.status, 201);
+    assert.equal(Number(held.data.total), 800);
+    assert.equal(await stockOf(model.M.id), stock - 2);
+    assert.equal((await customerOf('01033334444')).balance, -300);
+
+    const done = await call(cashier, `/api/reservations/${held.data.id}/complete`, { method: 'CASH' });
+    assert.equal(done.status, 201);
+    assert.equal(Number(done.data.total), 800);
+    assert.deepEqual(done.data.payments.map((row: any) => [row.method, Number(row.amount)]).sort(), [['CASH', 500], ['CREDIT', 300]]);
+    assert.equal(await stockOf(model.M.id), stock - 2, 'المخزون مخصوم مرة واحدة');
+    assert.equal((await customerOf('01033334444')).balance, 0);
+    assert.equal((await call(cashier, `/api/reservations/${held.data.id}/complete`, { method: 'CASH' })).status, 409);
+
+    const second = await call(cashier, '/api/reservations', { items: [{ variantId: model.M.id, quantity: 1 }], deposit: 100, method: 'CASH', ...who });
+    const cancelled = await call(cashier, `/api/reservations/${second.data.id}/cancel`, { refund: true, method: 'CASH' });
+    assert.equal(cancelled.data.refunded, 100);
+    assert.equal(await stockOf(model.M.id), stock - 2);
+    assert.equal((await customerOf('01033334444')).balance, 0);
+    assert.equal((await call(cashier, '/api/reservations?status=OPEN')).data.length, 0);
+  });
+
+  it('تقفيل الوردية بتوريد للخزنة', async () => {
+    const before = await balanceOf(safe);
+    const expected = (await cashierShift()).expectedCash;
+    assert.equal((await call(cashier, '/api/shifts/current/close', { countedCash: expected, depositTo: safe, depositAmount: expected + 1 })).status, 400);
+    const closed = await call(cashier, '/api/shifts/current/close', { countedCash: expected, depositTo: safe });
+    assert.equal(closed.status, 200);
+    assert.equal(await balanceOf(safe), before + expected);
+  });
+});
+
+describe('الأصناف والولاء والعمولات والتقارير', () => {
+  let model: Awaited<ReturnType<typeof makeModel>>;
+  const today = new Date().toISOString().slice(0, 10);
+  const range = `from=${today}&to=${today}`;
+
+  before(async () => {
+    model = await makeModel('B-100', 500, 10, 200);
+    if (!(await call(admin, '/api/shifts/current')).data) await call(admin, '/api/shifts/open', { openingCash: 0 });
+  });
+
+  it('الماركة والموسم وحد إعادة الطلب: بيتحفظوا ويتفلتروا، والنواقص بتحترم حد الموديل', async () => {
+    assert.equal((await call(admin, `/api/products/${model.id}`, { brand: 'VERO', season: 'شتاء 2026', reorderLevel: 12 }, 'PATCH')).status, 200);
+    assert.equal((await call(admin, '/api/products?brand=VERO')).data.length, 1);
+    assert.equal((await call(admin, '/api/products?season=صيف')).data.length, 0);
+    const facets = (await call(admin, '/api/products/facets')).data;
+    assert.deepEqual(facets.brands, ['VERO']);
+    assert.deepEqual(facets.seasons, ['شتاء 2026']);
+    const stock = await login('stock@test.local');
+    const reorder = await call(stock, '/api/reports/reorder');
+    assert.equal(reorder.status, 200);
+    const row = reorder.data.find((entry: any) => entry.id === model.id);
+    assert.equal(row.level, 12);
+    assert.equal(row.variants.length, 2);
+    await call(admin, `/api/products/${model.id}`, { reorderLevel: 2 }, 'PATCH');
+    assert.equal((await call(stock, '/api/reports/reorder')).data.find((entry: any) => entry.id === model.id), undefined);
+  });
+
+  it('التالف والهدايا بيخصموا المخزون ويظهروا في تقرير الأرباح بالتكلفة', async () => {
+    const before = (await call(admin, `/api/reports/period?${range}`)).data;
+    assert.equal((await call(cashier, `/api/products/${model.id}/writeoff`, { reason: 'DAMAGE', items: [{ variantId: model.M.id, quantity: 1 }] })).status, 403);
+    assert.equal((await call(admin, `/api/products/${model.id}/writeoff`, { reason: 'DAMAGE', items: [{ variantId: model.M.id, quantity: 99 }] })).status, 409);
+    const done = await call(admin, `/api/products/${model.id}/writeoff`, { reason: 'DAMAGE', note: 'قطع في القماش', items: [{ variantId: model.M.id, quantity: 2 }] });
+    assert.equal(done.status, 201);
+    await call(admin, `/api/products/${model.id}/writeoff`, { reason: 'GIFT', items: [{ variantId: model.L.id, quantity: 1 }] });
+    assert.equal(await stockOf(model.M.id), 8);
+    const after = (await call(admin, `/api/reports/period?${range}`)).data;
+    assert.equal(after.writeOffs.damage - before.writeOffs.damage, 400);
+    assert.equal(after.writeOffs.gift - before.writeOffs.gift, 200);
+    assert.equal(money2(before.netProfit - after.netProfit), 600);
+  });
+
+  it('نقاط الولاء: بتتكسب بالشراء، بتتصرف كخصم، وبترجع مع المرتجع', async () => {
+    const who = { customerName: 'عميل نقاط', customerPhone: '01055556666' };
+    const item = [{ variantId: model.L.id, quantity: 1 }];
+    assert.equal((await call(admin, '/api/sales', { items: item, paymentMethod: 'CASH', redeemPoints: 5, ...who })).status, 400, 'الولاء مقفول');
+    assert.equal((await call(cashier, '/api/settings/loyalty', { enabled: true, spendPerPoint: 10, pointValue: 1, minRedeem: 20 }, 'PUT')).status, 403);
+    assert.equal((await call(admin, '/api/settings/loyalty', { enabled: true, spendPerPoint: 10, pointValue: 1, minRedeem: 20 }, 'PUT')).status, 200);
+    const first = await call(admin, '/api/sales', { items: item, paymentMethod: 'CASH', ...who });
+    assert.equal(first.data.pointsEarned, 50);
+    const points = async () => (await call(admin, '/api/customers/lookup?phone=01055556666')).data.points;
+    assert.equal(await points(), 50);
+    assert.equal((await call(admin, '/api/sales', { items: item, paymentMethod: 'CASH', redeemPoints: 10, ...who })).status, 400, 'أقل من الحد الأدنى');
+    assert.equal((await call(admin, '/api/sales', { items: item, paymentMethod: 'CASH', redeemPoints: 60, ...who })).status, 400, 'أكتر من اللي معاه');
+    const second = await call(admin, '/api/sales', { items: item, paymentMethod: 'CASH', redeemPoints: 40, ...who });
+    assert.equal(second.status, 201);
+    assert.equal(Number(second.data.total), 460);
+    assert.equal(await points(), 50 - 40 + 46);
+    await call(admin, `/api/sales/${second.data.id}/return`, { items: [{ itemId: second.data.items[0].id, quantity: 1 }] });
+    assert.equal(await points(), 10);
+    await call(admin, '/api/settings/loyalty', { enabled: false, spendPerPoint: 10, pointValue: 1, minRedeem: 20 }, 'PUT');
+  });
+
+  it('العمولات: الفاتورة بتتحسب للبائع المختار، والعمولة = صافي مبيعاته × نسبته', async () => {
+    const staff = (await call(cashier, '/api/staff')).data;
+    const seller = staff.find((row: any) => row.name === 'مخزن');
+    assert.equal((await call(admin, `/api/users/${seller.id}`, { commissionPercent: 2 }, 'PATCH')).data.commissionPercent, '2');
+    const sale = await call(admin, '/api/sales', { items: [{ variantId: model.M.id, quantity: 2 }], paymentMethod: 'CASH', sellerId: seller.id });
+    assert.equal(sale.data.seller.name, 'مخزن');
+    await call(admin, `/api/sales/${sale.data.id}/return`, { items: [{ itemId: sale.data.items[0].id, quantity: 1 }] });
+    const report = (await call(admin, `/api/reports/commissions?${range}`)).data;
+    const row = report.rows.find((entry: any) => entry.id === seller.id);
+    assert.equal(row.net, 500);
+    assert.equal(row.commission, 10);
+    assert.equal((await call(cashier, `/api/reports/commissions?${range}`)).status, 403);
+  });
+
+  it('تقرير المبيعات وتقييم المخزون', async () => {
+    const sales = (await call(admin, `/api/reports/sales?${range}`)).data;
+    const top = sales.models.find((entry: any) => entry.modelCode === 'B-100');
+    assert.ok(top.pieces >= 2);
+    assert.equal(top.profit, money2(top.revenue - top.cost));
+    assert.ok(sales.brands.some((entry: any) => entry.name === 'VERO'));
+    assert.ok(sales.sellers.some((entry: any) => entry.name === 'مخزن'));
+    assert.equal(sales.hours.length, 24);
+    assert.ok(sales.methods.some((entry: any) => entry.method === 'CREDIT'));
+
+    const valuation = (await call(admin, '/api/reports/valuation')).data;
+    const row = valuation.models.find((entry: any) => entry.modelCode === 'B-100');
+    const pieces = (await stockOf(model.M.id)) + (await stockOf(model.L.id));
+    assert.equal(row.pieces, pieces);
+    assert.equal(row.cost, pieces * 200);
+    assert.equal(row.retail, pieces * 500);
+    assert.ok(valuation.cost > 0 && valuation.retail > valuation.cost);
+  });
+});
+
+const money2 = (value: number) => Math.round(value * 100) / 100;

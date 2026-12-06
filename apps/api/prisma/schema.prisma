@@ -25,6 +25,12 @@ enum MovementReason {
   WOO_IMPORT
   PURCHASE
   PURCHASE_RETURN
+  // Pieces set aside for a customer who paid a deposit, and put back when the hold is cancelled.
+  RESERVATION
+  RESERVATION_CANCEL
+  // Pieces written off: damaged, or given away.
+  DAMAGE
+  GIFT
 }
 
 enum StocktakeStatus {
@@ -43,6 +49,20 @@ enum PaymentMethod {
   CARD
   WALLET
   INSTAPAY
+  // Put on the customer's account: a credit sale, or paid out of a deposit they left.
+  CREDIT
+}
+
+enum AccountType {
+  SAFE
+  BANK
+  WALLET
+}
+
+enum ReservationStatus {
+  OPEN
+  COMPLETED
+  CANCELLED
 }
 
 enum OrderSource {
@@ -77,17 +97,20 @@ enum SyncStatus {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  name         String
-  email        String   @unique
-  passwordHash String
-  role         Role     @default(CASHIER)
-  active       Boolean  @default(true)
+  id                String   @id @default(cuid())
+  name              String
+  email             String   @unique
+  passwordHash      String
+  role              Role     @default(CASHIER)
+  active            Boolean  @default(true)
   /// Staff photo, served from the uploads folder.
-  avatarUrl    String?
-  createdAt    DateTime @default(now())
-  sales        Sale[]
-  shifts       Shift[]
+  avatarUrl         String?
+  /// Share of their net sales paid to this member of staff, in percent.
+  commissionPercent Decimal  @default(0) @db.Decimal(5, 2)
+  createdAt         DateTime @default(now())
+  sales             Sale[]   @relation("SaleCashier")
+  soldSales         Sale[]   @relation("SaleSeller")
+  shifts            Shift[]
 }
 
 model Category {
@@ -98,45 +121,51 @@ model Category {
 
 // A model (parent). One code, many colour/size variants.
 model Product {
-  id          String    @id @default(cuid())
-  modelCode   String    @unique
-  name        String
-  description String?
-  categoryId  String?
-  category    Category? @relation(fields: [categoryId], references: [id])
-  price       Decimal   @db.Decimal(10, 2)
+  id           String    @id @default(cuid())
+  modelCode    String    @unique
+  name         String
+  description  String?
+  categoryId   String?
+  category     Category? @relation(fields: [categoryId], references: [id])
+  price        Decimal   @db.Decimal(10, 2)
   // Promotional price. When set it replaces `price` everywhere and the old price is shown struck through.
-  salePrice   Decimal?  @db.Decimal(10, 2)
-  costPrice   Decimal?  @db.Decimal(10, 2)
-  images      String[]
-  active      Boolean   @default(true)
-  wooId       Int?      @unique
-  wooSyncedAt DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  variants    Variant[]
+  salePrice    Decimal?  @db.Decimal(10, 2)
+  costPrice    Decimal?  @db.Decimal(10, 2)
+  brand        String?
+  // The collection this model belongs to, e.g. «صيف 2026».
+  season       String?
+  // A size/colour at or under this count needs reordering. Null uses the shop-wide setting.
+  reorderLevel Int?
+  images       String[]
+  active       Boolean   @default(true)
+  wooId        Int?      @unique
+  wooSyncedAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  variants     Variant[]
 }
 
 model Variant {
-  id         String          @id @default(cuid())
-  productId  String
-  product    Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
-  sku        String          @unique
+  id               String            @id @default(cuid())
+  productId        String
+  product          Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sku              String            @unique
   // Short numeric code printed on the tag: 8 digits scan reliably on a 40-50mm label.
-  barcodeSeq Int             @unique @default(autoincrement())
-  barcode    String?         @unique
-  color      String
-  colorHex   String?
-  size       String
-  price      Decimal?        @db.Decimal(10, 2)
-  quantity   Int             @default(0)
-  wooId      Int?            @unique
-  createdAt  DateTime        @default(now())
-  movements  StockMovement[]
-  saleItems  SaleItem[]
-  orderItems OnlineOrderItem[]
-  purchaseItems PurchaseItem[]
-  stocktakeCounts StocktakeCount[]
+  barcodeSeq       Int               @unique @default(autoincrement())
+  barcode          String?           @unique
+  color            String
+  colorHex         String?
+  size             String
+  price            Decimal?          @db.Decimal(10, 2)
+  quantity         Int               @default(0)
+  wooId            Int?              @unique
+  createdAt        DateTime          @default(now())
+  movements        StockMovement[]
+  saleItems        SaleItem[]
+  orderItems       OnlineOrderItem[]
+  purchaseItems    PurchaseItem[]
+  reservationItems ReservationItem[]
+  stocktakeCounts  StocktakeCount[]
 
   @@unique([productId, color, size])
   @@index([productId])
@@ -158,35 +187,54 @@ model StockMovement {
 }
 
 model Sale {
-  id            String        @id @default(cuid())
-  seq           Int           @unique @default(autoincrement())
-  cashierId     String
-  cashier       User          @relation(fields: [cashierId], references: [id])
-  subtotal      Decimal       @db.Decimal(10, 2)
-  discount      Decimal       @default(0) @db.Decimal(10, 2)
-  total         Decimal       @db.Decimal(10, 2)
+  id             String        @id @default(cuid())
+  seq            Int           @unique @default(autoincrement())
+  cashierId      String
+  cashier        User          @relation("SaleCashier", fields: [cashierId], references: [id])
+  // Who served the customer and earns the commission; the cashier when nobody else is named.
+  sellerId       String?
+  seller         User?         @relation("SaleSeller", fields: [sellerId], references: [id], onDelete: SetNull)
+  // Loyalty points: taken off this invoice as money, and earned by it.
+  pointsRedeemed Int           @default(0)
+  pointsDiscount Decimal       @default(0) @db.Decimal(10, 2)
+  pointsEarned   Int           @default(0)
+  subtotal       Decimal       @db.Decimal(10, 2)
+  discount       Decimal       @default(0) @db.Decimal(10, 2)
+  total          Decimal       @db.Decimal(10, 2)
   // VAT contained in `total` (prices include tax). Frozen at sale time.
-  vat           Decimal       @default(0) @db.Decimal(10, 2)
-  paid          Decimal       @db.Decimal(10, 2)
-  paymentMethod PaymentMethod
-  customerName  String?
-  customerPhone String?
-  customerId    String?
-  customer      Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  couponCode    String?
+  vat            Decimal       @default(0) @db.Decimal(10, 2)
+  paid           Decimal       @db.Decimal(10, 2)
+  paymentMethod  PaymentMethod
+  customerName   String?
+  customerPhone  String?
+  customerId     String?
+  customer       Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  couponCode     String?
   // Value of pieces handed back when this invoice is an exchange.
-  exchangeCredit Decimal      @default(0) @db.Decimal(10, 2)
-  exchangeOfId  String?
+  exchangeCredit Decimal       @default(0) @db.Decimal(10, 2)
+  exchangeOfId   String?
   // Set by the cashier screen so a sale queued offline is never saved twice.
-  clientRef     String?       @unique
-  createdAt     DateTime      @default(now())
-  shiftId       String?
-  shift         Shift?        @relation(fields: [shiftId], references: [id])
-  items         SaleItem[]
-  returns       SaleReturn[]
+  clientRef      String?       @unique
+  createdAt      DateTime      @default(now())
+  shiftId        String?
+  shift          Shift?        @relation(fields: [shiftId], references: [id])
+  items          SaleItem[]
+  returns        SaleReturn[]
+  payments       SalePayment[]
 
   @@index([createdAt])
   @@index([shiftId])
+}
+
+// How an invoice was settled. One row per method, so an invoice can be part cash, part card, part on account.
+model SalePayment {
+  id     String        @id @default(cuid())
+  saleId String
+  sale   Sale          @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  method PaymentMethod
+  amount Decimal       @db.Decimal(10, 2)
+
+  @@index([saleId])
 }
 
 // A cashier's till session: opened with a float, closed with a count.
@@ -234,23 +282,23 @@ model CashMovement {
 }
 
 model SaleItem {
-  id          String  @id @default(cuid())
+  id          String   @id @default(cuid())
   saleId      String
-  sale        Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  sale        Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
   variantId   String
-  variant     Variant @relation(fields: [variantId], references: [id])
+  variant     Variant  @relation(fields: [variantId], references: [id])
   name        String
   sku         String
   color       String
   size        String
   // What the piece was actually charged at, after any discount on this line.
-  unitPrice   Decimal @db.Decimal(10, 2)
+  unitPrice   Decimal  @db.Decimal(10, 2)
   // Price before a line discount; null when none was given.
   listPrice   Decimal? @db.Decimal(10, 2)
   // Cost at the moment of sale, so profit reports stay right when costs change later.
   unitCost    Decimal? @db.Decimal(10, 2)
   quantity    Int
-  returnedQty Int     @default(0)
+  returnedQty Int      @default(0)
 }
 
 model OnlineOrder {
@@ -304,35 +352,35 @@ model OnlineOrderItem {
 
 // Shipping companies are data, not code: the owner adds new ones from the UI.
 model Carrier {
-  id                  String         @id @default(cuid())
+  id                  String              @id @default(cuid())
   name                String
-  code                String         @unique
-  adapter             CarrierAdapter @default(MANUAL)
-  active              Boolean        @default(true)
-  defaultFee          Decimal        @default(0) @db.Decimal(10, 2)
+  code                String              @unique
+  adapter             CarrierAdapter      @default(MANUAL)
+  active              Boolean             @default(true)
+  defaultFee          Decimal             @default(0) @db.Decimal(10, 2)
   phone               String?
   trackingUrlTemplate String?
   apiBaseUrl          String?
   credentials         Json?
   notes               String?
-  createdAt           DateTime       @default(now())
+  createdAt           DateTime            @default(now())
   shipments           Shipment[]
   settlements         CarrierSettlement[]
   rates               ShippingRate[]
 }
 
 model Shipment {
-  id             String      @id @default(cuid())
-  orderId        String      @unique
-  order          OnlineOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  id             String             @id @default(cuid())
+  orderId        String             @unique
+  order          OnlineOrder        @relation(fields: [orderId], references: [id], onDelete: Cascade)
   carrierId      String
-  carrier        Carrier     @relation(fields: [carrierId], references: [id])
+  carrier        Carrier            @relation(fields: [carrierId], references: [id])
   trackingNumber String?
-  fee            Decimal     @default(0) @db.Decimal(10, 2)
-  codAmount      Decimal     @default(0) @db.Decimal(10, 2)
+  fee            Decimal            @default(0) @db.Decimal(10, 2)
+  codAmount      Decimal            @default(0) @db.Decimal(10, 2)
   settlementId   String?
   settlement     CarrierSettlement? @relation(fields: [settlementId], references: [id], onDelete: SetNull)
-  createdAt      DateTime    @default(now())
+  createdAt      DateTime           @default(now())
 }
 
 // Outbox of changes waiting to be pushed to the WordPress store.
@@ -366,13 +414,103 @@ model ApiKey {
 }
 
 model Customer {
-  id        String        @id @default(cuid())
-  name      String
-  phone     String        @unique
-  notes     String?
-  createdAt DateTime      @default(now())
-  sales     Sale[]
-  orders    OnlineOrder[]
+  id             String            @id @default(cuid())
+  name           String
+  phone          String            @unique
+  notes          String?
+  // What the customer owed before the system was used.
+  openingBalance Decimal           @default(0) @db.Decimal(12, 2)
+  // The most they may owe. Null: no selling on account unless a manager does it.
+  creditLimit    Decimal?          @db.Decimal(12, 2)
+  points         Int               @default(0)
+  createdAt      DateTime          @default(now())
+  sales          Sale[]
+  orders         OnlineOrder[]
+  payments       CustomerPayment[]
+  reservations   Reservation[]
+}
+
+// Money from a customer that is not an invoice paid on the spot: settling their account, or a deposit.
+// A negative amount is money handed back to them.
+model CustomerPayment {
+  id            String        @id @default(cuid())
+  customerId    String
+  customer      Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  amount        Decimal       @db.Decimal(12, 2)
+  method        PaymentMethod
+  // PAYMENT, DEPOSIT or REFUND.
+  kind          String        @default("PAYMENT")
+  note          String?
+  // Cash lands in this till session.
+  shiftId       String?
+  reservationId String?
+  userId        String
+  createdAt     DateTime      @default(now())
+
+  @@index([customerId, createdAt])
+  @@index([shiftId])
+}
+
+// Pieces held for a customer against a deposit. They leave the shelf until the hold is completed or cancelled.
+model Reservation {
+  id         String            @id @default(cuid())
+  seq        Int               @unique @default(autoincrement())
+  customerId String
+  customer   Customer          @relation(fields: [customerId], references: [id])
+  status     ReservationStatus @default(OPEN)
+  total      Decimal           @db.Decimal(10, 2)
+  deposit    Decimal           @db.Decimal(10, 2)
+  note       String?
+  expiresAt  DateTime?
+  saleId     String?
+  userId     String
+  createdAt  DateTime          @default(now())
+  closedAt   DateTime?
+  items      ReservationItem[]
+
+  @@index([status])
+}
+
+model ReservationItem {
+  id            String      @id @default(cuid())
+  reservationId String
+  reservation   Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  variantId     String
+  variant       Variant     @relation(fields: [variantId], references: [id])
+  name          String
+  sku           String
+  color         String
+  size          String
+  unitPrice     Decimal     @db.Decimal(10, 2)
+  quantity      Int
+}
+
+// Where the shop's money sits outside the till: the safe, bank accounts, mobile wallets.
+model Account {
+  id             String         @id @default(cuid())
+  name           String
+  type           AccountType
+  openingBalance Decimal        @default(0) @db.Decimal(12, 2)
+  active         Boolean        @default(true)
+  createdAt      DateTime       @default(now())
+  entries        AccountEntry[]
+}
+
+// One movement on an account. Positive is money in.
+model AccountEntry {
+  id        String   @id @default(cuid())
+  accountId String
+  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  amount    Decimal  @db.Decimal(12, 2)
+  // SALE, SALE_REFUND, CUSTOMER_PAYMENT, SUPPLIER_PAYMENT, PURCHASE, EXPENSE, SHIFT_DEPOSIT, TRANSFER, MANUAL.
+  kind      String
+  note      String?
+  refId     String?
+  userId    String?
+  createdAt DateTime @default(now())
+
+  @@index([accountId, createdAt])
+  @@index([refId])
 }
 
 model Coupon {
@@ -389,40 +527,52 @@ model Coupon {
 }
 
 model Supplier {
-  id        String            @id @default(cuid())
-  name      String
-  phone     String?
-  notes     String?
-  createdAt DateTime          @default(now())
-  purchases Purchase[]
-  payments  SupplierPayment[]
+  id             String            @id @default(cuid())
+  name           String
+  phone          String?
+  notes          String?
+  // What the shop owed this supplier before the system was used.
+  openingBalance Decimal           @default(0) @db.Decimal(12, 2)
+  createdAt      DateTime          @default(now())
+  purchases      Purchase[]
+  payments       SupplierPayment[]
 }
 
 // A supplier invoice: stock comes in, and whatever is not paid becomes a balance owed.
 model Purchase {
-  id         String         @id @default(cuid())
-  seq        Int            @unique @default(autoincrement())
+  id         String           @id @default(cuid())
+  seq        Int              @unique @default(autoincrement())
   supplierId String
-  supplier   Supplier       @relation(fields: [supplierId], references: [id])
+  supplier   Supplier         @relation(fields: [supplierId], references: [id])
   invoiceNo  String?
-  total      Decimal        @db.Decimal(12, 2)
-  paid       Decimal        @default(0) @db.Decimal(12, 2)
+  total      Decimal          @db.Decimal(12, 2)
+  paid       Decimal          @default(0) @db.Decimal(12, 2)
   // Value of pieces sent back to the supplier; comes off what is owed.
-  returned   Decimal        @default(0) @db.Decimal(12, 2)
+  returned   Decimal          @default(0) @db.Decimal(12, 2)
   userId     String
-  createdAt  DateTime       @default(now())
+  createdAt  DateTime         @default(now())
   items      PurchaseItem[]
+  returns    PurchaseReturn[]
 }
 
-model PurchaseItem {
+// Pieces sent back to the supplier, dated, so the supplier's statement shows when.
+model PurchaseReturn {
   id         String   @id @default(cuid())
   purchaseId String
   purchase   Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
-  variantId  String
-  variant    Variant  @relation(fields: [variantId], references: [id])
-  quantity   Int
-  returnedQty Int     @default(0)
-  unitCost   Decimal  @db.Decimal(10, 2)
+  amount     Decimal  @db.Decimal(12, 2)
+  createdAt  DateTime @default(now())
+}
+
+model PurchaseItem {
+  id          String   @id @default(cuid())
+  purchaseId  String
+  purchase    Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  variantId   String
+  variant     Variant  @relation(fields: [variantId], references: [id])
+  quantity    Int
+  returnedQty Int      @default(0)
+  unitCost    Decimal  @db.Decimal(10, 2)
 }
 
 model SupplierPayment {
@@ -431,6 +581,10 @@ model SupplierPayment {
   supplier   Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
   amount     Decimal  @db.Decimal(12, 2)
   note       String?
+  // The account the money left, when it was paid from the safe or the bank.
+  accountId  String?
+  // The day the money was paid, which may be before it was entered.
+  paidAt     DateTime @default(now())
   createdAt  DateTime @default(now())
 }
 
@@ -441,6 +595,7 @@ model Expense {
   amount    Decimal  @db.Decimal(12, 2)
   note      String?
   spentAt   DateTime @default(now())
+  accountId String?
   userId    String
   createdAt DateTime @default(now())
 

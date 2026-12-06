@@ -32,6 +32,10 @@ const productFields = {
   salePrice: z.number().positive().nullish(),
   costPrice: z.number().min(0).nullish(),
   images: z.array(z.string().url()).max(12).optional(),
+  brand: z.string().trim().max(40).nullish(),
+  season: z.string().trim().max(40).nullish(),
+  /** Reorder when a piece of this model drops to this many; empty uses the shop-wide level. */
+  reorderLevel: z.number().int().min(0).max(999).nullish(),
 };
 
 const variantOrder: Prisma.VariantOrderByWithRelationInput[] = [{ color: 'asc' }, { createdAt: 'asc' }];
@@ -87,18 +91,32 @@ productsRouter.get('/categories', async (_req, res) => {
   res.json(await prisma.category.findMany({ orderBy: { name: 'asc' } }));
 });
 
+/** The brands and seasons in use, for the filters and for suggestions while typing. */
+productsRouter.get('/products/facets', async (_req, res) => {
+  const [brands, seasons] = await Promise.all([
+    prisma.product.findMany({ where: { active: true, brand: { not: null } }, distinct: ['brand'], select: { brand: true }, orderBy: { brand: 'asc' } }),
+    prisma.product.findMany({ where: { active: true, season: { not: null } }, distinct: ['season'], select: { season: true }, orderBy: { season: 'asc' } }),
+  ]);
+  res.json({ brands: brands.map((row) => row.brand), seasons: seasons.map((row) => row.season) });
+});
+
 productsRouter.get('/products', async (req, res) => {
   const q = String(req.query.q ?? '').trim();
   const category = String(req.query.category ?? '').trim();
+  const brand = String(req.query.brand ?? '').trim();
+  const season = String(req.query.season ?? '').trim();
   const products = await prisma.product.findMany({
     where: {
       active: true,
       ...(category ? { category: { name: category } } : {}),
+      ...(brand ? { brand } : {}),
+      ...(season ? { season } : {}),
       ...(q
         ? {
             OR: [
               { name: { contains: q, mode: 'insensitive' } },
               { modelCode: { contains: q, mode: 'insensitive' } },
+              { brand: { contains: q, mode: 'insensitive' } },
               { variants: { some: { OR: [{ sku: { equals: q, mode: 'insensitive' } }, { barcode: q }] } } },
             ],
           }
@@ -164,6 +182,9 @@ productsRouter.post('/products', requireCan('catalog'), async (req, res) => {
         price: body.price,
         salePrice: body.salePrice ?? null,
         costPrice: body.costPrice ?? null,
+        brand: body.brand || null,
+        season: body.season || null,
+        reorderLevel: body.reorderLevel ?? null,
         images: body.images ?? [],
       },
     });
@@ -191,6 +212,9 @@ productsRouter.patch('/products/:id', requireCan('catalog'), async (req, res) =>
         price: body.price,
         salePrice: body.salePrice,
         costPrice: body.costPrice,
+        ...(body.brand !== undefined ? { brand: body.brand || null } : {}),
+        ...(body.season !== undefined ? { season: body.season || null } : {}),
+        ...(body.reorderLevel !== undefined ? { reorderLevel: body.reorderLevel } : {}),
         images: body.images,
         active: body.active,
         ...(body.category !== undefined ? { categoryId: await categoryId(tx, body.category) } : {}),
@@ -255,4 +279,31 @@ productsRouter.put('/products/:id/matrix', requireCan('catalog'), async (req, re
     include: { category: true, variants: { orderBy: variantOrder } },
   });
   res.json(product);
+});
+
+/**
+ * Pieces that leave the shelf without being sold: damaged, or given away.
+ * They come off the stock and show in the profit report at cost.
+ */
+productsRouter.post('/products/:id/writeoff', requireCan('catalog'), async (req, res) => {
+  const body = z
+    .object({
+      reason: z.enum(['DAMAGE', 'GIFT']),
+      note: z.string().trim().max(200).optional(),
+      items: z.array(z.object({ variantId: z.string(), quantity: z.number().int().positive() })).min(1),
+    })
+    .parse(req.body);
+  const pieces = await prisma.$transaction(async (tx) => {
+    const product = await tx.product.findUnique({ where: { id: String(req.params.id) }, include: { variants: { select: { id: true } } } });
+    if (!product) throw notFound('الموديل');
+    let total = 0;
+    for (const item of body.items) {
+      if (!product.variants.some((variant) => variant.id === item.variantId)) throw notFound('الصنف');
+      await moveStock(tx, { variantId: item.variantId, delta: -item.quantity, reason: body.reason, note: body.note, userId: req.user!.id });
+      total += item.quantity;
+    }
+    await audit(tx, req.user, 'stock.writeoff', `${body.reason === 'DAMAGE' ? 'تالف' : 'هدية'}: ${total} قطعة من ${product.name} (${product.modelCode})${body.note ? ` — ${body.note}` : ''}`);
+    return total;
+  });
+  res.status(201).json({ pieces });
 });

@@ -15,6 +15,9 @@ import { purchasingRouter } from './routes/purchasing.js';
 import { adminRouter, sharedRouter } from './routes/admin.js';
 import { stocktakeRouter } from './routes/stocktake.js';
 import { excelRouter } from './routes/excel.js';
+import { treasuryRouter } from './routes/treasury.js';
+import { reservationsRouter } from './routes/reservations.js';
+import { reportsRouter } from './routes/reports.js';
 
 export const app = express();
 
@@ -27,7 +30,9 @@ app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '30d', immutable: true
 app.use('/api/public', publicRouter);
 
 app.use('/api', cors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:3000' }));
-app.use('/api', authRouter, productsRouter, salesRouter, ordersRouter, carriersRouter, dashboardRouter, shiftsRouter, customersRouter, sharedRouter);
+app.use('/api', authRouter, productsRouter, salesRouter, ordersRouter, carriersRouter, dashboardRouter, shiftsRouter, customersRouter, reservationsRouter, sharedRouter);
+// Before adminRouter: some of these reports are open to the stock keeper, which its blanket guard would refuse.
+app.use('/api', reportsRouter, treasuryRouter);
 app.use('/api', settingsRouter, adminRouter, purchasingRouter, stocktakeRouter, excelRouter);
 
 app.use(errorHandler);

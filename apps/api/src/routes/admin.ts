@@ -7,6 +7,7 @@ import { audit } from '../lib/audit.js';
 import { getSetting, setSetting } from '../lib/settings.js';
 import { couponDiscount } from '../lib/pricing.js';
 import { createBackup, listBackups } from '../services/backup.js';
+import { postEntry } from '../lib/accounts.js';
 
 /** Things every signed-in user needs. Mounted before any admin-only router. */
 export const sharedRouter = Router();
@@ -14,6 +15,15 @@ sharedRouter.use(requireAuth);
 
 sharedRouter.get('/settings/permissions', async (_req, res) => {
   res.json(await getSetting('permissions'));
+});
+
+sharedRouter.get('/settings/loyalty', async (_req, res) => {
+  res.json(await getSetting('loyalty'));
+});
+
+/** Who can be named as the seller on an invoice. */
+sharedRouter.get('/staff', async (_req, res) => {
+  res.json(await prisma.user.findMany({ where: { active: true }, select: { id: true, name: true, role: true }, orderBy: { name: 'asc' } }));
 });
 
 sharedRouter.get('/settings/messages', async (_req, res) => {
@@ -43,6 +53,21 @@ adminRouter.put('/settings/permissions', requireCan('settings'), async (req, res
     .parse(req.body);
   await setSetting('permissions', body);
   await audit(prisma, req.user, 'settings.permissions', `تعديل صلاحيات الكاشير: أقصى خصم ${body.cashierMaxDiscountPercent}%`);
+  res.json(body);
+});
+
+adminRouter.put('/settings/loyalty', requireCan('settings'), async (req, res) => {
+  const body = z
+    .object({
+      enabled: z.boolean(),
+      /** Pounds spent to earn one point. */
+      spendPerPoint: z.number().positive().max(100000),
+      /** What one point is worth in pounds when spent. */
+      pointValue: z.number().positive().max(1000),
+      minRedeem: z.number().int().min(1).max(100000),
+    })
+    .parse(req.body);
+  await setSetting('loyalty', body);
   res.json(body);
 });
 
@@ -102,22 +127,38 @@ adminRouter.get('/expenses', async (req, res) => {
 
 adminRouter.post('/expenses', async (req, res) => {
   const body = z
-    .object({ category: z.string().trim().min(2).max(40), amount: z.number().positive(), note: z.string().trim().max(200).optional(), spentAt: day.optional() })
+    .object({
+      category: z.string().trim().min(2).max(40),
+      amount: z.number().positive(),
+      note: z.string().trim().max(200).optional(),
+      spentAt: day.optional(),
+      /** The account the money came out of, when it was paid from the safe or the bank. */
+      accountId: z.string().optional(),
+    })
     .parse(req.body);
-  const expense = await prisma.expense.create({
-    data: {
-      category: body.category,
-      amount: body.amount,
-      note: body.note || null,
-      spentAt: body.spentAt ? new Date(`${body.spentAt}T12:00:00`) : new Date(),
-      userId: req.user!.id,
-    },
+  const expense = await prisma.$transaction(async (tx) => {
+    const created = await tx.expense.create({
+      data: {
+        category: body.category,
+        amount: body.amount,
+        note: body.note || null,
+        spentAt: body.spentAt ? new Date(`${body.spentAt}T12:00:00`) : new Date(),
+        accountId: body.accountId ?? null,
+        userId: req.user!.id,
+      },
+    });
+    if (body.accountId) {
+      await postEntry(tx, { accountId: body.accountId, amount: -body.amount, kind: 'EXPENSE', note: `مصروف: ${body.category}${body.note ? ` — ${body.note}` : ''}`, refId: created.id, userId: req.user!.id });
+    }
+    return created;
   });
   res.status(201).json(expense);
 });
 
 adminRouter.delete('/expenses/:id', async (req, res) => {
   const expense = await prisma.expense.delete({ where: { id: String(req.params.id) } });
+  // The money goes back to the account it was taken from.
+  await prisma.accountEntry.deleteMany({ where: { refId: expense.id, kind: 'EXPENSE' } });
   await audit(prisma, req.user, 'expense.delete', `حذف مصروف ${expense.category} بقيمة ${Number(expense.amount)} ج.م`);
   res.status(204).end();
 });
@@ -137,6 +178,13 @@ adminRouter.get('/reports/period', async (req, res) => {
     prisma.expense.findMany({ where: { spentAt: range } }),
   ]);
   const orderRefunds = await prisma.orderRefund.aggregate({ where: { createdAt: range }, _sum: { shippingCost: true, amount: true } });
+  // Damaged and given-away pieces, at what they cost.
+  const lost = await prisma.stockMovement.findMany({
+    where: { createdAt: range, reason: { in: ['DAMAGE', 'GIFT'] } },
+    select: { delta: true, reason: true, variant: { select: { product: { select: { costPrice: true } } } } },
+  });
+  const lossOf = (reason: string) => money(lost.filter((row) => row.reason === reason).reduce((sum, row) => sum - row.delta * Number(row.variant.product.costPrice ?? 0), 0));
+  const writeOffs = { damage: lossOf('DAMAGE'), gift: lossOf('GIFT'), pieces: lost.reduce((sum, row) => sum - row.delta, 0) };
 
   let missingCost = 0;
   const storeRevenue = sales.reduce((sum, sale) => sum + Number(sale.total), 0) - Number(refunds._sum.amount ?? 0);
@@ -186,7 +234,8 @@ adminRouter.get('/reports/period', async (req, res) => {
     shipping: { income: money(shippingIncome), cost: money(shippingCost) },
     expenses: { total: money(expenseTotal), byCategory: [...byCategory.entries()].map(([category, total]) => ({ category, total: money(total) })).sort((a, b) => b.total - a.total) },
     grossProfit: money(grossProfit),
-    netProfit: money(grossProfit + shippingIncome - shippingCost - expenseTotal),
+    writeOffs,
+    netProfit: money(grossProfit + shippingIncome - shippingCost - expenseTotal - writeOffs.damage - writeOffs.gift),
     missingCost,
     // VAT inside the shop's sales, and money handed back on online returns in the period.
     vat: money(sales.reduce((sum, sale) => sum + Number(sale.vat), 0)),

@@ -5,6 +5,7 @@ import { HttpError, money } from '../lib/http.js';
 import { can, requireAuth, requireCan } from '../lib/auth.js';
 import { openShift, summarizeShift } from '../services/shifts.js';
 import { audit } from '../lib/audit.js';
+import { postEntry } from '../lib/accounts.js';
 
 export const shiftsRouter = Router();
 shiftsRouter.use(requireAuth);
@@ -44,16 +45,31 @@ shiftsRouter.post('/shifts/current/cash', async (req, res) => {
 });
 
 shiftsRouter.post('/shifts/current/close', async (req, res) => {
-  const body = z.object({ countedCash: z.number().min(0), note: z.string().trim().max(300).optional() }).parse(req.body);
+  const body = z
+    .object({
+      countedCash: z.number().min(0),
+      note: z.string().trim().max(300).optional(),
+      /** Hand the counted cash (or part of it) over to the safe as the shift closes. */
+      depositTo: z.string().optional(),
+      depositAmount: z.number().min(0).optional(),
+    })
+    .parse(req.body);
   const shift = await openShift(prisma, req.user!.id);
   if (!shift) throw new HttpError(409, 'مفيش وردية مفتوحة');
   const { expectedCash } = await summarizeShift(shift.id);
-  await prisma.shift.update({
-    where: { id: shift.id },
-    data: { closedAt: new Date(), countedCash: body.countedCash, expectedCash, note: body.note || null },
+  const deposit = body.depositTo ? money(body.depositAmount ?? body.countedCash) : 0;
+  if (deposit > body.countedCash) throw new HttpError(400, 'المبلغ المورّد أكبر من اللي في الدرج');
+  await prisma.$transaction(async (tx) => {
+    await tx.shift.update({
+      where: { id: shift.id },
+      data: { closedAt: new Date(), countedCash: body.countedCash, expectedCash, note: body.note || null },
+    });
+    if (body.depositTo && deposit > 0) {
+      await postEntry(tx, { accountId: body.depositTo, amount: deposit, kind: 'SHIFT_DEPOSIT', note: `توريد وردية رقم ${shift.seq} (${req.user!.name})`, refId: shift.id, userId: req.user!.id });
+    }
   });
   const difference = money(body.countedCash - expectedCash);
-  await audit(prisma, req.user, 'shift.close', `تقفيل وردية رقم ${shift.seq}: المعدود ${body.countedCash} ج.م، الفرق ${difference} ج.م`);
+  await audit(prisma, req.user, 'shift.close', `تقفيل وردية رقم ${shift.seq}: المعدود ${body.countedCash} ج.م، الفرق ${difference} ج.م${deposit > 0 ? `، اتورّد ${deposit} ج.م` : ''}`);
   res.json(await summarizeShift(shift.id));
 });
 
@@ -93,7 +109,7 @@ shiftsRouter.get('/reports/daily', requireCan('reports'), async (req, res) => {
   const range = { gte: from, lt: to };
 
   const [sales, refunds, online, shifts] = await Promise.all([
-    prisma.sale.findMany({ where: { createdAt: range }, include: { items: true, cashier: { select: { name: true } } } }),
+    prisma.sale.findMany({ where: { createdAt: range }, include: { items: true, payments: true, cashier: { select: { name: true } } } }),
     prisma.saleReturn.aggregate({ where: { createdAt: range }, _sum: { amount: true }, _count: true }),
     prisma.onlineOrder.aggregate({ where: { createdAt: range, status: { not: 'CANCELLED' } }, _sum: { total: true }, _count: true }),
     prisma.shift.findMany({ where: { openedAt: range }, include: { user: { select: { name: true } } }, orderBy: { openedAt: 'asc' } }),
@@ -120,7 +136,7 @@ shiftsRouter.get('/reports/daily', requireCan('reports'), async (req, res) => {
     },
     refunds: { count: refunds._count, total: refunded },
     net: money(total - refunded),
-    byMethod: tally(sales.map((sale) => ({ key: sale.paymentMethod, total: Number(sale.total), count: 1 }))),
+    byMethod: tally(sales.flatMap((sale) => sale.payments.map((payment) => ({ key: payment.method, total: Number(payment.amount), count: 1 })))),
     byCashier: tally(sales.map((sale) => ({ key: sale.cashier.name, total: Number(sale.total), count: 1 }))),
     topModels: tally(
       sales.flatMap((sale) => sale.items.map((item) => ({ key: item.name, total: Number(item.unitPrice) * item.quantity, count: item.quantity }))),

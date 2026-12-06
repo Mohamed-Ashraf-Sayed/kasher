@@ -7,6 +7,8 @@ import { requireAuth, requireCan } from '../lib/auth.js';
 import { createVariant, enqueueSync, moveStock } from '../lib/stock.js';
 import { audit } from '../lib/audit.js';
 import { buildSku } from './products.js';
+import { can } from '../lib/auth.js';
+import { customerStatement, supplierStatement, type Statement } from '../lib/ledger.js';
 
 /** Excel in and out. Admin only: the files carry cost prices. */
 export const excelRouter = Router();
@@ -217,4 +219,44 @@ excelRouter.post('/import/products', express.raw({ type: XLSX, limit: '5mb' }), 
     { timeout: 120_000 },
   );
   res.json(summary);
+});
+
+/* ---------- statements of account ---------- */
+
+const statementQuery = z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() });
+const bounds = (query: unknown) => {
+  const { from, to } = statementQuery.parse(query);
+  return [from ? new Date(`${from}T00:00:00`) : undefined, to ? new Date(new Date(`${to}T00:00:00`).getTime() + 86_400_000) : undefined] as const;
+};
+
+/** One statement as a sheet: opening balance, every movement with the balance after it, closing balance. */
+function statementSheet(title: string, statement: Statement, debit: string, credit: string) {
+  const { workbook, worksheet } = sheet(title.slice(0, 30), [
+    { header: 'التاريخ', key: 'date', width: 14 },
+    { header: 'البيان', key: 'label', width: 38 },
+    { header: debit, key: 'debit', width: 14 },
+    { header: credit, key: 'credit', width: 14 },
+    { header: 'الرصيد', key: 'balance', width: 14 },
+  ]);
+  worksheet.addRow({ label: 'رصيد أول المدة', balance: statement.opening });
+  for (const row of statement.rows) worksheet.addRow({ date: row.date, label: row.label, debit: row.debit || null, credit: row.credit || null, balance: row.balance });
+  const last = worksheet.addRow({ label: 'الإجمالي ورصيد آخر المدة', debit: statement.totals.debit, credit: statement.totals.credit, balance: statement.closing });
+  last.font = { bold: true };
+  worksheet.getColumn('date').numFmt = 'yyyy-mm-dd';
+  return workbook;
+}
+
+excelRouter.get('/export/supplier-statement.xlsx', requireCan('purchasing'), async (req, res) => {
+  const supplier = await prisma.supplier.findUnique({ where: { id: String(req.query.id ?? '') } });
+  if (!supplier) throw new HttpError(404, 'المورد مش موجود');
+  const statement = await supplierStatement(prisma, supplier.id, ...bounds(req.query));
+  await send(res, statementSheet(`كشف ${supplier.name}`, statement, 'مشتريات (علينا)', 'سداد ومرتجع (لنا)'), `supplier-${supplier.id}.xlsx`);
+});
+
+excelRouter.get('/export/customer-statement.xlsx', async (req, res) => {
+  if (!can(req.user, 'sell')) throw new HttpError(403, 'الصلاحية دي مش متاحة لحسابك');
+  const customer = await prisma.customer.findUnique({ where: { id: String(req.query.id ?? '') } });
+  if (!customer) throw new HttpError(404, 'العميل مش موجود');
+  const statement = await customerStatement(prisma, customer.id, ...bounds(req.query));
+  await send(res, statementSheet(`كشف ${customer.name}`, statement, 'آجل (عليه)', 'سداد ومرتجع (له)'), `customer-${customer.id}.xlsx`);
 });

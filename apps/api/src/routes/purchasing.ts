@@ -5,6 +5,9 @@ import { HttpError, money, notFound } from '../lib/http.js';
 import { requireAuth, requireCan } from '../lib/auth.js';
 import { moveStock } from '../lib/stock.js';
 import { audit } from '../lib/audit.js';
+import { postEntry } from '../lib/accounts.js';
+import { supplierStatement } from '../lib/ledger.js';
+import { openShift } from '../services/shifts.js';
 
 /** Suppliers and the invoices stock arrives on. Admin only: it is all cost data. */
 export const purchasingRouter = Router();
@@ -21,33 +24,95 @@ purchasingRouter.get('/suppliers', async (_req, res) => {
       const bought = purchases.reduce((sum, purchase) => sum + Number(purchase.total), 0);
       const sentBack = purchases.reduce((sum, purchase) => sum + Number(purchase.returned), 0);
       const paid = purchases.reduce((sum, purchase) => sum + Number(purchase.paid), 0) + payments.reduce((sum, payment) => sum + Number(payment.amount), 0);
-      return { ...supplier, invoices: purchases.length, bought: money(bought), balance: money(bought - sentBack - paid) };
+      const openingBalance = Number(supplier.openingBalance);
+      return { ...supplier, openingBalance, invoices: purchases.length, bought: money(bought), balance: money(openingBalance + bought - sentBack - paid) };
     }),
   );
 });
 
-const supplierSchema = z.object({ name: z.string().trim().min(2), phone: z.string().trim().nullish(), notes: z.string().trim().nullish() });
+const supplierSchema = z.object({
+  name: z.string().trim().min(2),
+  phone: z.string().trim().nullish(),
+  notes: z.string().trim().nullish(),
+  /** What the shop already owed this supplier when they were added. */
+  openingBalance: z.number().optional(),
+});
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 purchasingRouter.post('/suppliers', async (req, res) => {
   const body = supplierSchema.parse(req.body);
-  res.status(201).json(await prisma.supplier.create({ data: { name: body.name, phone: body.phone || null, notes: body.notes || null } }));
+  res.status(201).json(
+    await prisma.supplier.create({ data: { name: body.name, phone: body.phone || null, notes: body.notes || null, openingBalance: body.openingBalance ?? 0 } }),
+  );
 });
 
 purchasingRouter.patch('/suppliers/:id', async (req, res) => {
   const body = supplierSchema.parse(req.body);
-  res.json(
-    await prisma.supplier.update({ where: { id: String(req.params.id) }, data: { name: body.name, phone: body.phone || null, notes: body.notes || null } }),
-  );
+  const before = await prisma.supplier.findUnique({ where: { id: String(req.params.id) } });
+  if (!before) throw notFound('المورد');
+  const supplier = await prisma.supplier.update({
+    where: { id: before.id },
+    data: { name: body.name, phone: body.phone || null, notes: body.notes || null, openingBalance: body.openingBalance },
+  });
+  if (body.openingBalance !== undefined && body.openingBalance !== Number(before.openingBalance)) {
+    await audit(prisma, req.user, 'supplier.opening', `الرصيد الافتتاحي للمورد ${supplier.name} اتغيّر من ${Number(before.openingBalance)} إلى ${body.openingBalance} ج.م`);
+  }
+  res.json(supplier);
 });
+
+/** Where the money for a supplier comes from: an account, the open till, or neither (paid outside the system). */
+const source = { accountId: z.string().optional(), fromDrawer: z.boolean().optional() };
+
+/** Take money for a supplier out of the chosen place. */
+async function payOut(tx: Parameters<typeof postEntry>[0], input: { accountId?: string; fromDrawer?: boolean; amount: number; note: string; refId: string; userId: string; kind: string }) {
+  if (input.amount <= 0) return;
+  if (input.accountId) {
+    await postEntry(tx, { accountId: input.accountId, amount: -input.amount, kind: input.kind, note: input.note, refId: input.refId, userId: input.userId });
+  } else if (input.fromDrawer) {
+    const shift = await openShift(tx, input.userId);
+    if (!shift) throw new HttpError(409, 'افتح الوردية الأول عشان تدفع من الدرج');
+    await tx.cashMovement.create({ data: { shiftId: shift.id, amount: -input.amount, reason: input.note } });
+  }
+}
 
 /** Pay a supplier against what is owed. */
 purchasingRouter.post('/suppliers/:id/payments', async (req, res) => {
-  const body = z.object({ amount: z.number().positive(), note: z.string().trim().max(200).optional() }).parse(req.body);
+  const body = z
+    .object({ amount: z.number().positive(), note: z.string().trim().max(200).optional(), paidAt: day.optional(), ...source })
+    .parse(req.body);
+  const payment = await prisma.$transaction(async (tx) => {
+    const supplier = await tx.supplier.findUnique({ where: { id: String(req.params.id) } });
+    if (!supplier) throw notFound('المورد');
+    const created = await tx.supplierPayment.create({
+      data: {
+        supplierId: supplier.id,
+        amount: body.amount,
+        note: body.note || null,
+        accountId: body.accountId ?? null,
+        paidAt: body.paidAt ? new Date(`${body.paidAt}T12:00:00`) : new Date(),
+      },
+    });
+    await payOut(tx, { ...body, note: `سداد للمورد ${supplier.name}`, refId: created.id, userId: req.user!.id, kind: 'SUPPLIER_PAYMENT' });
+    await audit(tx, req.user, 'supplier.payment', `سداد ${body.amount} ج.م للمورد ${supplier.name}`);
+    return created;
+  });
+  res.status(201).json(payment);
+});
+
+/** Statement of account: every invoice, return and payment in a period, with the balance after each. */
+purchasingRouter.get('/suppliers/:id/statement', async (req, res) => {
+  const { from, to } = z.object({ from: day.optional(), to: day.optional() }).parse(req.query);
   const supplier = await prisma.supplier.findUnique({ where: { id: String(req.params.id) } });
   if (!supplier) throw notFound('المورد');
-  const payment = await prisma.supplierPayment.create({ data: { supplierId: supplier.id, amount: body.amount, note: body.note || null } });
-  await audit(prisma, req.user, 'supplier.payment', `سداد ${body.amount} ج.م للمورد ${supplier.name}`);
-  res.status(201).json(payment);
+  res.json(
+    await supplierStatement(
+      prisma,
+      supplier.id,
+      from ? new Date(`${from}T00:00:00`) : undefined,
+      to ? new Date(new Date(`${to}T00:00:00`).getTime() + 86_400_000) : undefined,
+    ),
+  );
 });
 
 purchasingRouter.get('/purchases', async (req, res) => {
@@ -74,6 +139,7 @@ purchasingRouter.post('/purchases', async (req, res) => {
       supplierId: z.string(),
       invoiceNo: z.string().trim().max(60).optional(),
       paid: z.number().min(0).default(0),
+      ...source,
       items: z.array(z.object({ variantId: z.string(), quantity: z.number().int().positive(), unitCost: z.number().min(0) })).min(1),
     })
     .parse(req.body);
@@ -115,6 +181,7 @@ purchasingRouter.post('/purchases', async (req, res) => {
     for (const item of body.items) {
       await moveStock(tx, { variantId: item.variantId, delta: item.quantity, reason: 'PURCHASE', refId: created.id, userId: req.user!.id });
     }
+    await payOut(tx, { accountId: body.accountId, fromDrawer: body.fromDrawer, amount: body.paid, note: `فاتورة شراء رقم ${created.seq} من ${supplier.name}`, refId: created.id, userId: req.user!.id, kind: 'PURCHASE' });
     await audit(tx, req.user, 'purchase.create', `فاتورة شراء رقم ${created.seq} من ${supplier.name} بقيمة ${total} ج.م`);
     return created;
   });
@@ -140,6 +207,7 @@ purchasingRouter.post('/purchases/:id/return', async (req, res) => {
       await moveStock(tx, { variantId: item.variantId, delta: -entry.quantity, reason: 'PURCHASE_RETURN', refId: existing.id, userId: req.user!.id });
     }
     await audit(tx, req.user, 'purchase.return', `مرتجع للمورد ${existing.supplier.name} بقيمة ${money(value)} ج.م من فاتورة شراء رقم ${existing.seq}`);
+    await tx.purchaseReturn.create({ data: { purchaseId: existing.id, amount: money(value) } });
     return tx.purchase.update({ where: { id: existing.id }, data: { returned: { increment: money(value) } } });
   });
   res.json(purchase);

@@ -27,6 +27,25 @@ export interface MessageSettings {
   delivered: string;
 }
 
+/** Loyalty points: earned on what a known customer spends, and spent as money off a later invoice. */
+export interface LoyaltySettings {
+  enabled: boolean;
+  /** Pounds spent to earn one point. */
+  spendPerPoint: number;
+  /** What one point is worth in pounds when redeemed. */
+  pointValue: number;
+  /** Fewest points that can be redeemed at once. */
+  minRedeem: number;
+}
+
+/** Which account money lands in for each way of paying that is not cash, and which account is the main safe. */
+export interface AccountSettings {
+  safe: string | null;
+  CARD: string | null;
+  WALLET: string | null;
+  INSTAPAY: string | null;
+}
+
 export interface WooSettings {
   enabled: boolean;
   url: string;
@@ -42,6 +61,8 @@ const defaults = {
     shipped: 'أهلاً {name}، طلبك رقم {number} من VERO خرج مع {carrier}. رقم التتبع: {tracking}. الإجمالي {total} ج.م.',
     delivered: 'أهلاً {name}، نتمنى طلبك من VERO يكون عجبك. لو محتاج استبدال أو استرجاع كلّمنا خلال فترة المرتجع.',
   } as MessageSettings,
+  loyalty: { enabled: false, spendPerPoint: 100, pointValue: 1, minRedeem: 20 } as LoyaltySettings,
+  accounts: { safe: null, CARD: null, WALLET: null, INSTAPAY: null } as AccountSettings,
   woo: { enabled: false, url: '', consumerKey: '', consumerSecret: '', webhookSecret: '' } as WooSettings,
 };
 
