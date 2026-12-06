@@ -8,12 +8,19 @@ import { daysAgoIso, egp, formatDate, formatDateTime, num, todayIso } from '@/li
 import { Button, Empty, ErrorNote, Field, Input, Loading, PageHeader, Panel, cx, useAction } from '@/components/ui';
 import { useUser } from '@/components/shell';
 import { ChartLegend, SalesChart } from '@/components/charts';
+import { useRange } from '@/components/range';
+import { Commissions, Reorder, SalesReport, SupplierAging, Valuation } from './more';
 
-type Tab = 'profit' | 'stock' | 'expenses' | 'audit';
+type Tab = 'profit' | 'sales' | 'stock' | 'valuation' | 'reorder' | 'suppliers' | 'commissions' | 'expenses' | 'audit';
 
 const tabs: [Tab, string][] = [
   ['profit', 'الأرباح'],
+  ['sales', 'المبيعات'],
   ['stock', 'حركة المخزون'],
+  ['valuation', 'تقييم المخزون'],
+  ['reorder', 'النواقص'],
+  ['suppliers', 'ديون الموردين'],
+  ['commissions', 'العمولات'],
   ['expenses', 'المصروفات'],
   ['audit', 'سجل العمليات'],
 ];
@@ -51,47 +58,18 @@ export default function ReportsPage() {
       {user.capabilities.includes('reports') && (
         <>
           {tab === 'profit' && <Profit />}
+          {tab === 'sales' && <SalesReport />}
           {tab === 'stock' && <Stock />}
+          {tab === 'valuation' && <Valuation />}
+          {tab === 'reorder' && <Reorder />}
+          {tab === 'suppliers' && <SupplierAging />}
+          {tab === 'commissions' && <Commissions />}
           {tab === 'expenses' && <Expenses />}
           {tab === 'audit' && <Audit />}
         </>
       )}
     </div>
   );
-}
-
-const startOfMonth = () => `${todayIso().slice(0, 8)}01`;
-
-function useRange() {
-  const [from, setFrom] = useState(startOfMonth);
-  const [to, setTo] = useState(todayIso);
-  const presets: [string, () => void][] = [
-    ['الشهر ده', () => (setFrom(startOfMonth()), setTo(todayIso()))],
-    ['آخر 7 أيام', () => (setFrom(daysAgoIso(6)), setTo(todayIso()))],
-    ['آخر 30 يوم', () => (setFrom(daysAgoIso(29)), setTo(todayIso()))],
-  ];
-  const picker = (
-    <div className="mb-4 flex flex-wrap items-end gap-3">
-      <div className="w-40">
-        <Field label="من">
-          <Input type="date" dir="ltr" max={to} value={from} onChange={(event) => event.target.value && setFrom(event.target.value)} />
-        </Field>
-      </div>
-      <div className="w-40">
-        <Field label="إلى">
-          <Input type="date" dir="ltr" min={from} max={todayIso()} value={to} onChange={(event) => event.target.value && setTo(event.target.value)} />
-        </Field>
-      </div>
-      <div className="flex gap-1">
-        {presets.map(([label, apply]) => (
-          <Button key={label} size="sm" variant="quiet" onClick={apply}>
-            {label}
-          </Button>
-        ))}
-      </div>
-    </div>
-  );
-  return { from, to, picker };
 }
 
 interface PeriodReport {
@@ -103,6 +81,7 @@ interface PeriodReport {
   netProfit: number;
   missingCost: number;
   vat: number;
+  writeOffs: { damage: number; gift: number; pieces: number };
   onlineRefunds: number;
   days: { date: string; store: number; online: number }[];
 }
@@ -143,6 +122,7 @@ function Profit() {
             <Line label="شحن محصّل من العملاء" value={report.shipping.income} sign="+" />
             <Line label="تكلفة شركات الشحن" value={report.shipping.cost} sign="−" />
             <Line label="المصروفات" value={report.expenses.total} sign="−" />
+            {report.writeOffs.damage + report.writeOffs.gift > 0 && <Line label="تالف وهدايا" hint={`${num(report.writeOffs.pieces)} قطعة بالتكلفة`} value={report.writeOffs.damage + report.writeOffs.gift} sign="−" />}
             <Line label="صافي الربح" value={report.netProfit} strong />
           </dl>
           {(report.vat > 0 || report.onlineRefunds > 0) && (

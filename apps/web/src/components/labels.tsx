@@ -25,43 +25,57 @@ function Barcode({ value }: { value: string }) {
   return <svg ref={svg} aria-hidden />;
 }
 
-/** One hang-tag sticker. Sized in millimetres so the printout matches the roll. */
-export function TagLabel({ product, variant, settings }: { product: Pick<Product, 'name' | 'price'>; variant: Pick<Variant, 'barcode' | 'sku' | 'color' | 'size' | 'price'>; settings: LabelSettings }) {
+/** Price the way it is printed on the shop's tags: two decimals, then L.E. */
+const tagPrice = (value: number | string) => `${Number(value).toFixed(2)} L.E`;
+
+/**
+ * One hang-tag sticker, sized in millimetres so the printout matches the roll.
+ * Shop name on top, the model under it, the bars across the full width, then the code in a black box
+ * beside the colour and size, and the price along the bottom.
+ */
+export function TagLabel({ product, variant, settings }: { product: Pick<Product, 'name' | 'price'> & { modelCode?: string }; variant: Pick<Variant, 'barcode' | 'sku' | 'color' | 'size' | 'price'>; settings: LabelSettings }) {
   const { width, height } = labelDimensions(settings);
   const code = variant.barcode ?? variant.sku;
   const compact = height < 30;
-  const topRow = settings.showBrand || settings.showPrice;
+  const small = compact ? '6pt' : '7pt';
   return (
     <div
       dir="rtl"
       className="tag-label flex flex-col overflow-hidden bg-white text-black"
-      style={{ width: `${width}mm`, height: `${height}mm`, padding: '1.6mm 2mm 1.2mm', fontFamily: 'var(--font-display)', lineHeight: 1.2 }}
+      style={{ width: `${width}mm`, height: `${height}mm`, padding: '1.2mm 2mm 1mm', fontFamily: 'var(--font-display)', lineHeight: 1.15 }}
     >
       {/* The nudge moves the print, never the sticker's own edges. */}
       <div className="flex min-h-0 flex-1 flex-col" style={{ transform: `translate(${-settings.offsetX}mm, ${settings.offsetY}mm)` }}>
-        {topRow && (
-          <div className="flex items-baseline justify-between" style={{ fontSize: compact ? '7.5pt' : '8.5pt' }}>
-            <span className="truncate" style={{ fontWeight: 700, letterSpacing: '0.16em' }}>{settings.showBrand ? settings.brand : ''}</span>
-            {settings.showPrice && <span style={{ fontWeight: 700 }}>{num(variant.price ?? product.price)} ج.م</span>}
-          </div>
-        )}
-        {settings.showName && (
-          <p className="truncate" style={{ fontSize: compact ? '6pt' : '6.5pt', marginTop: '0.4mm' }}>
-            {product.name}
+        {settings.showBrand && (
+          <p dir="ltr" className="truncate text-center" style={{ fontSize: compact ? '8.5pt' : '10pt', fontWeight: 900, letterSpacing: '0.04em' }}>
+            {settings.brand}
           </p>
         )}
-        <div className="flex items-center justify-between" style={{ fontSize: compact ? '6.5pt' : '7pt', marginTop: '0.4mm' }}>
-          <span className="truncate">{settings.showColor ? variant.color : ''}</span>
-          <span dir="ltr" style={{ fontWeight: 700, fontSize: compact ? '8.5pt' : '10pt', border: '0.25mm solid #000', padding: '0 1.4mm', borderRadius: '0.6mm' }}>
-            {variant.size}
-          </span>
-        </div>
-        <div className="min-h-0 flex-1" style={{ marginTop: '0.8mm' }}>
+        {settings.showName && (
+          <p className="truncate text-center" style={{ fontSize: small }}>
+            {product.name}
+            {product.modelCode ? <>{' '}<bdo dir="ltr">{product.modelCode}</bdo></> : null}
+          </p>
+        )}
+        <div className="min-h-0 flex-1" style={{ marginTop: '0.5mm' }}>
           <Barcode value={code} />
         </div>
-        <p dir="ltr" className="text-center" style={{ fontSize: '6pt', letterSpacing: '0.12em', marginTop: '0.3mm' }}>
-          {code}
-        </p>
+        <div className="flex items-start justify-between" style={{ marginTop: '0.5mm', gap: '2mm' }}>
+          <div className="min-w-0" style={{ fontSize: small }}>
+            {settings.showColor && <p className="truncate">اللون: {variant.color}</p>}
+            <p className="truncate">
+              المقاس: <bdo dir="ltr" style={{ fontWeight: 700 }}>{variant.size}</bdo>
+            </p>
+          </div>
+          <span dir="ltr" className="shrink-0 bg-black text-white" style={{ fontSize: compact ? '7pt' : '8pt', fontWeight: 700, padding: '0.3mm 2mm', letterSpacing: '0.06em' }}>
+            {code}
+          </span>
+        </div>
+        {settings.showPrice && (
+          <p dir="ltr" className="text-left" style={{ fontSize: compact ? '8.5pt' : '10pt', fontWeight: 700, marginTop: '0.2mm' }}>
+            {tagPrice(variant.price ?? product.price)}
+          </p>
+        )}
       </div>
     </div>
   );
@@ -107,7 +121,7 @@ export function LabelSizeSelect({ settings, onChange }: { settings: LabelSetting
   );
 }
 
-type LabelProduct = Pick<Product, 'name' | 'price'>;
+type LabelProduct = Pick<Product, 'name' | 'price'> & { modelCode?: string };
 type LabelVariant = Pick<Variant, 'barcode' | 'sku' | 'color' | 'colorHex' | 'size' | 'price'>;
 
 export interface LabelLine {

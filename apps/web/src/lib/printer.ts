@@ -2,7 +2,7 @@ import { OPEN_DRAWER, concat, receiptJob, toMono } from './escpos';
 import JsBarcode from 'jsbarcode';
 import { num, saleNumber } from './format';
 import type { StoreSettings } from './types';
-import { receiptDate, receiptTime, receiptTotals, type ReceiptSale } from '@/components/receipt';
+import { MADAR_SIGNATURE, qrMatrix, receiptMoney, receiptStamp, receiptTotals, type ReceiptSale } from '@/components/receipt';
 
 /**
  * Direct printing to a thermal receipt printer over Web Serial (Chrome and Edge on a computer).
@@ -83,7 +83,7 @@ function drawReceipt(sale: ReceiptSale, store: StoreSettings | undefined, paper:
   const family = getComputedStyle(document.body).fontFamily;
   const canvas = document.createElement('canvas');
   canvas.width = width;
-  canvas.height = 1100 + sale.items.length * 110;
+  canvas.height = 1500 + sale.items.length * 110;
   const context = canvas.getContext('2d', { willReadFrequently: true })!;
   context.fillStyle = '#fff';
   context.fillRect(0, 0, canvas.width, canvas.height);
@@ -116,119 +116,93 @@ function drawReceipt(sale: ReceiptSale, store: StoreSettings | undefined, paper:
     context.setLineDash([]);
   };
 
-  // Shop
-  text((store?.name || 'VERO').toUpperCase(), width / 2, 'center', 54, 900);
-  y += px(70);
+  const totals = receiptTotals(sale, store);
+  const money = receiptMoney;
+
+  // Shop name, as large as the paper allows.
+  text((store?.name || 'VERO').toUpperCase(), width / 2, 'center', 84, 900);
+  y += px(96);
   if (store?.address) {
     text(store.address, width / 2, 'center', 20);
-    y += px(28);
+    y += px(30);
   }
-  if (store?.phone) {
-    text(store.phone, width / 2, 'center', 20);
-    y += px(28);
-  }
+  y += px(8);
 
-  // What this paper is: a black pill between two rules.
-  y += px(14);
-  const title = sale.seq ? 'فاتورة بيع' : 'فاتورة مؤقتة';
-  context.font = `600 ${px(21)}px ${family}`;
-  const pillWidth = context.measureText(title).width + px(36);
-  const pillHeight = px(36);
-  context.fillRect(margin, y + pillHeight / 2, (inner - pillWidth) / 2 - px(10), 2);
-  context.fillRect(width / 2 + pillWidth / 2 + px(10), y + pillHeight / 2, (inner - pillWidth) / 2 - px(10), 2);
-  context.beginPath();
-  context.roundRect(width / 2 - pillWidth / 2, y, pillWidth, pillHeight, pillHeight / 2);
-  context.fill();
-  context.fillStyle = '#fff';
-  y += px(7);
-  text(title, width / 2, 'center', 21, 600);
-  context.fillStyle = '#000';
-  y += pillHeight - px(7) + px(18);
-
-  // Who and when
-  const meta = (pairs: [string, string][]) => {
-    text(pairs[0][0], right, 'right', 16);
-    if (pairs[1]) text(pairs[1][0], left, 'left', 16);
-    y += px(22);
-    text(pairs[0][1], right, 'right', 21, 600, inner / 2);
-    if (pairs[1]) text(pairs[1][1], left, 'left', 21, 600, inner / 2);
-    y += px(34);
-  };
-  meta([
-    ['رقم الفاتورة', sale.seq ? saleNumber(sale.seq) : '—'],
-    ['الكاشير', sale.cashier.name],
-  ]);
-  meta([
-    ['التاريخ', receiptDate(sale.createdAt)],
-    ['الساعة', receiptTime(sale.createdAt)],
-  ]);
-  if (sale.customerName || sale.customerPhone) {
-    meta([
-      ['العميل', sale.customerName ?? '—'],
-      ['الموبايل', sale.customerPhone ?? ''],
-    ]);
-  }
-
-  // Lines: name on its own row, then colour, size and the numbers under it.
-  y += px(6);
-  line(3);
-  y += px(10);
-  const qtyX = left + px(250);
-  const priceX = left + px(150);
-  text('الصنف', right, 'right', 17, 600);
-  text('كمية', qtyX, 'center', 17, 600);
-  text('السعر', priceX, 'left', 17, 600);
-  text('الإجمالي', left, 'left', 17, 600);
-  y += px(30);
-  line(3);
-  y += px(12);
-  for (const item of sale.items) {
-    text(item.name, right, 'right', 22, 600);
+  // Who, when and how it was paid on the right; the invoice number as bars on the left.
+  const metaTop = y;
+  const metaRow = (label: string, value: string) => {
+    text(label, right, 'right', 21, 700);
+    text(value, right - px(96), 'right', 21, 400, inner - px(96) - px(170));
     y += px(32);
-    text(`${item.color} · ${item.size}`, right, 'right', 18, 400, inner - px(330));
-    text(String(item.quantity), qtyX, 'center', 20);
-    text(num(item.unitPrice), priceX, 'left', 20);
-    text(num(Number(item.unitPrice) * item.quantity), left, 'left', 20, 600);
-    y += px(28);
-    if (item.listPrice) {
-      text(`بدل ${num(item.listPrice)}`, priceX, 'left', 15);
-      y += px(22);
-    }
-    y += px(8);
-    line(1, true);
-    y += px(12);
+  };
+  metaRow('التاريخ', receiptStamp(sale.createdAt));
+  metaRow('العميل', totals.customer);
+  if (sale.customerPhone) metaRow('الموبايل', sale.customerPhone);
+  metaRow('الكاشير', sale.cashier.name);
+  metaRow('الدفع', totals.payment);
+  if (sale.seq) {
+    const barcode = document.createElement('canvas');
+    JsBarcode(barcode, saleNumber(sale.seq), { format: 'CODE128', displayValue: false, margin: 0, width: 1, height: px(46) });
+    const barcodeWidth = px(150);
+    context.imageSmoothingEnabled = false;
+    context.drawImage(barcode, left, metaTop + px(4), barcodeWidth, px(46));
+    const keep = y;
+    y = metaTop + px(56);
+    text(saleNumber(sale.seq), left + barcodeWidth / 2, 'center', 18, 600);
+    y = keep;
   }
 
-  // Money
-  const { pieces, listTotal, lineDiscounts } = receiptTotals(sale);
-  row('عدد القطع', String(pieces), 20);
-  if (lineDiscounts > 0) {
-    row('قبل الخصم', num(listTotal), 20);
-    row('خصم على الأصناف', `- ${num(lineDiscounts)}`, 20);
-  } else row('المجموع', num(sale.subtotal), 20);
-  if (Number(sale.discount) > 0) row(`خصم الفاتورة${sale.couponCode ? ` (${sale.couponCode})` : ''}`, `- ${num(sale.discount)}`, 20);
-  if (Number(sale.exchangeCredit) > 0) row('رصيد استبدال', `- ${num(sale.exchangeCredit)}`, 20);
-
-  // The total, white on a black band.
-  y += px(6);
-  const bandHeight = px(64);
-  context.beginPath();
-  context.roundRect(margin, y, inner, bandHeight, px(8));
-  context.fill();
+  // Lines under a black header band.
+  y += px(10);
+  const qtyX = left + px(262);
+  const priceX = left + px(170);
+  const headHeight = px(38);
+  context.fillRect(left, y, inner, headHeight);
   context.fillStyle = '#fff';
-  const bandY = y;
-  y = bandY + px(18);
-  text('الإجمالي', right - px(18), 'right', 26, 700);
-  y = bandY + px(12);
-  text(`${num(sale.total)} ج.م`, left + px(18), 'left', 36, 800);
+  y += px(8);
+  text('الصنف', right - px(10), 'right', 20, 700);
+  text('الكمية', qtyX, 'center', 20, 700);
+  text('السعر', priceX, 'center', 20, 700);
+  text('الإجمالي', left + px(10), 'left', 20, 700);
   context.fillStyle = '#000';
-  y = bandY + bandHeight + px(16);
+  y += headHeight - px(8) + px(10);
+  for (const item of sale.items) {
+    const unit = Number(item.listPrice ?? item.unitPrice);
+    text(item.name, right - px(10), 'right', 21, 600, inner - px(320));
+    text(String(item.quantity), qtyX, 'center', 21);
+    text(money(unit), priceX, 'center', 21);
+    text(money(unit * item.quantity), left + px(10), 'left', 21, 600);
+    y += px(30);
+    text(`${item.color} / ${item.size}`, right - px(10), 'right', 17, 400, inner - px(320));
+    y += px(28);
+    line(1);
+    y += px(10);
+  }
 
+  // The three figures, centred and heavy.
+  y += px(10);
+  for (const [label, value] of [
+    ['إجمالي الفاتورة', totals.listTotal],
+    ['الخصم', totals.discount],
+    ['صافي المبلغ', totals.net],
+  ] as const) {
+    text(`${label}: ${money(value)}`, width / 2, 'center', 30, 800);
+    y += px(44);
+  }
+  if (totals.change > 0) {
+    text(`المدفوع ${money(sale.paid)} — الباقي ${money(totals.change)}`, width / 2, 'center', 19);
+    y += px(30);
+  }
+  if ((sale.pointsEarned ?? 0) > 0) {
+    text(`نقاط اتضافت لحسابك: ${sale.pointsEarned}`, width / 2, 'center', 19);
+    y += px(30);
+  }
 
   if (Number(sale.vat) > 0) {
+    y += px(4);
     line(1, true);
     y += px(10);
-    text(`الأسعار شاملة ضريبة القيمة المضافة ${store?.vatPercent ?? ''}% بقيمة ${num(sale.vat)}`, width / 2, 'center', 17);
+    text(`الأسعار شاملة ضريبة القيمة المضافة ${store?.vatPercent ?? ''}% بقيمة ${money(sale.vat)}`, width / 2, 'center', 17);
     y += px(26);
     if (store?.taxNumber) {
       text(`رقم التسجيل الضريبي ${store.taxNumber}`, width / 2, 'center', 17);
@@ -236,29 +210,31 @@ function drawReceipt(sale: ReceiptSale, store: StoreSettings | undefined, paper:
     }
   }
 
-  // The sale number as a barcode.
-  y += px(10);
-  line(3);
-  y += px(20);
-  if (sale.seq) {
-    const barcode = document.createElement('canvas');
-    JsBarcode(barcode, saleNumber(sale.seq), { format: 'CODE128', displayValue: false, margin: 0, width: Math.max(2, Math.round(3 * scale)), height: px(80) });
-    const barcodeWidth = Math.min(barcode.width, inner);
-    context.drawImage(barcode, (width - barcodeWidth) / 2, y, barcodeWidth, barcode.height);
-    y += barcode.height + px(8);
-    text(saleNumber(sale.seq), width / 2, 'center', 18);
-    y += px(34);
-  } else {
+  if (store?.phone) {
+    y += px(12);
+    text(store.phone, width / 2, 'center', 30, 800);
+    y += px(44);
+  }
+  if (totals.socialUrl) {
+    text(totals.socialLabel, width / 2, 'center', 28, 800);
+    y += px(42);
+    const cells = qrMatrix(totals.socialUrl);
+    const cell = Math.max(3, Math.floor(px(220) / cells.length));
+    const side = cell * cells.length;
+    const startX = Math.round((width - side) / 2);
+    cells.forEach((cellRow, rowIndex) => cellRow.forEach((dark, columnIndex) => dark && context.fillRect(startX + columnIndex * cell, y + rowIndex * cell, cell, cell)));
+    y += side + px(16);
+  }
+  if (!sale.seq) {
     text('الرقم هيتسجّل أول ما الجهاز يتصل بالسيرفر', width / 2, 'center', 18, 600);
-    y += px(34);
+    y += px(30);
   }
 
-  text(`الاستبدال والاسترجاع خلال ${store?.returnDays ?? 14} يوم من تاريخ الفاتورة،`, width / 2, 'center', 17);
-  y += px(25);
-  text('بشرط تقديم الفاتورة.', width / 2, 'center', 17);
-  y += px(40);
-  text('شكراً لزيارتك', width / 2, 'center', 24, 700);
-  y += px(40);
+  y += px(6);
+  text(totals.policy, width / 2, 'center', 21, 700);
+  y += px(34);
+  text(MADAR_SIGNATURE, width / 2, 'center', 15);
+  y += px(30);
 
   const height = Math.min(canvas.height, y + margin);
   return toMono(context.getImageData(0, 0, width, height).data, width, height);

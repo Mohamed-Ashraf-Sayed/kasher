@@ -1,7 +1,7 @@
 export type Role = 'ADMIN' | 'MANAGER' | 'CASHIER' | 'STOCK';
 
 /** Mirrors the capability table in the API (apps/api/src/lib/auth.ts). */
-export type Capability = 'sell' | 'catalog' | 'purchasing' | 'reports' | 'shipping' | 'settings' | 'unlimited' | 'cost';
+export type Capability = 'sell' | 'catalog' | 'purchasing' | 'reports' | 'shipping' | 'treasury' | 'settings' | 'unlimited' | 'cost';
 
 export interface User {
   id: string;
@@ -40,13 +40,19 @@ export interface Product {
   price: string;
   salePrice: string | null;
   costPrice: string | null;
+  brand: string | null;
+  season: string | null;
+  /** Reorder when a piece drops to this many; null uses the shop-wide level. */
+  reorderLevel: number | null;
   images: string[];
   wooId: number | null;
   wooSyncedAt: string | null;
   variants: Variant[];
 }
 
-export type PaymentMethod = 'CASH' | 'CARD' | 'WALLET' | 'INSTAPAY';
+/** CREDIT is "on the customer's account": owed, or paid out of credit they hold (a deposit). */
+export type PaymentMethod = 'CASH' | 'CARD' | 'WALLET' | 'INSTAPAY' | 'CREDIT';
+export type MoneyMethod = Exclude<PaymentMethod, 'CREDIT'>;
 
 export interface SaleItem {
   id: string;
@@ -77,6 +83,12 @@ export interface Sale {
   customerPhone: string | null;
   createdAt: string;
   cashier: { name: string };
+  seller?: { name: string } | null;
+  /** How the invoice was settled; more than one row when it was split. */
+  payments?: { method: PaymentMethod; amount: string }[];
+  pointsRedeemed?: number;
+  pointsDiscount?: string;
+  pointsEarned?: number;
   items: SaleItem[];
 }
 
@@ -158,6 +170,12 @@ export interface StoreSettings {
   taxNumber: string;
   vatPercent: number;
   monthlyTarget: number;
+  /** Link behind the QR code on the receipt (Facebook page, Instagram, the website). */
+  socialUrl?: string;
+  /** The words beside that QR code. */
+  socialLabel?: string;
+  /** Return and exchange policy printed at the bottom of the receipt; empty uses the return days. */
+  receiptNote?: string;
 }
 
 export interface Customer {
@@ -165,6 +183,48 @@ export interface Customer {
   name: string;
   phone: string;
   notes: string | null;
+  /** What they owe the shop; negative when the shop holds credit for them. */
+  balance?: number;
+  creditLimit?: number | null;
+  points?: number;
+}
+
+export interface Account {
+  id: string;
+  name: string;
+  type: 'SAFE' | 'BANK' | 'WALLET';
+  active: boolean;
+  /** Hidden from accounts that do not run the treasury. */
+  openingBalance: number | null;
+  balance: number | null;
+}
+
+export interface AccountsResponse {
+  accounts: Account[];
+  mapping: { safe: string | null; CARD: string | null; WALLET: string | null; INSTAPAY: string | null };
+}
+
+export interface StatementRow {
+  date: string;
+  kind: string;
+  label: string;
+  debit: number;
+  credit: number;
+  balance: number;
+}
+
+export interface Statement {
+  opening: number;
+  rows: StatementRow[];
+  closing: number;
+  totals: { debit: number; credit: number };
+}
+
+export interface LoyaltySettings {
+  enabled: boolean;
+  spendPerPoint: number;
+  pointValue: number;
+  minRedeem: number;
 }
 
 export interface PermissionSettings {

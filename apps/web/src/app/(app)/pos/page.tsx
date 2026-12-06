@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
-import { ArrowRight, CloudOff, Minus, Plus, Printer, ScanBarcode, Store, Trash2, Truck } from 'lucide-react';
+import { ArrowRight, CloudOff, Minus, PauseCircle, Plus, Printer, ScanBarcode, Split, Store, Trash2, Truck } from 'lucide-react';
 import { ApiError, api, fetcher } from '@/lib/api';
 import { flushQueue, offlineQueue, type QueuedSale } from '@/lib/offline';
 import { printReceipt, printerSettings } from '@/lib/printer';
@@ -10,7 +10,7 @@ import { cleanScan, isScanEnd, scannerSettings } from '@/lib/devices';
 import { useScannerCapture } from '@/lib/use-scanner';
 import { useUser } from '@/components/shell';
 import { egp, num, paymentLabels, priceNow, saleNumber, orderNumber, formatDateTime, sum } from '@/lib/format';
-import type { Customer, OnlineOrder, PaymentMethod, Product, Sale, StoreSettings, Variant } from '@/lib/types';
+import type { Customer, LoyaltySettings, OnlineOrder, PaymentMethod, Product, Sale, StoreSettings, Variant } from '@/lib/types';
 import { Button, Empty, Field, Input, Loading, Modal, Select, Swatch, cx, useAction, useToast } from '@/components/ui';
 import { VariantMatrix, matrixFromVariants } from '@/components/matrix';
 import { ProductVisual } from '@/components/product-tile';
@@ -33,7 +33,22 @@ interface CartLine {
 
 type Mode = 'store' | 'online';
 
-const methods: PaymentMethod[] = ['CASH', 'CARD', 'INSTAPAY', 'WALLET'];
+const methods: PaymentMethod[] = ['CASH', 'CARD', 'INSTAPAY', 'WALLET', 'CREDIT'];
+const PARKED_KEY = 'vero.parked';
+
+type Part = { method: PaymentMethod; amount: number };
+
+/** An invoice set aside while its customer goes on looking; kept on this device. */
+interface Parked {
+  id: string;
+  at: string;
+  cart: CartLine[];
+  buyer: { name: string; phone: string };
+  discount: string;
+  discountMode: 'amount' | 'percent';
+}
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
 const CATALOGUE_KEY = 'vero.products';
 
 export default function PosPage() {
@@ -58,10 +73,21 @@ export default function PosPage() {
   const [couponCode, setCouponCode] = useState('');
   const [coupon, setCoupon] = useState<{ code: string; amount: number } | null>(null);
   const [buyer, setBuyer] = useState({ name: '', phone: '' });
-  const [extra, setExtra] = useState<'coupon' | 'buyer' | null>(null);
+  const [extra, setExtra] = useState<'coupon' | 'buyer' | 'seller' | null>(null);
   const [charging, setCharging] = useState(false);
   const [queue, setQueue] = useState<QueuedSale[]>([]);
   const [discounting, setDiscounting] = useState<string | null>(null);
+  /** Set when the invoice is paid more than one way. */
+  const [split, setSplit] = useState<Part[] | null>(null);
+  const [splitting, setSplitting] = useState(false);
+  /** The buyer as the shop knows them: what they owe, their limit and their points. */
+  const [known, setKnown] = useState<Customer | null>(null);
+  const [redeem, setRedeem] = useState('');
+  const [sellerId, setSellerId] = useState('');
+  const [parked, setParked] = useState<Parked[]>([]);
+  const [showParked, setShowParked] = useState(false);
+  const { data: loyalty } = useSWR<LoyaltySettings>('/settings/loyalty', fetcher);
+  const { data: staff } = useSWR<{ id: string; name: string }[]>('/staff', fetcher);
   const { data: store } = useSWR<StoreSettings>('/settings/store', fetcher);
   const { data: shipping } = useSWR<{ governorates: string[]; rates: { governorate: string; carrierId: string | null; fee: number }[] }>('/shipping-rates', fetcher);
   // Last catalogue seen on this device, so the cashier can keep selling through an outage.
@@ -86,6 +112,9 @@ export default function PosPage() {
       setCached(JSON.parse(window.localStorage.getItem(CATALOGUE_KEY) ?? 'null') ?? undefined);
     } catch {}
     setQueue(offlineQueue.read());
+    try {
+      setParked(JSON.parse(window.localStorage.getItem(PARKED_KEY) ?? '[]'));
+    } catch {}
     // Send anything rung up offline: now, whenever the connection returns, and every 20 seconds.
     const flush = async () => {
       if (offlineQueue.read().every((entry) => entry.error)) return;
@@ -186,9 +215,14 @@ export default function PosPage() {
     mode === 'store' ? Math.min(subtotal, Math.round((discountMode === 'percent' ? (subtotal * typedDiscount) / 100 : typedDiscount) * 100) / 100) : 0;
   const couponValue = mode === 'store' ? Math.min(coupon?.amount ?? 0, subtotal - discountValue) : 0;
   const shippingFee = mode === 'online' ? Number(customer.shippingFee) || 0 : 0;
-  const total = subtotal - discountValue - couponValue + shippingFee;
-  const paidValue = paid === '' ? total : Number(paid);
-  const change = method === 'CASH' ? paidValue - total : 0;
+  const redeemPoints = mode === 'store' && loyalty?.enabled && known ? Math.min(Math.floor(Number(redeem) || 0), known.points ?? 0) : 0;
+  const pointsValue = Math.min(round2(redeemPoints * (loyalty?.pointValue ?? 0)), Math.max(0, subtotal - discountValue - couponValue));
+  const total = round2(subtotal - discountValue - couponValue - pointsValue + shippingFee);
+  const parts = mode === 'store' ? split : null;
+  const cashPart = parts ? (parts.find((part) => part.method === 'CASH')?.amount ?? 0) : method === 'CASH' ? total : 0;
+  const creditPart = mode !== 'store' ? 0 : parts ? (parts.find((part) => part.method === 'CREDIT')?.amount ?? 0) : method === 'CREDIT' ? total : 0;
+  const paidValue = paid === '' ? cashPart : Number(paid);
+  const change = cashPart > 0 ? round2(paidValue - cashPart) : 0;
   const pieces = sum(cart, (line) => line.quantity);
 
   // A coupon's value depends on the invoice total, so it is re-checked whenever the cart changes.
@@ -214,11 +248,50 @@ export default function PosPage() {
     }
   }
 
-  /** Known customer? Fill the name in from the phone number. */
+  // A split is for one exact total: any change to the invoice drops it.
+  useEffect(() => setSplit(null), [total]);
+
+  /** Known customer? Fill the name in from the phone number, and keep their account at hand. */
   async function findBuyer() {
-    if (buyer.phone.trim().length < 8 || buyer.name) return;
+    if (buyer.phone.trim().length < 8) return setKnown(null);
     const found = await api<Customer | null>(`/customers/lookup?phone=${encodeURIComponent(buyer.phone)}`).catch(() => null);
-    if (found) setBuyer({ name: found.name, phone: found.phone });
+    setKnown(found);
+    if (!found) setRedeem('');
+    if (found && !buyer.name) setBuyer({ name: found.name, phone: found.phone });
+  }
+
+  const saveParked = (list: Parked[]) => {
+    setParked(list);
+    try {
+      window.localStorage.setItem(PARKED_KEY, JSON.stringify(list));
+    } catch {}
+  };
+
+  /** Set this invoice aside and start a clean one; the pieces stay on the shelf until it is charged. */
+  function park() {
+    if (cart.length === 0) return;
+    saveParked([{ id: crypto.randomUUID(), at: new Date().toISOString(), cart, buyer, discount, discountMode }, ...parked]);
+    notify('الفاتورة اتعلّقت — ترجّعها من «المعلّقة»');
+    reset();
+  }
+
+  function resume(entry: Parked) {
+    if (cart.length > 0) saveParked([{ id: crypto.randomUUID(), at: new Date().toISOString(), cart, buyer, discount, discountMode }, ...parked.filter((other) => other.id !== entry.id)]);
+    else saveParked(parked.filter((other) => other.id !== entry.id));
+    // Stock may have moved while it waited: never bring back more than the shelf has now.
+    const stock = new Map((products ?? []).flatMap((product) => product.variants.map((variant) => [variant.id, variant.quantity] as const)));
+    const lines = entry.cart.flatMap((line) => {
+      const available = stock.get(line.variantId) ?? line.available;
+      return available > 0 ? [{ ...line, available, quantity: Math.min(line.quantity, available) }] : [];
+    });
+    if (lines.length < entry.cart.length || lines.some((line, index) => line.quantity < entry.cart[index]?.quantity)) notify('في قطع من الفاتورة دي اتباعت — راجع الكميات', 'error');
+    setMode('store');
+    setCart(lines);
+    setBuyer(entry.buyer);
+    setKnown(null);
+    setDiscount(entry.discount);
+    setDiscountMode(entry.discountMode);
+    setShowParked(false);
   }
 
   function reset() {
@@ -228,6 +301,11 @@ export default function PosPage() {
     setExtra(null);
     setDiscount('');
     setPaid('');
+    setSplit(null);
+    setKnown(null);
+    setRedeem('');
+    setSellerId('');
+    setMethod('CASH');
     setCustomer({ customerName: '', phone: '', address: '', city: '', shippingFee: '' });
     setCartOpen(false);
     mutate();
@@ -252,8 +330,11 @@ export default function PosPage() {
       items,
       discount: discountValue,
       couponCode: coupon?.code,
-      paymentMethod: method,
-      paid: method === 'CASH' ? paidValue : total,
+      paymentMethod: parts ? parts[0].method : method,
+      payments: parts ?? undefined,
+      paid: parts ? paidValue : method === 'CASH' ? paidValue : total,
+      sellerId: sellerId || undefined,
+      redeemPoints: redeemPoints > 0 ? redeemPoints : undefined,
       customerName: buyer.name || undefined,
       customerPhone: buyer.phone || undefined,
       // Lets the server recognise this sale if it has to be sent again after an outage.
@@ -287,7 +368,8 @@ export default function PosPage() {
           total: String(total),
           vat: String(Math.round(((total * (store?.vatPercent ?? 0)) / (100 + (store?.vatPercent ?? 0))) * 100) / 100),
           paid: String(body.paid),
-          paymentMethod: method,
+          paymentMethod: parts ? parts[0].method : method,
+          payments: (parts ?? [{ method, amount: total }]).map((part) => ({ method: part.method, amount: String(part.amount) })),
           couponCode: coupon?.code ?? null,
           exchangeCredit: '0',
           exchangeOfId: null,
@@ -325,6 +407,9 @@ export default function PosPage() {
         setBuyer({ name: '', phone: '' });
         setDiscount('');
         setPaid('');
+        setSplit(null);
+        setKnown(null);
+        setRedeem('');
         setCartOpen(false);
         scanner.current?.focus();
       } else {
@@ -338,7 +423,7 @@ export default function PosPage() {
   const canCheckout =
     cart.length > 0 &&
     (mode === 'store'
-      ? change >= 0
+      ? change >= 0 && (creditPart === 0 || buyer.phone.trim().length >= 8)
       : customer.customerName.trim().length > 1 && customer.phone.trim().length >= 8 && customer.address.trim().length > 2);
 
   return (
@@ -471,6 +556,16 @@ export default function PosPage() {
             كمّل اختيار
           </Button>
         </div>
+        <div className="mx-3 mt-3 flex items-center gap-2">
+          <Button size="sm" className="flex-1" disabled={cart.length === 0 || mode !== 'store'} onClick={park}>
+            <PauseCircle className="size-4" aria-hidden />
+            علّق الفاتورة
+          </Button>
+          <Button size="sm" className="flex-1" disabled={parked.length === 0} onClick={() => setShowParked(true)}>
+            المعلّقة
+            {parked.length > 0 && <span className="num rounded-full bg-denim px-1.5 text-[11px] leading-5 text-white">{parked.length}</span>}
+          </Button>
+        </div>
         <div className="m-3 grid grid-cols-2 gap-1 rounded-[10px] bg-canvas p-1" role="group" aria-label="نوع العملية">
           {([
             ['store', 'بيع في المحل', Store],
@@ -599,22 +694,50 @@ export default function PosPage() {
         <div className="border-t border-line bg-subtle p-4">
           {mode === 'store' && (
             <>
-              <div className="mb-3 grid grid-cols-4 gap-1" role="group" aria-label="طريقة الدفع">
+              <div className="mb-3 flex gap-1" role="group" aria-label="طريقة الدفع">
                 {methods.map((value) => (
                   <button
                     key={value}
                     type="button"
-                    aria-pressed={method === value}
-                    onClick={() => setMethod(value)}
+                    aria-pressed={!split && method === value}
+                    onClick={() => {
+                      setSplit(null);
+                      setMethod(value);
+                      // Selling on account needs to know who owes.
+                      if (value === 'CREDIT' && buyer.phone.trim().length < 8) setExtra('buyer');
+                    }}
                     className={cx(
-                      'h-9 rounded-tag border text-sm font-medium transition-colors',
-                      method === value ? 'border-denim bg-denim-soft text-denim' : 'border-line bg-surface text-muted hover:border-denim',
+                      'h-9 min-w-0 flex-1 rounded-tag border text-[13px] font-medium transition-colors',
+                      !split && method === value ? 'border-denim bg-denim-soft text-denim' : 'border-line bg-surface text-muted hover:border-denim',
                     )}
                   >
-                    {paymentLabels[value]}
+                    {value === 'CREDIT' ? 'آجل' : paymentLabels[value]}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  aria-pressed={Boolean(split)}
+                  aria-label="الدفع بأكتر من طريقة"
+                  title="الدفع بأكتر من طريقة"
+                  disabled={total <= 0}
+                  onClick={() => setSplitting(true)}
+                  className={cx('flex h-9 w-10 shrink-0 items-center justify-center rounded-tag border transition-colors disabled:opacity-50', split ? 'border-denim bg-denim-soft text-denim' : 'border-line bg-surface text-muted hover:border-denim')}
+                >
+                  <Split className="size-4" aria-hidden />
+                </button>
               </div>
+              {split && (
+                <p className="mb-3 rounded-tag bg-surface px-3 py-2 text-[13px] text-body">
+                  {split.map((part) => `${paymentLabels[part.method]} ${num(part.amount)}`).join(' + ')}
+                </p>
+              )}
+              {creditPart > 0 && (
+                <p className={cx('mb-3 rounded-tag px-3 py-2 text-[13px]', buyer.phone.trim().length >= 8 ? 'bg-warn-soft text-warn' : 'bg-selvedge-soft text-selvedge')}>
+                  {buyer.phone.trim().length < 8
+                    ? 'الآجل محتاج موبايل العميل — اكتبه من «عميل».'
+                    : `${num(creditPart)} ج.م هتتسجّل على حساب ${buyer.name || 'العميل'}${known?.balance ? ` (عليه دلوقتي ${num(known.balance)})` : ''}`}
+                </p>
+              )}
               <div className="mb-3 grid grid-cols-2 gap-3">
                 <Field label="خصم">
                   <div className="flex">
@@ -629,9 +752,9 @@ export default function PosPage() {
                     </button>
                   </div>
                 </Field>
-                {method === 'CASH' && (
+                {cashPart > 0 && (
                   <Field label="استلمت من العميل">
-                    <Input type="number" min={0} dir="ltr" placeholder={String(total)} value={paid} onChange={(event) => setPaid(event.target.value)} />
+                    <Input type="number" min={0} dir="ltr" placeholder={String(cashPart)} value={paid} onChange={(event) => setPaid(event.target.value)} />
                   </Field>
                 )}
               </div>
@@ -644,6 +767,7 @@ export default function PosPage() {
                 {([
                   ['coupon', coupon ? `كوبون ${coupon.code}` : 'كوبون'],
                   ['buyer', buyer.phone ? buyer.name || buyer.phone : 'عميل'],
+                  ['seller', sellerId ? (staff?.find((entry) => entry.id === sellerId)?.name ?? 'بائع') : 'بائع'],
                 ] as const).map(([key, label]) => (
                   <button
                     key={key}
@@ -651,8 +775,8 @@ export default function PosPage() {
                     aria-expanded={extra === key}
                     onClick={() => setExtra(extra === key ? null : key)}
                     className={cx(
-                      'h-8 max-w-[50%] truncate rounded-tag px-3 text-sm font-medium transition-colors',
-                      (key === 'coupon' ? coupon : buyer.phone) ? 'bg-denim-soft text-denim' : 'text-denim hover:bg-denim-soft',
+                      'h-8 max-w-[36%] truncate rounded-tag px-3 text-sm font-medium transition-colors',
+                      (key === 'coupon' ? coupon : key === 'buyer' ? buyer.phone : sellerId) ? 'bg-denim-soft text-denim' : 'text-denim hover:bg-denim-soft',
                     )}
                   >
                     {label}
@@ -681,6 +805,33 @@ export default function PosPage() {
                 <div className="mt-2 grid grid-cols-2 gap-2">
                   <Input dir="ltr" inputMode="tel" aria-label="موبايل العميل" placeholder="موبايل العميل" value={buyer.phone} onChange={(event) => setBuyer({ ...buyer, phone: event.target.value })} onBlur={findBuyer} />
                   <Input aria-label="اسم العميل" placeholder="الاسم" value={buyer.name} onChange={(event) => setBuyer({ ...buyer, name: event.target.value })} />
+                  {known && (
+                    <p className="col-span-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-muted">
+                      {(known.balance ?? 0) > 0 && <span>عليه <span className="num font-medium text-selvedge">{egp(known.balance ?? 0)}</span></span>}
+                      {(known.balance ?? 0) < 0 && <span>له رصيد <span className="num font-medium text-ok">{egp(-(known.balance ?? 0))}</span></span>}
+                      {known.creditLimit != null && <span>حد الآجل <span className="num">{egp(known.creditLimit)}</span></span>}
+                      {loyalty?.enabled && <span><span className="num font-medium text-ink">{num(known.points ?? 0)}</span> نقطة</span>}
+                    </p>
+                  )}
+                  {known && loyalty?.enabled && (known.points ?? 0) >= loyalty.minRedeem && (
+                    <label className="col-span-2 flex items-center gap-2 text-[13px] text-body">
+                      يصرف نقاط
+                      <Input type="number" min={0} max={known.points} dir="ltr" placeholder="0" aria-label="عدد النقاط اللي هتتصرف" className="h-9 w-24" value={redeem} onChange={(event) => setRedeem(event.target.value)} />
+                      {pointsValue > 0 && <span className="num text-ok">− {egp(pointsValue)}</span>}
+                    </label>
+                  )}
+                </div>
+              )}
+              {extra === 'seller' && (
+                <div className="mt-2">
+                  <Select aria-label="البائع اللي خدم العميل" value={sellerId} onChange={(event) => setSellerId(event.target.value)}>
+                    <option value="">أنا ({user.name})</option>
+                    {staff?.filter((entry) => entry.id !== user.id).map((entry) => (
+                      <option key={entry.id} value={entry.id}>
+                        {entry.name}
+                      </option>
+                    ))}
+                  </Select>
                 </div>
               )}
             </div>
@@ -703,13 +854,19 @@ export default function PosPage() {
                 <dd className="num">− {egp(couponValue)}</dd>
               </div>
             )}
+            {pointsValue > 0 && (
+              <div className="flex justify-between text-muted">
+                <dt>{num(redeemPoints)} نقطة</dt>
+                <dd className="num">− {egp(pointsValue)}</dd>
+              </div>
+            )}
             {shippingFee > 0 && (
               <div className="flex justify-between text-muted">
                 <dt>شحن</dt>
                 <dd className="num">{egp(shippingFee)}</dd>
               </div>
             )}
-            {mode === 'store' && method === 'CASH' && paid !== '' && change >= 0 && (
+            {mode === 'store' && cashPart > 0 && paid !== '' && change >= 0 && (
               <div className="flex justify-between font-medium text-ok">
                 <dt>الباقي للعميل</dt>
                 <dd className="num">{egp(change)}</dd>
@@ -743,6 +900,45 @@ export default function PosPage() {
         />
       )}
       {receipt && <ReceiptModal sale={receipt} onClose={() => setReceipt(null)} />}
+      {splitting && (
+        <SplitModal
+          total={total}
+          initial={split}
+          onClose={() => setSplitting(false)}
+          onDone={(next) => {
+            setSplit(next);
+            setPaid('');
+            setSplitting(false);
+            if (next.some((part) => part.method === 'CREDIT') && buyer.phone.trim().length < 8) setExtra('buyer');
+          }}
+        />
+      )}
+      {showParked && (
+        <Modal title="الفواتير المعلّقة" onClose={() => setShowParked(false)}>
+          {parked.length === 0 ? (
+            <Empty title="مفيش فواتير معلّقة" />
+          ) : (
+            <ul className="divide-y divide-line">
+              {parked.map((entry) => (
+                <li key={entry.id} className="flex items-center gap-3 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium text-ink">{entry.buyer.name || entry.buyer.phone || entry.cart.map((line) => line.name).join('، ')}</p>
+                    <p className="text-[13px] text-muted">
+                      <span className="num">{num(sum(entry.cart, (line) => line.quantity))}</span> قطعة، <span className="num">{egp(sum(entry.cart, (line) => (line.unitPrice - line.unitDiscount) * line.quantity))}</span>، <span className="num">{formatDateTime(entry.at)}</span>
+                    </p>
+                  </div>
+                  <Button size="sm" variant="quiet" aria-label="احذف الفاتورة المعلّقة" onClick={() => saveParked(parked.filter((other) => other.id !== entry.id))}>
+                    <Trash2 className="size-4" aria-hidden />
+                  </Button>
+                  <Button size="sm" variant="primary" onClick={() => resume(entry)}>
+                    رجّعها
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Modal>
+      )}
     </div>
   );
 }
@@ -821,6 +1017,47 @@ export function ReceiptModal({ sale, onClose }: { sale: Sale; onClose: () => voi
         </p>
       )}
       <Receipt sale={sale} store={store} />
+    </Modal>
+  );
+}
+
+/** Settle one invoice several ways: type what each method carries; the amounts must add up to the total. */
+function SplitModal({ total, initial, onClose, onDone }: { total: number; initial: Part[] | null; onClose: () => void; onDone: (parts: Part[]) => void }) {
+  const [amounts, setAmounts] = useState<Record<string, string>>(() => Object.fromEntries((initial ?? []).map((part) => [part.method, String(part.amount)])));
+  const value = (method: PaymentMethod) => Math.max(0, Number(amounts[method]) || 0);
+  const entered = round2(sum(methods, value));
+  const left = round2(total - entered);
+  const parts = methods.map((method) => ({ method, amount: round2(value(method)) })).filter((part) => part.amount > 0);
+  return (
+    <Modal
+      title="الدفع بأكتر من طريقة"
+      onClose={onClose}
+      footer={
+        <>
+          <span className={cx('me-auto self-center text-sm font-medium', left === 0 ? 'text-ok' : 'text-selvedge')}>
+            {left === 0 ? 'المبلغ مظبوط' : left > 0 ? `لسه ${num(left)} ج.م` : `زيادة ${num(-left)} ج.م`}
+          </span>
+          <Button onClick={onClose}>إلغاء</Button>
+          <Button variant="primary" disabled={left !== 0 || parts.length < 2} onClick={() => onDone(parts)}>
+            تمام
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-4 rounded-tag bg-canvas px-3 py-2">
+        إجمالي الفاتورة: <span className="num font-semibold">{egp(total)}</span>
+      </p>
+      <div className="space-y-3">
+        {methods.map((method) => (
+          <label key={method} className="flex items-center gap-3">
+            <span className="w-24 shrink-0 text-body">{paymentLabels[method]}</span>
+            <Input type="number" min={0} dir="ltr" placeholder="0" value={amounts[method] ?? ''} onChange={(event) => setAmounts({ ...amounts, [method]: event.target.value })} />
+            <Button size="sm" variant="quiet" disabled={left <= 0} onClick={() => setAmounts({ ...amounts, [method]: String(round2(value(method) + left)) })}>
+              الباقي هنا
+            </Button>
+          </label>
+        ))}
+      </div>
     </Modal>
   );
 }

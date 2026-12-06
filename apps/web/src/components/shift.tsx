@@ -16,6 +16,8 @@ export interface ShiftSummary {
   openingCash: number;
   sales: { count: number; total: number; byMethod: Record<PaymentMethod, number> };
   refunds: { count: number; total: number; cash: number };
+  /** Money customers paid on their accounts, and deposits on holds, at this till. */
+  collections?: { count: number; total: number; cash: number };
   cashIn: number;
   cashOut: number;
   movements: { id: string; amount: number; reason: string; createdAt: string }[];
@@ -112,6 +114,7 @@ export function ShiftReportModal({ shift, onClose }: { shift: ShiftSummary; onCl
         <dl className="mt-4 space-y-1 border-y border-dashed border-ink/30 py-3">
           <Row label="رصيد أول الوردية" value={num(shift.openingCash)} />
           <Row label={`مبيعات كاش`} value={`+ ${num(shift.sales.byMethod.CASH)}`} />
+          {(shift.collections?.cash ?? 0) !== 0 && <Row label="تحصيل وعربون كاش" value={`${shift.collections!.cash > 0 ? '+' : '−'} ${num(Math.abs(shift.collections!.cash))}`} />}
           {shift.refunds.cash > 0 && <Row label="مرتجعات كاش" value={`− ${num(shift.refunds.cash)}`} />}
           {shift.cashIn > 0 && <Row label="إيداع في الدرج" value={`+ ${num(shift.cashIn)}`} />}
           {shift.cashOut > 0 && <Row label="مصروف من الدرج" value={`− ${num(shift.cashOut)}`} />}

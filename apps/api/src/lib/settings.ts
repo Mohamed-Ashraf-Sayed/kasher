@@ -12,6 +12,11 @@ export interface StoreSettings {
   vatPercent: number;
   /** Sales the shop aims for each month, shop and online together. */
   monthlyTarget: number;
+  /** Link behind the QR code on the receipt, and the words beside it. */
+  socialUrl?: string;
+  socialLabel?: string;
+  /** Return policy line printed on the receipt; empty uses the return days. */
+  receiptNote?: string;
 }
 
 /** What a cashier may do. Admins are never limited. */

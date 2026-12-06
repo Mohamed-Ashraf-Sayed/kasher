@@ -69,7 +69,7 @@ function Check({ checked, onChange, children }: { checked: boolean; onChange: (c
   );
 }
 
-const sampleProduct = { name: 'تيشيرت قطن بيزك', price: '320' };
+const sampleProduct = { name: 'تيشيرت قطن بيزك', price: '320', modelCode: 'VR-1003' };
 const sampleVariant = { barcode: '10030213', sku: 'VR-1003-02-M', color: 'أبيض', size: 'M', price: null };
 
 function LabelSetup() {

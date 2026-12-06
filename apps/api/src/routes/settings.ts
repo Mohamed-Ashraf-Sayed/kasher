@@ -27,6 +27,9 @@ settingsRouter.put('/settings/store', requireCan('settings'), async (req, res) =
       taxNumber: z.string().trim().max(40).default(''),
       vatPercent: z.number().min(0).max(50).default(0),
       monthlyTarget: z.number().min(0).default(100000),
+      socialUrl: z.string().trim().max(300).default(''),
+      socialLabel: z.string().trim().max(60).default(''),
+      receiptNote: z.string().trim().max(160).default(''),
     })
     .parse(req.body);
   await setSetting('store', body);

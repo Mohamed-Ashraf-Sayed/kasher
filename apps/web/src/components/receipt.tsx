@@ -2,126 +2,152 @@
 
 import { useEffect, useRef } from 'react';
 import JsBarcode from 'jsbarcode';
-import { num, saleNumber } from '@/lib/format';
+import qrcode from 'qrcode-generator';
+import { Phone } from 'lucide-react';
+import { paymentLabels, saleNumber } from '@/lib/format';
 import type { Sale, StoreSettings } from '@/lib/types';
 
 export type ReceiptSale = Pick<
   Sale,
   'seq' | 'createdAt' | 'items' | 'subtotal' | 'discount' | 'couponCode' | 'exchangeCredit' | 'total' | 'vat' | 'paid' | 'paymentMethod' | 'customerName' | 'customerPhone'
-> & { cashier: { name: string } };
+> & { cashier: { name: string }; payments?: Sale['payments']; pointsDiscount?: string; pointsEarned?: number };
 
 const dateFormat = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' });
 const timeFormat = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' });
 export const receiptDate = (iso: string) => dateFormat.format(new Date(iso));
 export const receiptTime = (iso: string) => timeFormat.format(new Date(iso));
 
-/** Every amount the receipt shows, worked out once so the screen and the thermal printer agree. */
-export function receiptTotals(sale: ReceiptSale) {
+/** Money on the receipt: always two decimals, like the shop's printed invoices. */
+export const receiptMoney = (value: number | string) => Number(value).toFixed(2);
+
+/** Date and time on one line, day first: 19/11/2026 01:09. */
+export function receiptStamp(iso: string) {
+  const date = new Date(iso);
+  const two = (value: number) => String(value).padStart(2, '0');
+  return `${two(date.getDate())}/${two(date.getMonth() + 1)}/${date.getFullYear()} ${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
+/** Everything the receipt says, worked out once so the screen and the thermal printer agree. */
+export function receiptTotals(sale: ReceiptSale, store?: StoreSettings) {
   const pieces = sale.items.reduce((total, item) => total + item.quantity, 0);
   const listTotal = sale.items.reduce((total, item) => total + Number(item.listPrice ?? item.unitPrice) * item.quantity, 0);
   const lineDiscounts = listTotal - Number(sale.subtotal);
-  return { pieces, listTotal, lineDiscounts };
+  const net = Number(sale.total);
+  const parts = sale.payments?.length ? sale.payments : [{ method: sale.paymentMethod, amount: sale.total }];
+  // One way of paying is just named; several are listed with what each carried.
+  const payment = parts.length === 1 ? paymentLabels[parts[0].method] : parts.map((part) => `${paymentLabels[part.method]} ${receiptMoney(part.amount)}`).join(' + ');
+  const change = Number(sale.paid) - net;
+  const returnDays = store?.returnDays ?? 14;
+  return {
+    pieces,
+    listTotal,
+    lineDiscounts,
+    net,
+    /** Every reduction together: on pieces, on the invoice, by points and by exchange credit. */
+    discount: Math.max(0, listTotal - net),
+    payment,
+    change: change > 0.009 ? change : 0,
+    customer: sale.customerName || 'عميل نقدي',
+    policy: store?.receiptNote?.trim() || (returnDays > 0 ? `الاستبدال والاسترجاع خلال ${returnDays} يوم بالفاتورة` : 'لا يوجد استبدال أو استرجاع'),
+    socialUrl: store?.socialUrl?.trim() || '',
+    socialLabel: store?.socialLabel?.trim() || 'تابعونا على فيسبوك',
+  };
 }
+
+/** The dark squares of a QR code for `text`, row by row. */
+export function qrMatrix(text: string) {
+  const code = qrcode(0, 'M');
+  code.addData(text);
+  code.make();
+  const size = code.getModuleCount();
+  return Array.from({ length: size }, (_, row) => Array.from({ length: size }, (_, column) => code.isDark(row, column)));
+}
+
+export const MADAR_SIGNATURE = 'مدار للحلول البرمجية 01027353042';
 
 /**
  * The customer's receipt, laid out for an 80 mm thermal roll: black on white only,
  * so what the screen shows is exactly what comes out of the printer.
  */
 export function Receipt({ sale, store }: { sale: ReceiptSale; store: StoreSettings | undefined }) {
-  const { pieces, listTotal, lineDiscounts } = receiptTotals(sale);
+  const totals = receiptTotals(sale, store);
   const number = sale.seq ? saleNumber(sale.seq) : null;
-  const returnDays = store?.returnDays ?? 14;
 
   return (
-    <div id="receipt" className="mx-auto w-full max-w-[340px] bg-white px-6 pt-7 text-[13px] leading-snug text-black shadow-lift">
-      {/* Shop */}
-      <header className="text-center">
-        <p className="text-[30px] leading-none font-black tracking-[0.22em]" dir="ltr">
-          {(store?.name || 'VERO').toUpperCase()}
-        </p>
-        {store?.address && <p className="mt-3 text-[12px]">{store.address}</p>}
-        {store?.phone && (
-          <p className="num text-[12px]" dir="ltr">
-            {store.phone}
-          </p>
-        )}
-      </header>
+    <div id="receipt" className="mx-auto w-full max-w-[340px] bg-white px-5 pt-6 text-[13px] leading-snug text-black shadow-lift">
+      <p className="text-center text-[46px] leading-none font-black tracking-[0.04em]" dir="ltr">
+        {(store?.name || 'VERO').toUpperCase()}
+      </p>
+      {store?.address && <p className="mt-2 text-center text-[12px]">{store.address}</p>}
 
-      {/* What this paper is */}
-      <div className="mt-5 flex items-center gap-3">
-        <span className="h-px flex-1 bg-black" />
-        <span className="rounded-full bg-black px-3 py-1 text-[12px] font-semibold text-white">{number ? 'فاتورة بيع' : 'فاتورة مؤقتة'}</span>
-        <span className="h-px flex-1 bg-black" />
+      {/* Who, when and how it was paid on one side; the invoice number as bars on the other. */}
+      <div className="mt-4 flex items-start gap-3">
+        <dl className="min-w-0 flex-1 space-y-1">
+          <Meta label="التاريخ" value={receiptStamp(sale.createdAt)} ltr />
+          <Meta label="العميل" value={totals.customer} />
+          {sale.customerPhone && <Meta label="الموبايل" value={sale.customerPhone} ltr />}
+          <Meta label="الكاشير" value={sale.cashier.name} />
+          <Meta label="الدفع" value={totals.payment} />
+        </dl>
+        <div className="w-[92px] shrink-0 text-center">
+          {number ? (
+            <>
+              <ReceiptBarcode value={number} />
+              <p className="num mt-0.5 text-[11px] font-semibold" dir="ltr">
+                {number}
+              </p>
+            </>
+          ) : (
+            <p className="text-[11px] font-semibold">فاتورة مؤقتة — الرقم بعد الاتصال</p>
+          )}
+        </div>
       </div>
 
-      <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5">
-        <Meta label="رقم الفاتورة" value={number ?? '—'} ltr />
-        <Meta label="الكاشير" value={sale.cashier.name} end />
-        <Meta label="التاريخ" value={receiptDate(sale.createdAt)} />
-        <Meta label="الساعة" value={receiptTime(sale.createdAt)} end />
-        {sale.customerName && <Meta label="العميل" value={sale.customerName} />}
-        {sale.customerPhone && <Meta label="الموبايل" value={sale.customerPhone} ltr end />}
-      </dl>
-
-      {/* Lines */}
-      <table className="mt-5 w-full border-collapse">
+      <table className="mt-4 w-full border-collapse">
         <thead>
-          <tr className="border-y-2 border-black text-[11px] font-semibold">
-            <th className="py-1.5 text-start">الصنف</th>
-            <th className="w-9 py-1.5 text-center">كمية</th>
-            <th className="w-14 py-1.5 text-end">السعر</th>
-            <th className="w-16 py-1.5 text-end">الإجمالي</th>
+          <tr className="bg-black text-[12px] font-semibold text-white">
+            <th className="px-2 py-1.5 text-start">الصنف</th>
+            <th className="w-10 py-1.5 text-center">الكمية</th>
+            <th className="w-14 py-1.5 text-center">السعر</th>
+            <th className="w-16 px-2 py-1.5 text-end">الإجمالي</th>
           </tr>
         </thead>
         <tbody>
           {sale.items.map((item) => (
-            <tr key={item.id} className="border-b border-dashed border-black/40 align-top">
-              <td className="py-2.5 pe-2">
+            <tr key={item.id} className="border-b border-black/50 align-top">
+              <td className="px-2 py-2">
                 <p className="font-semibold">{item.name}</p>
-                <p className="mt-0.5 text-[11px] text-black/60">
-                  {item.color} · {item.size}
-                </p>
-                <p className="num text-[10px] text-black/50" dir="ltr" style={{ textAlign: 'right' }}>
-                  {item.sku}
+                <p className="text-[11px]">
+                  {item.color} / <bdo dir="ltr">{item.size}</bdo>
                 </p>
               </td>
-              <td className="num py-2.5 text-center">{item.quantity}</td>
-              <td className="num py-2.5 text-end">
-                {num(item.unitPrice)}
-                {item.listPrice && <s className="block text-[10px] text-black/50">{num(item.listPrice)}</s>}
-              </td>
-              <td className="num py-2.5 text-end font-semibold">{num(Number(item.unitPrice) * item.quantity)}</td>
+              <td className="num py-2 text-center">{item.quantity}</td>
+              <td className="num py-2 text-center">{receiptMoney(item.listPrice ?? item.unitPrice)}</td>
+              <td className="num px-2 py-2 text-end font-semibold">{receiptMoney(Number(item.listPrice ?? item.unitPrice) * item.quantity)}</td>
             </tr>
           ))}
         </tbody>
       </table>
 
-      {/* Money */}
-      <dl className="mt-3 space-y-1.5">
-        <Row label="عدد القطع" value={String(pieces)} />
-        {lineDiscounts > 0 ? (
-          <>
-            <Row label="قبل الخصم" value={num(listTotal)} />
-            <Row label="خصم على الأصناف" value={`− ${num(lineDiscounts)}`} />
-          </>
-        ) : (
-          <Row label="المجموع" value={num(sale.subtotal)} />
-        )}
-        {Number(sale.discount) > 0 && <Row label={`خصم الفاتورة${sale.couponCode ? ` (${sale.couponCode})` : ''}`} value={`− ${num(sale.discount)}`} />}
-        {Number(sale.exchangeCredit) > 0 && <Row label="رصيد استبدال" value={`− ${num(sale.exchangeCredit)}`} />}
+      <dl className="mt-4 space-y-1 text-center text-[17px] font-bold">
+        <Total label="إجمالي الفاتورة" value={receiptMoney(totals.listTotal)} />
+        <Total label="الخصم" value={receiptMoney(totals.discount)} />
+        <Total label="صافي المبلغ" value={receiptMoney(totals.net)} />
       </dl>
-
-      <div className="mt-3 flex items-center justify-between rounded-[6px] bg-black px-3.5 py-3 text-white">
-        <span className="text-[15px] font-semibold">الإجمالي</span>
-        <span className="num text-[22px] leading-none font-bold">
-          {num(sale.total)} <span className="text-[12px] font-medium">ج.م</span>
-        </span>
-      </div>
-
+      {totals.change > 0 && (
+        <p className="mt-2 text-center text-[12px]">
+          المدفوع <span className="num font-semibold">{receiptMoney(sale.paid)}</span> — الباقي <span className="num font-semibold">{receiptMoney(totals.change)}</span>
+        </p>
+      )}
+      {(sale.pointsEarned ?? 0) > 0 && (
+        <p className="mt-1 text-center text-[12px]">
+          نقاط اتضافت لحسابك: <span className="num font-semibold">{sale.pointsEarned}</span>
+        </p>
+      )}
 
       {Number(sale.vat) > 0 && (
-        <p className="mt-3 border-t border-dashed border-black/40 pt-2.5 text-center text-[11px] text-black/70">
-          الأسعار شاملة ضريبة القيمة المضافة <span className="num">{store?.vatPercent}%</span> بقيمة <span className="num">{num(sale.vat)}</span>
+        <p className="mt-3 border-t border-dashed border-black/40 pt-2 text-center text-[11px]">
+          الأسعار شاملة ضريبة القيمة المضافة <span className="num">{store?.vatPercent}%</span> بقيمة <span className="num">{receiptMoney(sale.vat)}</span>
           {store?.taxNumber && (
             <span className="block">
               رقم التسجيل الضريبي <span dir="ltr" className="num">{store.taxNumber}</span>
@@ -130,43 +156,41 @@ export function Receipt({ sale, store }: { sale: ReceiptSale; store: StoreSettin
         </p>
       )}
 
-      {/* The number as a barcode, for finding this sale again at the counter. */}
-      {number && (
-        <div className="mt-5 flex flex-col items-center border-t-2 border-black pt-4">
-          <ReceiptBarcode value={number} />
-          <p className="num mt-1 text-[11px] tracking-[0.2em]" dir="ltr">
-            {number}
-          </p>
+      {store?.phone && (
+        <p className="mt-4 flex items-center justify-center gap-2 text-[17px] font-bold">
+          <span dir="ltr" className="num">{store.phone}</span>
+          <Phone className="size-4" aria-hidden />
+        </p>
+      )}
+      {totals.socialUrl && (
+        <div className="mt-2 flex flex-col items-center">
+          <p className="text-[16px] font-bold">{totals.socialLabel}</p>
+          <QrCode value={totals.socialUrl} />
         </div>
       )}
-      {!number && <p className="mt-4 border-t-2 border-black pt-3 text-center text-[11px] font-semibold">الرقم هيتسجّل أول ما الجهاز يتصل بالسيرفر</p>}
 
-      <footer className="mt-4 pb-5 text-center">
-        <p className="text-[11px] leading-relaxed text-black/70">
-          الاستبدال والاسترجاع خلال <span className="num">{returnDays}</span> يوم من تاريخ الفاتورة، بشرط تقديم الفاتورة.
-        </p>
-        <p className="mt-3 text-[14px] font-semibold">شكراً لزيارتك</p>
+      <footer className="mt-4 pb-4 text-center">
+        <p className="text-[12.5px] font-semibold">{totals.policy}</p>
+        <p className="mt-1.5 text-[10px] text-black/70">{MADAR_SIGNATURE}</p>
       </footer>
-      <div className="receipt-edge -mx-6" aria-hidden />
+      <div className="receipt-edge -mx-5" aria-hidden />
     </div>
   );
 }
 
-function Meta({ label, value, ltr, end }: { label: string; value: string; ltr?: boolean; end?: boolean }) {
+function Meta({ label, value, ltr }: { label: string; value: string; ltr?: boolean }) {
   return (
-    <div className={end ? 'text-end' : undefined}>
-      <dt className="text-[10px] text-black/55">{label}</dt>
-      <dd className={ltr ? 'num font-semibold' : 'font-semibold'} dir={ltr ? 'ltr' : undefined} style={ltr ? { textAlign: end ? 'left' : 'right' } : undefined}>
-        {value}
-      </dd>
+    <div className="flex gap-2">
+      <dt className="w-14 shrink-0 font-semibold">{label}</dt>
+      <dd className={ltr ? 'num min-w-0' : 'min-w-0'}>{ltr ? <bdo dir="ltr">{value}</bdo> : value}</dd>
     </div>
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function Total({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex justify-between">
-      <dt className="text-black/70">{label}</dt>
+    <div className="flex items-baseline justify-center gap-2">
+      <dt>{label}:</dt>
       <dd className="num">{value}</dd>
     </div>
   );
@@ -175,7 +199,20 @@ function Row({ label, value }: { label: string; value: string }) {
 function ReceiptBarcode({ value }: { value: string }) {
   const svg = useRef<SVGSVGElement>(null);
   useEffect(() => {
-    if (svg.current) JsBarcode(svg.current, value, { format: 'CODE128', displayValue: false, margin: 0, width: 1.6, height: 44 });
+    if (!svg.current) return;
+    JsBarcode(svg.current, value, { format: 'CODE128', displayValue: false, margin: 0, width: 1, height: 30 });
+    svg.current.setAttribute('width', '100%');
+    svg.current.setAttribute('preserveAspectRatio', 'none');
   }, [value]);
-  return <svg ref={svg} aria-hidden className="max-w-full" />;
+  return <svg ref={svg} aria-hidden className="block w-full" />;
+}
+
+function QrCode({ value }: { value: string }) {
+  const cells = qrMatrix(value);
+  const size = cells.length;
+  return (
+    <svg viewBox={`0 0 ${size} ${size}`} className="mt-1.5 size-[120px]" shapeRendering="crispEdges" role="img" aria-label="رمز QR">
+      {cells.flatMap((row, y) => row.map((dark, x) => (dark ? <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} /> : null)))}
+    </svg>
+  );
 }

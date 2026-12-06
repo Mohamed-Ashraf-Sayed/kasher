@@ -7,6 +7,8 @@ import { egp, formatDateTime, num, paymentLabels } from '@/lib/format';
 import type { PaymentMethod } from '@/lib/types';
 import { Button, Empty, Field, Input, Loading, Modal, PageHeader, Panel, cx, useAction } from '@/components/ui';
 import { useUser } from '@/components/shell';
+import { useAccounts } from '@/components/accounts';
+import { Select } from '@/components/ui';
 import { CashDifference, OpenShiftForm, ShiftReportModal, shiftNumber, type ShiftSummary } from '@/components/shift';
 
 type Tab = 'current' | 'history' | 'report';
@@ -95,7 +97,8 @@ function CurrentShift() {
               <Figure label="كاش" value={egp(shift.sales.byMethod.CASH)} />
               <Figure label="مرتجعات" value={egp(shift.refunds.total)} hint={shift.refunds.count > 0 ? `${num(shift.refunds.count)} مرتجع` : undefined} />
               <Figure label="رصيد أول الوردية" value={egp(shift.openingCash)} />
-              {(['CARD', 'INSTAPAY', 'WALLET'] as PaymentMethod[])
+              {(shift.collections?.count ?? 0) > 0 && <Figure label="تحصيل وعربون" value={egp(shift.collections!.total)} hint={`${num(shift.collections!.count)} حركة، كاش ${num(shift.collections!.cash)}`} />}
+              {(['CARD', 'INSTAPAY', 'WALLET', 'CREDIT'] as PaymentMethod[])
                 .filter((method) => shift.sales.byMethod[method] > 0)
                 .map((method) => (
                   <Figure key={method} label={paymentLabels[method]} value={egp(shift.sales.byMethod[method])} />
@@ -210,9 +213,13 @@ function CloseShiftModal({ onClose, onDone }: { onClose: () => void; onDone: (su
   const { busy, run } = useAction();
   const [counted, setCounted] = useState('');
   const [note, setNote] = useState('');
+  const { accounts, mapping } = useAccounts();
+  // Where the drawer's cash goes at the end of the day; the main safe unless told otherwise.
+  const [depositTo, setDepositTo] = useState<string | null>(null);
+  const target = depositTo ?? mapping?.safe ?? '';
 
   async function close() {
-    const summary = await run(() => api<ShiftSummary>('/shifts/current/close', { body: { countedCash: Number(counted), note: note || undefined } }));
+    const summary = await run(() => api<ShiftSummary>('/shifts/current/close', { body: { countedCash: Number(counted), note: note || undefined, depositTo: target || undefined } }));
     if (summary) onDone(summary);
   }
 
@@ -233,6 +240,16 @@ function CloseShiftModal({ onClose, onDone }: { onClose: () => void; onDone: (su
         <p className="text-muted">عدّ كل الفلوس اللي في الدرج واكتب الإجمالي. بعد التقفيل هيظهر الفرق، ومش هتقدر تبيع غير لما تفتح وردية جديدة.</p>
         <Field label="الفلوس اللي في الدرج">
           <Input type="number" min={0} dir="ltr" autoFocus value={counted} onChange={(event) => setCounted(event.target.value)} className="h-12 text-xl" />
+        </Field>
+        <Field label="الفلوس هتتورّد لـ" hint="المبلغ المعدود بيتضاف على الحساب ده ويظهر في حركة الخزنة.">
+          <Select value={target} onChange={(event) => setDepositTo(event.target.value)}>
+            <option value="">هتفضل في الدرج</option>
+            {accounts.map((account) => (
+              <option key={account.id} value={account.id}>
+                {account.name}
+              </option>
+            ))}
+          </Select>
         </Field>
         <Field label="ملاحظة (اختياري)">
           <Input value={note} onChange={(event) => setNote(event.target.value)} />

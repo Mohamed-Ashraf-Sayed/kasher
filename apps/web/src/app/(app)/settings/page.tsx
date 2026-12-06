@@ -5,7 +5,7 @@ import useSWR from 'swr';
 import { Copy } from 'lucide-react';
 import { api, fetcher, uploadAvatar } from '@/lib/api';
 import { formatDateTime, num } from '@/lib/format';
-import { roleLabels, type PermissionSettings, type Role, type StoreSettings } from '@/lib/types';
+import { roleLabels, type LoyaltySettings, type PermissionSettings, type Role, type StoreSettings } from '@/lib/types';
 import { Badge, Button, Empty, ErrorNote, Field, Input, Loading, PageHeader, Panel, Select, useAction, useToast } from '@/components/ui';
 import { useUser } from '@/components/shell';
 import { Avatar } from '@/components/avatar';
@@ -26,6 +26,7 @@ export default function SettingsPage() {
       <PageHeader title="الإعدادات والربط" description="سياسة المرتجع، الصلاحيات والكوبونات، ربط موقع WordPress، الحسابات، والنسخ الاحتياطي." />
       <StoreSection />
       <PermissionsSection />
+      <LoyaltySection />
       <CouponsSection />
       <WooSection />
       <MessagesSection />
@@ -81,6 +82,20 @@ function StoreSection() {
         <Field label="العنوان">
           <Input value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} />
         </Field>
+      </div>
+      <h3 className="mt-6 mb-3 text-[15px] font-semibold text-ink">الرسيد</h3>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="لينك صفحة المحل" hint="بيتطبع على الرسيد كرمز QR العميل يصوّره بموبايله. سيبه فاضي لو مش عايزه.">
+          <Input dir="ltr" placeholder="https://facebook.com/..." value={form.socialUrl ?? ''} onChange={(event) => setForm({ ...form, socialUrl: event.target.value })} />
+        </Field>
+        <Field label="الكلام اللي فوق الرمز">
+          <Input placeholder="تابعونا على فيسبوك" value={form.socialLabel ?? ''} onChange={(event) => setForm({ ...form, socialLabel: event.target.value })} />
+        </Field>
+        <div className="sm:col-span-2">
+          <Field label="سطر سياسة الاسترجاع في آخر الرسيد" hint="مثلاً: لا يوجد استرجاع والاستبدال خلال 7 أيام. لو فاضي بيتكتب حسب فترة المرتجع.">
+            <Input value={form.receiptNote ?? ''} onChange={(event) => setForm({ ...form, receiptNote: event.target.value })} />
+          </Field>
+        </div>
       </div>
       <Button variant="primary" busy={busy} className="mt-5" onClick={async () => (await run(() => api('/settings/store', { method: 'PUT', body: form }), 'اتحفظت الإعدادات')) && mutate()}>
         حفظ الإعدادات
@@ -291,6 +306,7 @@ interface UserRow {
   role: Role;
   active: boolean;
   avatarUrl: string | null;
+  commissionPercent: string;
 }
 
 /** Buttons to set or remove a staff member's photo. */
@@ -354,6 +370,25 @@ function UsersSection() {
                 <p dir="ltr" className="truncate text-end text-sm text-muted">{user.email}</p>
               </div>
               <PhotoActions user={user} onSaved={() => mutate()} />
+              <label className="flex items-center gap-1.5 text-[13px] text-muted">
+                عمولة
+                <Input
+                  key={user.commissionPercent}
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  dir="ltr"
+                  className="h-9 w-16 px-2"
+                  aria-label={`نسبة عمولة ${user.name}`}
+                  defaultValue={Number(user.commissionPercent)}
+                  onBlur={async (event) => {
+                    const value = Number(event.target.value);
+                    if (value !== Number(user.commissionPercent) && value >= 0 && value <= 100) (await run(() => api(`/users/${user.id}`, { method: 'PATCH', body: { commissionPercent: value } }), 'اتحفظت نسبة العمولة')) && mutate();
+                  }}
+                />
+                %
+              </label>
               <Badge tone={user.role === 'CASHIER' ? 'neutral' : 'denim'}>{roleLabels[user.role]}</Badge>
               {user.id !== me.id && (
                 <Button size="sm" variant={user.active ? 'danger' : 'secondary'} onClick={async () => (await run(() => api(`/users/${user.id}`, { method: 'PATCH', body: { active: !user.active } }), user.active ? 'اتوقف الحساب' : 'اتفعّل الحساب')) && mutate()}>
@@ -385,6 +420,38 @@ function UsersSection() {
       </div>
       <Button busy={busy} className="mt-4" disabled={form.name.trim().length < 2 || form.password.length < 8 || !form.email.includes('@')} onClick={create}>
         أضف الحساب
+      </Button>
+    </Section>
+  );
+}
+
+function LoyaltySection() {
+  const { busy, run } = useAction();
+  const { data, mutate } = useSWR<LoyaltySettings>('/settings/loyalty', fetcher);
+  const [form, setForm] = useState<LoyaltySettings | null>(null);
+  useEffect(() => {
+    if (data) setForm(data);
+  }, [data]);
+  if (!form) return null;
+  return (
+    <Section title="نقاط الولاء" description="العميل المسجّل برقم موبايله بيكسب نقاط على كل فاتورة، ويصرفها خصم في فاتورة بعدها.">
+      <label className="flex items-center gap-3">
+        <input type="checkbox" className="size-4 accent-denim" checked={form.enabled} onChange={(event) => setForm({ ...form, enabled: event.target.checked })} />
+        <span className="font-medium text-ink">تفعيل نقاط الولاء</span>
+      </label>
+      <div className="mt-4 grid gap-4 sm:grid-cols-3">
+        <Field label="كل كام جنيه بنقطة" hint="مثلاً 100: فاتورة بـ 850 تكسّب 8 نقط.">
+          <Input type="number" min={1} dir="ltr" value={form.spendPerPoint} onChange={(event) => setForm({ ...form, spendPerPoint: Number(event.target.value) })} />
+        </Field>
+        <Field label="قيمة النقطة بالجنيه" hint="اللي بيتخصم عن كل نقطة وقت الصرف.">
+          <Input type="number" min={0} step="0.25" dir="ltr" value={form.pointValue} onChange={(event) => setForm({ ...form, pointValue: Number(event.target.value) })} />
+        </Field>
+        <Field label="أقل عدد نقط يتصرف">
+          <Input type="number" min={1} dir="ltr" value={form.minRedeem} onChange={(event) => setForm({ ...form, minRedeem: Number(event.target.value) })} />
+        </Field>
+      </div>
+      <Button variant="primary" busy={busy} className="mt-5" disabled={!(form.spendPerPoint > 0) || !(form.pointValue > 0) || !(form.minRedeem >= 1)} onClick={async () => (await run(() => api('/settings/loyalty', { method: 'PUT', body: form }), 'اتحفظت إعدادات النقاط')) && mutate()}>
+        حفظ
       </Button>
     </Section>
   );

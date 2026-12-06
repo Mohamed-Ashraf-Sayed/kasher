@@ -2,20 +2,24 @@
 
 import { useState } from 'react';
 import useSWR from 'swr';
-import { Factory, PackagePlus, Plus, Shirt, Tags, Trash2, Wallet } from 'lucide-react';
+import { Factory, FileText, PackagePlus, Pencil, Plus, Shirt, Tags, Trash2, Wallet } from 'lucide-react';
 import { api, fetcher } from '@/lib/api';
-import { egp, formatDate, num, sum } from '@/lib/format';
+import { egp, formatDate, num, sum, todayIso } from '@/lib/format';
 import type { Product } from '@/lib/types';
 import { Badge, Button, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Select, StatCard, StatGrid, TableCard, cx, table, useAction } from '@/components/ui';
 import { VariantMatrix, cellKey, matrixFromVariants } from '@/components/matrix';
 import { ProductPicker } from '@/components/product-picker';
 import { LabelRun } from '@/components/labels';
 import { useUser } from '@/components/shell';
+import { StatementModal } from '@/components/statement';
+import { SourceSelect, sourceOf } from '@/components/accounts';
 
 interface Supplier {
   id: string;
   name: string;
   phone: string | null;
+  notes?: string | null;
+  openingBalance: number;
   invoices: number;
   bought: number;
   balance: number;
@@ -35,7 +39,7 @@ interface Purchase {
     quantity: number;
     returnedQty: number;
     unitCost: string;
-    variant: { sku: string; barcode: string | null; color: string; colorHex: string | null; size: string; price: string | null; product: { name: string; price: string } };
+    variant: { sku: string; barcode: string | null; color: string; colorHex: string | null; size: string; price: string | null; product: { name: string; modelCode?: string; price: string } };
   }[];
 }
 
@@ -47,6 +51,8 @@ export default function PurchasesPage() {
   const [adding, setAdding] = useState(false);
   const [receiving, setReceiving] = useState(false);
   const [paying, setPaying] = useState<Supplier | null>(null);
+  const [editing, setEditing] = useState<Supplier | null>(null);
+  const [statement, setStatement] = useState<Supplier | null>(null);
   const [returning, setReturning] = useState<Purchase | null>(null);
   /** The invoice whose tags are being printed; set right after an invoice is saved, or from its row. */
   const [labelling, setLabelling] = useState<string | null>(null);
@@ -97,7 +103,7 @@ export default function PurchasesPage() {
                   <tr className={table.headRow}>
                     <th scope="col" className={table.th}>المورد</th>
                     <th scope="col" className={table.th}>الباقي عليك</th>
-                    <th scope="col" className={table.th}><span className="sr-only">سداد</span></th>
+                    <th scope="col" className={table.th}><span className="sr-only">كشف الحساب والسداد</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -109,8 +115,17 @@ export default function PurchasesPage() {
                           <span className="num">{num(supplier.invoices)}</span> فاتورة، <span className="num">{egp(supplier.bought)}</span>
                         </span>
                       </td>
-                      <td className={table.td}>{supplier.balance > 0 ? <span className="num font-medium text-selvedge">{egp(supplier.balance)}</span> : <Badge tone="ok">خالص</Badge>}</td>
-                      <td className={cx(table.td, 'text-end')}>
+                      <td className={table.td}>
+                        {supplier.balance > 0 ? <span className="num font-medium text-selvedge">{egp(supplier.balance)}</span> : supplier.balance < 0 ? <Badge tone="denim">ليك {egp(-supplier.balance)}</Badge> : <Badge tone="ok">خالص</Badge>}
+                      </td>
+                      <td className={cx(table.td, 'text-end whitespace-nowrap')}>
+                        <Button size="sm" variant="quiet" aria-label={`تعديل ${supplier.name}`} onClick={() => setEditing(supplier)}>
+                          <Pencil className="size-4" aria-hidden />
+                        </Button>
+                        <Button size="sm" variant="quiet" onClick={() => setStatement(supplier)}>
+                          <FileText className="size-4" aria-hidden />
+                          كشف حساب
+                        </Button>
                         <Button size="sm" disabled={supplier.balance <= 0} onClick={() => setPaying(supplier)}>
                           سداد
                         </Button>
@@ -180,6 +195,18 @@ export default function PurchasesPage() {
       </div>
 
       {adding && <SupplierModal onClose={() => setAdding(false)} onDone={() => (setAdding(false), reload())} />}
+      {editing && <SupplierModal supplier={editing} onClose={() => setEditing(null)} onDone={() => (setEditing(null), reload())} />}
+      {statement && (
+        <StatementModal
+          name={statement.name}
+          path={`/suppliers/${statement.id}/statement`}
+          exportPath={`/export/supplier-statement.xlsx?id=${statement.id}`}
+          debitLabel="مشتريات"
+          creditLabel="سداد ومرتجع"
+          owedLabel="الباقي عليك"
+          onClose={() => setStatement(null)}
+        />
+      )}
       {returning && <PurchaseReturnModal purchase={returning} onClose={() => setReturning(null)} onDone={() => (setReturning(null), reload())} />}
       {paying && <PaymentModal supplier={paying} onClose={() => setPaying(null)} onDone={() => (setPaying(null), reload())} />}
       {receiving && suppliers && (
@@ -199,18 +226,23 @@ export default function PurchasesPage() {
   );
 }
 
-function SupplierModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+function SupplierModal({ supplier, onClose, onDone }: { supplier?: Supplier; onClose: () => void; onDone: () => void }) {
   const { busy, run } = useAction();
-  const [form, setForm] = useState({ name: '', phone: '', notes: '' });
+  const [form, setForm] = useState({ name: supplier?.name ?? '', phone: supplier?.phone ?? '', notes: supplier?.notes ?? '', openingBalance: supplier?.openingBalance ? String(supplier.openingBalance) : '' });
+  const save = () =>
+    run(
+      () => api(supplier ? `/suppliers/${supplier.id}` : '/suppliers', { method: supplier ? 'PATCH' : 'POST', body: { name: form.name, phone: form.phone, notes: form.notes, openingBalance: Number(form.openingBalance) || 0 } }),
+      supplier ? 'اتحفظت بيانات المورد' : 'اتضاف المورد',
+    );
   return (
     <Modal
-      title="مورد جديد"
+      title={supplier ? `تعديل ${supplier.name}` : 'مورد جديد'}
       onClose={onClose}
       footer={
         <>
           <Button onClick={onClose}>إلغاء</Button>
-          <Button variant="primary" busy={busy} disabled={form.name.trim().length < 2} onClick={async () => (await run(() => api('/suppliers', { body: form }), 'اتضاف المورد')) && onDone()}>
-            أضف المورد
+          <Button variant="primary" busy={busy} disabled={form.name.trim().length < 2} onClick={async () => (await save()) && onDone()}>
+            {supplier ? 'حفظ' : 'أضف المورد'}
           </Button>
         </>
       }
@@ -221,6 +253,9 @@ function SupplierModal({ onClose, onDone }: { onClose: () => void; onDone: () =>
         </Field>
         <Field label="الموبايل">
           <Input dir="ltr" inputMode="tel" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
+        </Field>
+        <Field label="الرصيد الافتتاحي" hint="اللي كان عليك للمورد قبل ما تبدأ تسجّل على السيستم. سيبه فاضي لو مفيش.">
+          <Input type="number" dir="ltr" value={form.openingBalance} onChange={(event) => setForm({ ...form, openingBalance: event.target.value })} />
         </Field>
         <Field label="ملاحظات">
           <Input value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} />
@@ -234,6 +269,8 @@ function PaymentModal({ supplier, onClose, onDone }: { supplier: Supplier; onClo
   const { busy, run } = useAction();
   const [amount, setAmount] = useState(String(supplier.balance));
   const [note, setNote] = useState('');
+  const [source, setSource] = useState('');
+  const [paidAt, setPaidAt] = useState(todayIso());
   const value = Number(amount);
   return (
     <Modal
@@ -246,7 +283,7 @@ function PaymentModal({ supplier, onClose, onDone }: { supplier: Supplier; onClo
             variant="primary"
             busy={busy}
             disabled={!(value > 0) || value > supplier.balance}
-            onClick={async () => (await run(() => api(`/suppliers/${supplier.id}/payments`, { body: { amount: value, note: note || undefined } }), 'اتسجّل السداد')) && onDone()}
+            onClick={async () => (await run(() => api(`/suppliers/${supplier.id}/payments`, { body: { amount: value, note: note || undefined, paidAt, ...sourceOf(source) } }), 'اتسجّل السداد')) && onDone()}
           >
             سجّل السداد
           </Button>
@@ -257,8 +294,16 @@ function PaymentModal({ supplier, onClose, onDone }: { supplier: Supplier; onClo
         <p className="rounded-tag bg-canvas px-3 py-2">
           الباقي عليك: <span className="num font-semibold">{egp(supplier.balance)}</span>
         </p>
-        <Field label="المبلغ المدفوع">
-          <Input type="number" min={0} max={supplier.balance} dir="ltr" value={amount} onChange={(event) => setAmount(event.target.value)} />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="المبلغ المدفوع">
+            <Input type="number" min={0} max={supplier.balance} dir="ltr" value={amount} onChange={(event) => setAmount(event.target.value)} />
+          </Field>
+          <Field label="تاريخ السداد">
+            <Input type="date" dir="ltr" max={todayIso()} value={paidAt} onChange={(event) => setPaidAt(event.target.value)} />
+          </Field>
+        </div>
+        <Field label="الفلوس طلعت منين" hint="لو اخترت حساب، المبلغ بيتخصم منه ويظهر في حركته.">
+          <SourceSelect value={source} onChange={setSource} />
         </Field>
         <Field label="ملاحظة (اختياري)">
           <Input placeholder="مثلاً: تحويل بنكي" value={note} onChange={(event) => setNote(event.target.value)} />
@@ -280,6 +325,7 @@ function PurchaseModal({ suppliers, onClose, onDone }: { suppliers: Supplier[]; 
   const [invoiceNo, setInvoiceNo] = useState('');
   const [batches, setBatches] = useState<Batch[]>([]);
   const [paid, setPaid] = useState('');
+  const [source, setSource] = useState('');
   const [searching, setSearching] = useState(false);
 
   const update = (productId: string, patch: Partial<Batch>) =>
@@ -297,7 +343,7 @@ function PurchaseModal({ suppliers, onClose, onDone }: { suppliers: Supplier[]; 
 
   async function save() {
     const saved = await run(
-      () => api<{ id: string }>('/purchases', { body: { supplierId, invoiceNo: invoiceNo || undefined, paid: paidValue, items } }),
+      () => api<{ id: string }>('/purchases', { body: { supplierId, invoiceNo: invoiceNo || undefined, paid: paidValue, ...(paidValue > 0 ? sourceOf(source) : {}), items } }),
       'اتسجّلت فاتورة الشراء ودخلت البضاعة المخزن',
     );
     if (saved) onDone(saved.id);
@@ -354,6 +400,9 @@ function PurchaseModal({ suppliers, onClose, onDone }: { suppliers: Supplier[]; 
         </Field>
         <Field label="دفعت دلوقتي" hint="سيبها فاضية لو دفعت الفاتورة كلها.">
           <Input type="number" min={0} dir="ltr" placeholder={String(total)} value={paid} onChange={(event) => setPaid(event.target.value)} />
+        </Field>
+        <Field label="الفلوس طلعت منين">
+          <SourceSelect value={source} onChange={setSource} />
         </Field>
       </div>
 

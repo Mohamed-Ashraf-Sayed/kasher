@@ -24,8 +24,7 @@ import {
   Truck,
   Users,
   Wallet,
-  type LucideIcon,
-} from 'lucide-react';
+  type LucideIcon, BookmarkCheck, Landmark } from 'lucide-react';
 import { api, fetcher, session } from '@/lib/api';
 import { roleLabels, type Capability, type User } from '@/lib/types';
 import { BrandMark, ToastProvider, Wordmark, cx } from './ui';
@@ -60,6 +59,7 @@ export const navGroups: { title: string | null; items: NavItem[] }[] = [
       { href: '/pos', label: 'الكاشير', short: 'الكاشير', icon: ScanBarcode, needs: 'sell', primary: true },
       { href: '/sales', label: 'الفواتير', short: 'الفواتير', icon: Receipt, needs: 'sell' },
       { href: '/customers', label: 'العملاء', short: 'العملاء', icon: Users, needs: 'sell' },
+      { href: '/reservations', label: 'الحجز بعربون', short: 'الحجز', icon: BookmarkCheck, needs: 'sell' },
       { href: '/shift', label: 'الوردية', short: 'الوردية', icon: Wallet, needs: 'sell' },
       { href: '/devices', label: 'الطابعات والاسكنر', short: 'الأجهزة', icon: Printer },
     ],
@@ -81,6 +81,7 @@ export const navGroups: { title: string | null; items: NavItem[] }[] = [
   {
     title: 'الإدارة',
     items: [
+      { href: '/treasury', label: 'الخزنة والبنك', short: 'الخزنة', icon: Landmark, needs: 'treasury' },
       { href: '/reports', label: 'التقارير', short: 'التقارير', icon: ChartColumn, needs: 'reports' },
       { href: '/settings', label: 'الإعدادات والربط', short: 'الإعدادات', icon: Settings, needs: 'settings' },
     ],

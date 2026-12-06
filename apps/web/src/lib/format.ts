@@ -23,7 +23,10 @@ export const paymentLabels: Record<PaymentMethod, string> = {
   CARD: 'فيزا',
   WALLET: 'محفظة',
   INSTAPAY: 'إنستاباي',
+  CREDIT: 'على الحساب',
 };
+
+export const accountTypeLabels = { SAFE: 'خزنة', BANK: 'بنك', WALLET: 'محفظة' } as const;
 
 export const statusLabels: Record<OrderStatus, string> = {
   NEW: 'جديد',
