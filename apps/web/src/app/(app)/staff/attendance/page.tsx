@@ -63,7 +63,7 @@ export default function AttendancePage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 pb-6 lg:px-0">
+    <div className="px-4 pb-6 lg:px-0">
       <PageHeader
         title="الحضور والبصمة"
         description="أول بصمة في اليوم حضور وآخر بصمة انصراف. التسجيلات تصل من جهاز البصمة مباشرة، أو من ملفه، أو تُدخَل يدويًا."

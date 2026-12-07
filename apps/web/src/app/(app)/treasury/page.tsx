@@ -58,7 +58,7 @@ export default function TreasuryPage() {
     mapping && run(() => api('/settings/accounts', { method: 'PUT', body: { ...mapping, [key]: value || null } }), 'اتحفظ').then(() => reload());
 
   return (
-    <div className="mx-auto max-w-7xl px-4 pb-6 lg:px-0">
+    <div className="px-4 pb-6 lg:px-0">
       <PageHeader
         title="الخزنة والبنك"
         description="فلوس المحل برّه درج الكاشير: الخزنة، حسابات البنك والمحافظ، وكل حركة دخلت أو خرجت."

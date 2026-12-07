@@ -30,7 +30,7 @@ export default function SalesPage() {
   const returnedPieces = sum(sales ?? [], (sale) => sum(sale.items, (item) => item.returnedQty));
 
   return (
-    <div className="mx-auto max-w-[96rem] px-4 pb-6 lg:px-0">
+    <div className="px-4 pb-6 lg:px-0">
       <PageHeader title="الفواتير" description="فواتير المحل. افتح أي فاتورة عشان تسجّل مرتجع أو استبدال منها." />
       <StatGrid>
         <StatCard icon={Wallet} accent label="مبيعات النهارده" value={egp(todayTotal)} footer={`${num(todays.length)} فاتورة`} />

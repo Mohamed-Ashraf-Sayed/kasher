@@ -61,7 +61,7 @@ export default function ProductsPage() {
   const value = sum(list, (product) => sum(product.variants, (variant) => Math.max(0, variant.quantity)) * priceNow(product));
 
   return (
-    <div className="mx-auto max-w-[96rem] px-4 pb-6 lg:px-0">
+    <div className="px-4 pb-6 lg:px-0">
       <PageHeader
         title="الموديلات والجرد"
         description="كل موديل له كود واحد، وتحته ألوانه ومقاساته وكمية كل قطعة."

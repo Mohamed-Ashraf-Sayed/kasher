@@ -49,7 +49,7 @@ export default function EmployeesPage() {
   const of = (id: string) => summary?.find((row) => row.id === id);
 
   return (
-    <div className="mx-auto max-w-7xl px-4 pb-6 lg:px-0">
+    <div className="px-4 pb-6 lg:px-0">
       <PageHeader
         title="الموظفون"
         description="بيانات كل موظف ومرتبه ورقمه على جهاز البصمة، وحضوره خلال الشهر وما يستحقه."

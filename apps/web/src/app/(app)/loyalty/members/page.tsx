@@ -39,7 +39,7 @@ export default function LoyaltyMembersPage() {
   const progress = member && tier && next ? Math.min(100, Math.round(((member.lifetimePoints - tier.minPoints) / (next.minPoints - tier.minPoints)) * 100)) : 100;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 pb-6 lg:px-0">
+    <div className="px-4 pb-6 lg:px-0">
       <PageHeader title="أرصدة العملاء" description="رصيد كل عميل من النقاط ومستواه، وسجل ما كسبه وما استبدله." />
       {data.top.length === 0 ? (
         <Panel>

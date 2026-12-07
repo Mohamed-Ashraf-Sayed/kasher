@@ -43,7 +43,7 @@ export default function PartnersPage() {
     window.confirm(`تحويل الأرصدة الافتتاحية (${egp(data!.opening)}) إلى رأس مال الشركاء حسب نسبهم؟`) && run(() => api('/accounting/opening/capitalize', { body: {} }), 'الأرصدة الافتتاحية أصبحت رأس مال').then(() => mutate());
 
   return (
-    <div className="mx-auto max-w-7xl px-4 pb-6 lg:px-0">
+    <div className="px-4 pb-6 lg:px-0">
       <PageHeader
         title="الشركاء ورأس المال"
         description="نسبة كل شريك ورأس ماله وحسابه الجاري، وتوزيع الأرباح أو تحميل الخسائر حسب النسب."

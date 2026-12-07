@@ -61,7 +61,7 @@ export default function DashboardPage() {
   const canExport = user.capabilities.includes('reports');
 
   return (
-    <div className="mx-auto max-w-[96rem] px-4 pb-6 lg:px-0">
+    <div className="px-4 pb-6 lg:px-0">
       <header className="mb-5 flex flex-wrap items-end justify-between gap-4 pt-2">
         <div>
           <h1 className="text-[22px] font-bold text-ink">ملخص المحل</h1>

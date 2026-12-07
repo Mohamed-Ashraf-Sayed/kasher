@@ -20,7 +20,7 @@ export default function LoyaltyPage() {
   const top = Math.max(1, ...data.months.flatMap((month) => [month.earned, month.redeemed]));
 
   return (
-    <div className="mx-auto max-w-7xl px-4 pb-6 lg:px-0">
+    <div className="px-4 pb-6 lg:px-0">
       <PageHeader
         title="برنامج النقاط"
         description={

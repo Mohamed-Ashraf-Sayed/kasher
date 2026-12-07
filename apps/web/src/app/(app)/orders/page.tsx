@@ -62,7 +62,7 @@ function Orders() {
   const refresh = () => mutateAll((key) => typeof key === 'string' && key.startsWith('/orders'));
 
   return (
-    <div className="mx-auto max-w-[96rem] px-4 pb-6 lg:px-0">
+    <div className="px-4 pb-6 lg:px-0">
       <PageHeader
         title="طلبات الأونلاين"
         description="كل طلب بيمشي من التجهيز للشحن، وبعد التسليم بيفضل معلّق طول فترة المرتجع قبل ما يتقفل."

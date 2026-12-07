@@ -36,7 +36,7 @@ export default function JournalPage() {
     entry.manual && window.confirm(`حذف القيد رقم ${entry.manual.seq}؟`) && run(() => api(`/accounting/entries/${entry.manual!.id}`, { method: 'DELETE' }), 'اتحذف القيد').then(() => mutate());
 
   return (
-    <div className="mx-auto max-w-7xl px-4 pb-6 lg:px-0">
+    <div className="px-4 pb-6 lg:px-0">
       <PageHeader
         title="قيود اليومية"
         description="كل فاتورة ومصروف وسداد وتوريد يظهر هنا كقيد مزدوج من تلقاء نفسه. القيود اليدوية للأرصدة الافتتاحية والتسويات."

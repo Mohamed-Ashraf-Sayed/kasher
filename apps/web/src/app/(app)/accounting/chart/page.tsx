@@ -33,7 +33,7 @@ export default function ChartPage() {
   const setKind = (account: ChartAccount, next: LedgerGroup) => run(() => api(`/accounting/accounts/${account.id}`, { method: 'PATCH', body: { group: next } }), 'اتحفظ').then(() => mutate());
 
   return (
-    <div className="mx-auto max-w-7xl px-4 pb-6 lg:px-0">
+    <div className="px-4 pb-6 lg:px-0">
       <PageHeader
         title="دليل الحسابات وميزان المراجعة"
         description="كل حساب برصيد أول المدة وحركته المدينة والدائنة ورصيده. اضغط على أي حساب لفتح دفتر الأستاذ."

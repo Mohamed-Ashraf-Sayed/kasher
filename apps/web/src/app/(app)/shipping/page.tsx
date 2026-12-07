@@ -22,7 +22,7 @@ export default function ShippingPage() {
   const [settling, setSettling] = useState<Carrier | null>(null);
 
   return (
-    <div className="mx-auto max-w-7xl px-4 pb-6 lg:px-0">
+    <div className="px-4 pb-6 lg:px-0">
       <PageHeader
         title="شركات الشحن"
         description="الشركات اللي بتسلّملها الطلبات. تقدر تضيف أي شركة جديدة تتعاقد معاها من هنا."

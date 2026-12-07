@@ -31,7 +31,7 @@ export default function IncomePage() {
   const [ledger, setLedger] = useState<string | null>(null);
 
   return (
-    <div className="mx-auto max-w-7xl px-4 pb-6 lg:px-0">
+    <div className="px-4 pb-6 lg:px-0">
       <PageHeader title="قائمة الدخل" description="الإيرادات وتكلفة البضاعة والمصاريف التشغيلية والعمومية، وصافي الربح أو الخسارة عن الفترة." />
       {picker}
       {!data ? (

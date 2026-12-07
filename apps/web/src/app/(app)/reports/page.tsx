@@ -42,7 +42,7 @@ export default function ReportsPage() {
     );
   }
   return (
-    <div className="mx-auto max-w-7xl px-4 pb-6 lg:px-0">
+    <div className="px-4 pb-6 lg:px-0">
       <PageHeader title="التقارير" description="الأرباح والمصروفات، إيه اللي بيتباع وإيه اللي راكد، ومين عمل إيه." />
       <div className="mb-5 inline-flex max-w-full gap-1 overflow-x-auto rounded-full border border-line-strong bg-surface p-1" role="tablist">
         {tabs.map(([value, label]) => (

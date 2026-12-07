@@ -29,7 +29,7 @@ export default function SettingsPage() {
   }
   const Current = sections.find((entry) => entry.key === section)?.view ?? StoreSection;
   return (
-    <div className="mx-auto max-w-6xl px-4 pb-6 lg:px-0">
+    <div className="px-4 pb-6 lg:px-0">
       <PageHeader title="الإعدادات والربط" description="سياسة المرتجع، الصلاحيات والكوبونات، ربط موقع WordPress، الحسابات، والنسخ الاحتياطي." />
       <div className="grid gap-4 lg:h-[calc(100dvh-12.6rem)] lg:min-h-80 lg:grid-cols-[15rem_minmax(0,1fr)]">
         <Panel className="lg:overflow-y-auto">

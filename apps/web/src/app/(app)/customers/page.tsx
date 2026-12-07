@@ -46,7 +46,7 @@ export default function CustomersPage() {
   const returning = list.filter((customer) => customer.purchases > 1).length;
 
   return (
-    <div className="mx-auto max-w-[96rem] px-4 pb-6 lg:px-0">
+    <div className="px-4 pb-6 lg:px-0">
       <PageHeader
         title="العملاء"
         description="كل عميل اشترى من المحل برقم موبايله أو طلب من الموقع، ومشترياته وحسابه."

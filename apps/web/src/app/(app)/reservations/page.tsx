@@ -44,7 +44,7 @@ export default function ReservationsPage() {
   const late = held.filter((entry) => entry.expiresAt && new Date(entry.expiresAt).getTime() < Date.now());
 
   return (
-    <div className="mx-auto max-w-7xl px-4 pb-6 lg:px-0">
+    <div className="px-4 pb-6 lg:px-0">
       <PageHeader
         title="الحجز بعربون"
         description="العميل يدفع عربون والقطعة تتشال من الرف باسمه لحد ما يرجع يكمّل الباقي ويستلم."

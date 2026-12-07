@@ -24,7 +24,7 @@ export default function BalancePage() {
   const balanced = data ? Math.abs(data.totals.assets - data.totals.liabilities - data.totals.equity) < 0.01 : true;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 pb-6 lg:px-0">
+    <div className="px-4 pb-6 lg:px-0">
       <PageHeader
         title="الميزانية العمومية"
         description="ما يملكه المحل وما عليه في تاريخ محدد: الأصول في جهة، والالتزامات وحقوق الملكية في الجهة الأخرى."

@@ -71,7 +71,7 @@ export default function SuppliersPage() {
   const top = Math.max(1, ...(account?.months ?? []).flatMap((month) => [month.bought, month.paid]));
 
   return (
-    <div className="mx-auto max-w-7xl px-4 pb-6 lg:px-0">
+    <div className="px-4 pb-6 lg:px-0">
       <PageHeader
         title="حسابات الموردين"
         description="رصيد كل مورد وما حلّ موعد سداده، وفواتيره المفتوحة وسندات السداد والخصومات."
