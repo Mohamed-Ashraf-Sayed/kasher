@@ -360,12 +360,13 @@ function ReturnModal({ order, onClose, onDone }: { order: OnlineOrder; onClose: 
   const wasPaid = order.prepaid || order.status !== 'SHIPPED';
   const [refund, setRefund] = useState('');
   const [returnShipping, setReturnShipping] = useState('');
+  const [reason, setReason] = useState('');
   const [exchanging, setExchanging] = useState(false);
   const refundAmount = refund === '' ? (wasPaid ? value : 0) : Number(refund);
   const returnShippingCost = Number(returnShipping) || 0;
 
   async function confirm() {
-    const done = await run(() => api(`/orders/${order.id}/return`, { body: { items, refundAmount, returnShippingCost } }), 'رجعت القطع للمخزون');
+    const done = await run(() => api(`/orders/${order.id}/return`, { body: { items, refundAmount, returnShippingCost, reason: reason || undefined } }), 'رجعت القطع للمخزون');
     if (done) onDone();
   }
 
@@ -438,6 +439,14 @@ function ReturnModal({ order, onClose, onDone }: { order: OnlineOrder; onClose: 
         <div className="mt-4 grid grid-cols-2 gap-3 border-t border-line pt-4">
           <Field label="المبلغ المردود للعميل" hint={wasPaid ? `قيمة القطع: ${egp(value)}` : 'الطرد متدفعش، فمفيش فلوس تترد.'}>
             <Input type="number" min={0} max={value} dir="ltr" placeholder={String(wasPaid ? value : 0)} value={refund} onChange={(event) => setRefund(event.target.value)} />
+          </Field>
+          <Field label="سبب المرتجع">
+            <Select value={reason} onChange={(event) => setReason(event.target.value)}>
+              <option value="">اختار السبب</option>
+              {['المقاس غير مناسب', 'عيب في القطعة', 'اللون مختلف عن المطلوب', 'العميل غيّر رأيه', 'رفض الاستلام', 'سبب آخر'].map((entry) => (
+                <option key={entry}>{entry}</option>
+              ))}
+            </Select>
           </Field>
           <Field label="تكلفة شحن المرتجع عليك">
             <Input type="number" min={0} dir="ltr" placeholder="0" value={returnShipping} onChange={(event) => setReturnShipping(event.target.value)} />

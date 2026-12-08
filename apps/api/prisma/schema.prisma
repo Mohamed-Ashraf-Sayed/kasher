@@ -314,6 +314,7 @@ model SaleItem {
 }
 
 model OnlineOrder {
+  returnsLog     OnlineReturn[]
   id             String            @id @default(cuid())
   seq            Int               @unique @default(autoincrement())
   source         OrderSource       @default(MANUAL)
@@ -826,5 +827,36 @@ model PointsEntry {
   createdAt  DateTime   @default(now())
 
   @@index([customerId, createdAt])
+  @@index([createdAt])
+}
+
+enum OnlineReturnStatus {
+  PENDING
+  RECEIVED
+  REJECTED
+}
+
+// Pieces coming back from an online order: asked for on the website, or taken back by the shop.
+model OnlineReturn {
+  id        String             @id @default(cuid())
+  seq       Int                @unique @default(autoincrement())
+  orderId   String
+  order     OnlineOrder        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status    OnlineReturnStatus @default(PENDING)
+  // WEBSITE: the customer asked on the site. STAFF: recorded in the shop.
+  source    String             @default("STAFF")
+  reason    String?
+  note      String?
+  // [{ itemId, name, sku, color, size, quantity, unitPrice }]
+  items     Json
+  pieces    Int                @default(0)
+  value     Decimal            @default(0) @db.Decimal(12, 2)
+  refund    Decimal            @default(0) @db.Decimal(12, 2)
+  reference String?            @unique
+  userId    String?
+  createdAt DateTime           @default(now())
+  decidedAt DateTime?
+
+  @@index([status])
   @@index([createdAt])
 }

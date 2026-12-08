@@ -101,6 +101,7 @@ npm run test:e2e  # 10 اختبارات في متصفح حقيقي (Playwright)
 | GET | `/api/public/v1/products/:modelCode` | موديل واحد |
 | GET | `/api/public/v1/stock?sku=A,B` | مخزون SKUs محددة |
 | POST | `/api/public/v1/orders` | إنشاء طلب أونلاين (بيخصم من المخزون) |
+| POST | `/api/public/v1/orders/{reference}/returns` | طلب مرتجع من الموقع: `reference` و`reason` و`items` (sku وquantity). بيظهر فورًا في تنبيهات السيستم وشاشة «مرتجعات الموقع» |
 
 ```json
 {

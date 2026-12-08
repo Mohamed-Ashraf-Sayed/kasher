@@ -97,7 +97,7 @@ export interface AttendanceSettings {
 }
 
 const defaults = {
-  store: { name: 'VERO', phone: '', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0, monthlyTarget: 100000, fastSellPieces: 5, lowModelPieces: 5, staleDays: 60 } as StoreSettings,
+  store: { name: 'VERO', phone: '', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0, monthlyTarget: 100000, fastSellPieces: 5, lowModelPieces: 5, staleDays: 15 } as StoreSettings,
   permissions: { cashierMaxDiscountPercent: 10, cashierCanRefund: true, cashierCanCancelOrders: false } as PermissionSettings,
   returns: { exchangeDays: 14, refundAllowed: true, refundDays: 14, discountedReturnable: true } as ReturnSettings,
   messages: {

@@ -1118,3 +1118,56 @@ describe('برنامج النقاط', () => {
     await call(admin, '/api/settings/loyalty', { ...rules, enabled: false, maxRedeemPercent: 100, welcomePoints: 0, tiers: [{ name: 'برونزي', minPoints: 0, multiplier: 1 }] }, 'PUT');
   });
 });
+
+describe('مرتجعات الموقع وتنبيه السحب', () => {
+  it('طلب مرتجع من الموقع: بيظهر في التنبيهات، بيتستلم أو بيترفض، وبيدخل التقرير بسببه', async () => {
+    const [admin, cashier] = [await login('admin@test.local'), await login('cashier@test.local')];
+    const model = await makeModel('WR-1', 400, 10);
+    const headers = { 'x-api-key': (await call(admin, '/api/api-keys', { name: 'returns-site' })).data.key };
+    const placed = await call(null, '/api/public/v1/orders', { reference: 'WEB-RET-1', customerName: 'عميل الموقع', phone: '01033334444', address: 'عنوان', prepaid: true, items: [{ sku: model.M.sku, quantity: 2 }, { sku: model.L.sku, quantity: 1 }] }, 'POST', headers);
+    const id = placed.data.id;
+    const request = { reference: 'RET-1', reason: 'المقاس غير مناسب', items: [{ sku: model.M.sku, quantity: 1 }] };
+    assert.equal((await call(null, '/api/public/v1/orders/WEB-RET-1/returns', request, 'POST', headers)).status, 409, 'الطلب لسه ماتشحنش');
+
+    const carrier = await prisma.carrier.findFirstOrThrow({ where: { active: true } });
+    assert.equal((await call(cashier, `/api/orders/${id}/ship`, { carrierId: carrier.id, trackingNumber: 'WR1' })).status, 200);
+    await call(cashier, `/api/orders/${id}/deliver`, {});
+    assert.equal((await call(null, '/api/public/v1/orders/WEB-RET-1/returns', request, 'POST')).status, 401);
+    assert.equal((await call(null, '/api/public/v1/orders/WEB-RET-1/returns', { ...request, items: [{ sku: model.M.sku, quantity: 5 }] }, 'POST', headers)).status, 400);
+    const asked = await call(null, '/api/public/v1/orders/WEB-RET-1/returns', request, 'POST', headers);
+    assert.equal(asked.status, 201);
+    assert.equal((await call(null, '/api/public/v1/orders/WEB-RET-1/returns', request, 'POST', headers)).data.id, asked.data.id, 'نفس المرجع مايتكررش');
+
+    const alerts = (await call(cashier, '/api/alerts')).data;
+    assert.equal(alerts.webReturns.some((entry: { id: string }) => entry.id === asked.data.id), true);
+    assert.equal(await stockOf(model.M.id), 8, 'الطلب لسه ماترجعش للمخزون');
+
+    const received = await call(cashier, `/api/orders/${id}/return`, { items: [{ itemId: placed.data.id && (await prisma.onlineOrderItem.findFirstOrThrow({ where: { orderId: id, sku: model.M.sku } })).id, quantity: 1 }], requestId: asked.data.id });
+    assert.equal(received.status, 200);
+    assert.equal(await stockOf(model.M.id), 9);
+
+    const second = await call(null, '/api/public/v1/orders/WEB-RET-1/returns', { reference: 'RET-2', reason: 'عيب في القطعة', items: [{ sku: model.L.sku, quantity: 1 }] }, 'POST', headers);
+    assert.equal((await call(cashier, `/api/online-returns/${second.data.id}/reject`, { note: 'القطعة مستخدمة' })).status, 200);
+    assert.equal((await call(cashier, `/api/online-returns/${second.data.id}/reject`, { note: 'تاني' })).status, 409);
+
+    const report = (await call(cashier, '/api/online-returns')).data;
+    const mine = report.list.filter((entry: { order: { id: string } }) => entry.order.id === id);
+    assert.deepEqual(mine.map((entry: { status: string }) => entry.status).sort(), ['RECEIVED', 'REJECTED']);
+    assert.equal(mine.find((entry: { status: string }) => entry.status === 'RECEIVED').refund, 400);
+    assert.equal(report.reasons.some((entry: { reason: string; pieces: number }) => entry.reason === 'المقاس غير مناسب' && entry.pieces >= 1), true);
+    assert.equal((await call(cashier, '/api/alerts')).data.webReturns.length, alerts.webReturns.length - 1);
+  });
+
+  it('موديل سحبه عالي ومخزونه مايكفيش أسبوع بيطلع في تنبيه إعادة الطلب', async () => {
+    const admin = await login('admin@test.local');
+    const model = await makeModel('HOT-1', 200, 6);
+    assert.equal((await call(admin, '/api/sales', { items: [{ variantId: model.M.id, quantity: 5 }, { variantId: model.L.id, quantity: 5 }], paymentMethod: 'CASH' })).status, 201);
+    const alerts = (await call(admin, '/api/alerts')).data;
+    const hot = alerts.reorder.find((entry: { modelCode: string }) => entry.modelCode === 'HOT-1');
+    assert.ok(hot, 'باع 10 في أسبوعين وفاضل قطعتين');
+    assert.equal(hot.sold, 10);
+    assert.ok(hot.daysLeft <= 7);
+    assert.equal(alerts.thresholds.staleDays >= 7, true);
+  });
+});
+

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
-import { Bell, Flame, PackageMinus, Snail, UserPlus, PackageCheck, type LucideIcon } from 'lucide-react';
+import { Bell, Flame, PackageMinus, Snail, UserPlus, PackageCheck, TrendingUp, Undo2, type LucideIcon } from 'lucide-react';
 import { fetcher } from '@/lib/api';
 import { egp, num } from '@/lib/format';
 import { cx, useToast } from './ui';
@@ -15,6 +15,7 @@ interface AlertModel {
   pieces: number;
   sold?: number;
   lastSoldAt?: string | null;
+  daysLeft?: number;
 }
 
 export interface Alerts {
@@ -24,6 +25,8 @@ export interface Alerts {
   lowCount: number;
   stale: AlertModel[];
   staleCount: number;
+  reorder?: AlertModel[];
+  webReturns?: { id: string; seq: number; order: number; customer: string; pieces: number; reason: string | null; createdAt: string }[];
   customers: {
     newToday: { id: string; name: string; phone: string }[];
     newThisMonth: number;
@@ -40,6 +43,8 @@ function keysOf(alerts: Alerts | undefined, newOrders: number) {
   if (!alerts) return [];
   const day = today();
   return [
+    ...(alerts.webReturns ?? []).map((entry) => `webreturn:${entry.id}`),
+    ...(alerts.reorder ?? []).map((model) => `reorder:${model.id}:${day}`),
     ...alerts.fast.map((model) => `fast:${model.id}:${day}`),
     ...alerts.low.map((model) => `low:${model.id}:${model.pieces}`),
     ...alerts.stale.map((model) => `stale:${model.id}`),
@@ -106,7 +111,10 @@ export function AlertsBell({ newOrders, canSell, canReport }: { newOrders: numbe
     const model = (id: string, list: AlertModel[]) => list.find((entry) => entry.id === id);
     for (const key of fresh.slice(0, 3)) {
       const [kind, id] = key.split(':');
-      if (kind === 'fast') notify(`${model(id, data.fast)?.name ?? 'موديل'} عليه طلب — اطلبه من المصنع`);
+      if (kind === 'webreturn') notify(`طلب مرتجع من الموقع — ${data.webReturns?.find((entry) => entry.id === id)?.customer ?? 'عميل'}`);
+      else if (kind === 'reorder') notify(`${model(id, data.reorder ?? [])?.name ?? 'موديل'} سحبه عالي وهيخلص قريب — اطلبه`);
+      else if (kind === 'stale') notify(`${model(id, data.stale)?.name ?? 'موديل'} ماتحركش من ${num(data.thresholds.staleDays)} يوم`);
+      else if (kind === 'fast') notify(`${model(id, data.fast)?.name ?? 'موديل'} عليه طلب — اطلبه من المصنع`);
       else if (kind === 'low') notify(`${model(id, data.low)?.name ?? 'موديل'} فاضل منه ${num(model(id, data.low)?.pieces ?? 0)} قطعة`);
       else if (kind === 'back') notify(`${data.customers?.returningToday.find((entry) => entry.id === id)?.name ?? 'عميل قديم'} رجع اشترى تاني`);
     }
@@ -136,7 +144,7 @@ export function AlertsBell({ newOrders, canSell, canReport }: { newOrders: numbe
   };
 
   const customers = data?.customers;
-  const empty = data && data.fast.length + data.low.length + data.stale.length + (customers?.newToday.length ?? 0) + (customers?.returningToday.length ?? 0) + newOrders === 0;
+  const empty = data && (data.webReturns?.length ?? 0) + (data.reorder?.length ?? 0) + data.fast.length + data.low.length + data.stale.length + (customers?.newToday.length ?? 0) + (customers?.returningToday.length ?? 0) + newOrders === 0;
 
   return (
     <div ref={box} className="relative">
@@ -167,6 +175,33 @@ export function AlertsBell({ newOrders, canSell, canReport }: { newOrders: numbe
                 <Link href="/orders?tab=new" onClick={() => setOpen(false)} className="text-[13.5px] font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
                   افتح الطلبات الجديدة
                 </Link>
+              </Group>
+            )}
+
+            {canSell && data && (data.webReturns?.length ?? 0) > 0 && (
+              <Group icon={Undo2} tone="bg-selvedge-soft text-selvedge" title="طلبات مرتجع من الموقع" count={data.webReturns!.length}>
+                <ul>
+                  {data.webReturns!.slice(0, 6).map((entry) => (
+                    <Row key={entry.id} name={entry.customer} code={`طلب ${entry.order}`}>
+                      <span className="num font-semibold text-ink">{num(entry.pieces)}</span> قطعة{entry.reason ? `، ${entry.reason}` : ''}
+                    </Row>
+                  ))}
+                </ul>
+                <Link href="/web-returns" onClick={() => setOpen(false)} className="mt-1 inline-block text-[13.5px] font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
+                  افتح مرتجعات الموقع
+                </Link>
+              </Group>
+            )}
+
+            {data && (data.reorder?.length ?? 0) > 0 && (
+              <Group icon={TrendingUp} tone="bg-denim-soft text-denim-strong" title="سحب عالي — اطلبه قبل ما يخلص" count={data.reorder!.length}>
+                <ul>
+                  {data.reorder!.slice(0, 8).map((model) => (
+                    <Row key={model.id} name={model.name} code={model.modelCode}>
+                      اتباع <span className="num font-semibold text-ink">{num(model.sold ?? 0)}</span> في 14 يوم، يكفي <span className="num font-semibold text-ink">{num(model.daysLeft ?? 0)}</span> يوم
+                    </Row>
+                  ))}
+                </ul>
               </Group>
             )}
 

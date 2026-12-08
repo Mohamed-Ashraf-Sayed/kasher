@@ -245,7 +245,7 @@ reportsRouter.get('/alerts', async (req, res) => {
   const store = await getSetting('store');
   const fastSellPieces = store.fastSellPieces ?? 5;
   const lowModelPieces = store.lowModelPieces ?? 5;
-  const staleDays = store.staleDays ?? 60;
+  const staleDays = store.staleDays ?? 15;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
@@ -258,6 +258,8 @@ reportsRouter.get('/alerts', async (req, res) => {
   let fast: (Model & { sold: number })[] = [];
   let low: Model[] = [];
   let stale: (Model & { lastSoldAt: Date | null })[] = [];
+  /** Models that will run out within a week at the pace of the last two weeks: time to order again. */
+  let reorder: (Model & { sold: number; daysLeft: number })[] = [];
 
   if (stock) {
     const [products, soldToday, orderedToday, shopMoves, onlineMoves] = await Promise.all([
@@ -298,6 +300,22 @@ reportsRouter.get('/alerts', async (req, res) => {
       .filter((model) => model.pieces > 0 && model.pieces <= lowModelPieces)
       .map(({ createdAt: _createdAt, ...model }) => model)
       .sort((a, b) => a.pieces - b.pieces);
+    const since = new Date(today.getTime() - 14 * 86_400_000);
+    const [recentShop, recentOnline] = await Promise.all([
+      prisma.saleItem.findMany({ where: { sale: { createdAt: { gte: since } } }, select: { variantId: true, quantity: true, returnedQty: true } }),
+      prisma.onlineOrderItem.findMany({ where: { order: { createdAt: { gte: since }, status: { not: 'CANCELLED' } }, variantId: { not: null } }, select: { variantId: true, quantity: true, returnedQty: true } }),
+    ]);
+    const pace = new Map<string, number>();
+    for (const item of [...recentShop, ...recentOnline]) {
+      const id = item.variantId && modelOf.get(item.variantId);
+      if (id) pace.set(id, (pace.get(id) ?? 0) + item.quantity - item.returnedQty);
+    }
+    reorder = models
+      .map(({ createdAt: _createdAt, ...model }) => ({ ...model, sold: pace.get(model.id) ?? 0 }))
+      .filter((model) => model.sold >= 3 && model.pieces > 0)
+      .map((model) => ({ ...model, daysLeft: Math.floor(model.pieces / (model.sold / 14)) }))
+      .filter((model) => model.daysLeft <= 7)
+      .sort((a, b) => a.daysLeft - b.daysLeft);
     stale = models
       .filter((model) => model.pieces > 0 && model.createdAt < staleFrom && (lastSold.get(model.id) ?? model.createdAt) < staleFrom)
       .map(({ createdAt: _createdAt, ...model }) => ({ ...model, lastSoldAt: lastSold.get(model.id) ?? null }))
@@ -332,6 +350,12 @@ reportsRouter.get('/alerts', async (req, res) => {
     lowCount: low.length,
     stale: stale.slice(0, 30),
     staleCount: stale.length,
+    reorder: reorder.slice(0, 30),
+    webReturns: can(req.user, 'sell')
+      ? (
+          await prisma.onlineReturn.findMany({ where: { status: 'PENDING' }, orderBy: { createdAt: 'desc' }, take: 20, include: { order: { select: { seq: true, customerName: true } } } })
+        ).map((entry) => ({ id: entry.id, seq: entry.seq, order: entry.order.seq, customer: entry.order.customerName, pieces: entry.pieces, reason: entry.reason, createdAt: entry.createdAt }))
+      : [],
     customers,
   });
 });

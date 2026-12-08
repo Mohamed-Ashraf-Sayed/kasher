@@ -142,11 +142,17 @@ const returnBody = z.object({
   /** What the return trip cost the shop. */
   returnShippingCost: z.number().min(0).default(0),
   note: z.string().trim().max(200).optional(),
+  reason: z.string().trim().max(120).optional(),
+  /** The website request these pieces answer, when the customer asked for the return online. */
+  requestId: z.string().optional(),
 });
 
 ordersRouter.post('/orders/:id/return', async (req, res) => {
   const body = returnBody.parse(req.body);
   const order = await prisma.$transaction(async (tx) => {
+    const request = body.requestId ? await tx.onlineReturn.findFirst({ where: { id: body.requestId, orderId: String(req.params.id), status: 'PENDING' } }) : null;
+    if (body.requestId && !request) throw new HttpError(409, 'طلب المرتجع ده اتقفل قبل كده');
+    const before = await tx.onlineOrder.findUnique({ where: { id: String(req.params.id) }, include: { items: true } });
     const { order: returned, value, wasPaid } = await returnOrderItems(tx, String(req.params.id), body.items, req.user!.id);
     const amount = body.refundAmount ?? (wasPaid ? value : 0);
     if (amount > value) throw new HttpError(400, 'المبلغ المردود أكبر من قيمة القطع المرتجعة');
@@ -155,6 +161,15 @@ ordersRouter.post('/orders/:id/return', async (req, res) => {
         data: { orderId: returned.id, amount, shippingCost: body.returnShippingCost, note: body.note || null, userId: req.user!.id },
       });
     }
+    // Every online return is written down with its reason, so the returns report covers the shop's and the website's alike.
+    const lines = body.items.map((entry) => {
+      const item = before!.items.find((line) => line.id === entry.itemId)!;
+      return { itemId: item.id, name: item.name, sku: item.sku, color: item.color, size: item.size, quantity: entry.quantity, unitPrice: Number(item.unitPrice) };
+    });
+    const pieces = lines.reduce((sum, line) => sum + line.quantity, 0);
+    const log = { items: lines, pieces, value, refund: amount, status: 'RECEIVED' as const, decidedAt: new Date(), userId: req.user!.id };
+    if (request) await tx.onlineReturn.update({ where: { id: request.id }, data: { ...log, reason: body.reason || request.reason } });
+    else await tx.onlineReturn.create({ data: { ...log, orderId: returned.id, source: 'STAFF', reason: body.reason || (before!.status === 'SHIPPED' ? 'رفض الاستلام' : null), note: body.note || null } });
     await audit(tx, req.user, 'order.return', `مرتجع من طلب أونلاين رقم ${returned.seq} (${returned.customerName}) — اترد ${amount} ج.م`);
     return tx.onlineOrder.findUniqueOrThrow({ where: { id: returned.id }, include: orderInclude });
   });
@@ -230,4 +245,49 @@ ordersRouter.post('/orders/:id/close', async (req, res) => {
       include: orderInclude,
     }),
   );
+});
+
+/** Online returns: what customers asked for on the website, and what came back, with why. */
+ordersRouter.get('/online-returns', async (_req, res) => {
+  const rows = await prisma.onlineReturn.findMany({
+    orderBy: { createdAt: 'desc' },
+    take: 500,
+    include: { order: { select: { id: true, seq: true, externalNumber: true, customerName: true, phone: true, status: true, source: true, prepaid: true } } },
+  });
+  const list = rows.map((row) => ({ ...row, value: Number(row.value), refund: Number(row.refund) }));
+  const received = list.filter((row) => row.status === 'RECEIVED');
+  const reasons = new Map<string, { reason: string; pieces: number; count: number }>();
+  for (const row of list.filter((entry) => entry.status !== 'REJECTED')) {
+    const key = row.reason?.split(' — ')[0] || 'بدون سبب';
+    const slot = reasons.get(key) ?? { reason: key, pieces: 0, count: 0 };
+    slot.pieces += row.pieces;
+    slot.count++;
+    reasons.set(key, slot);
+  }
+  const models = new Map<string, { name: string; pieces: number }>();
+  for (const row of received) {
+    for (const line of row.items as { name: string; quantity: number }[]) {
+      const slot = models.get(line.name) ?? { name: line.name, pieces: 0 };
+      slot.pieces += line.quantity;
+      models.set(line.name, slot);
+    }
+  }
+  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  res.json({
+    pending: list.filter((row) => row.status === 'PENDING').length,
+    receivedThisMonth: received.filter((row) => (row.decidedAt ?? row.createdAt) >= monthStart).reduce((sum, row) => sum + row.pieces, 0),
+    refundedThisMonth: received.filter((row) => (row.decidedAt ?? row.createdAt) >= monthStart).reduce((sum, row) => sum + row.refund, 0),
+    rejected: list.filter((row) => row.status === 'REJECTED').length,
+    reasons: [...reasons.values()].sort((one, other) => other.pieces - one.pieces),
+    models: [...models.values()].sort((one, other) => other.pieces - one.pieces).slice(0, 8),
+    list,
+  });
+});
+
+ordersRouter.post('/online-returns/:id/reject', async (req, res) => {
+  const body = z.object({ note: z.string().trim().min(2).max(200) }).parse(req.body);
+  const changed = await prisma.onlineReturn.updateMany({ where: { id: String(req.params.id), status: 'PENDING' }, data: { status: 'REJECTED', note: body.note, decidedAt: new Date(), userId: req.user!.id } });
+  if (changed.count === 0) throw new HttpError(409, 'طلب المرتجع ده اتقفل قبل كده');
+  await audit(prisma, req.user, 'order.return.reject', `رفض طلب مرتجع من الموقع: ${body.note}`);
+  res.json({ ok: true });
 });

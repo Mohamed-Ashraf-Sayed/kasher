@@ -32,7 +32,7 @@ settingsRouter.put('/settings/store', requireCan('settings'), async (req, res) =
       receiptNote: z.string().trim().max(160).default(''),
       fastSellPieces: z.number().int().min(1).max(500).default(5),
       lowModelPieces: z.number().int().min(0).max(500).default(5),
-      staleDays: z.number().int().min(7).max(720).default(60),
+      staleDays: z.number().int().min(7).max(720).default(15),
     })
     .parse(req.body);
   await setSetting('store', body);

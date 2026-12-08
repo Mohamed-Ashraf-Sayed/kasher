@@ -111,6 +111,54 @@ publicRouter.post('/v1/orders', requireApiKey, async (req, res) => {
 });
 
 /** WooCommerce webhooks (order.created, order.updated, product.updated). */
+/**
+ * A customer asks on the website to send pieces back. The shop sees the request at once
+ * and takes the pieces back, or refuses, when they arrive.
+ */
+publicRouter.post('/v1/orders/:reference/returns', requireApiKey, async (req, res) => {
+  const body = z
+    .object({
+      reference: z.string().trim().min(1).max(60),
+      reason: z.string().trim().min(2).max(120),
+      note: z.string().trim().max(200).optional(),
+      items: z.array(z.object({ sku: z.string(), quantity: z.number().int().positive() })).min(1),
+    })
+    .parse(req.body);
+  const reference = `api:${body.reference}`;
+  const existing = await prisma.onlineReturn.findUnique({ where: { reference } });
+  if (existing) {
+    res.json({ id: existing.id, number: existing.seq, status: existing.status });
+    return;
+  }
+  const wanted = String(req.params.reference);
+  const order = await prisma.onlineOrder.findFirst({
+    where: { OR: [{ externalId: `api:${wanted}` }, { externalNumber: wanted }, ...(Number.isInteger(Number(wanted)) ? [{ seq: Number(wanted) }] : [])] },
+    include: { items: true },
+  });
+  if (!order) throw notFound('الطلب');
+  if (!['SHIPPED', 'DELIVERED', 'PARTIALLY_RETURNED'].includes(order.status)) throw new HttpError(409, 'الطلب ده مش في حالة تسمح بالمرتجع');
+  if (order.returnDeadline && order.returnDeadline < new Date()) throw new HttpError(409, 'فترة المرتجع انتهت');
+  const lines = body.items.map((entry) => {
+    const item = order.items.find((line) => line.sku === entry.sku);
+    if (!item) throw new HttpError(400, `الصنف ${entry.sku} مش في الطلب`);
+    if (entry.quantity > item.quantity - item.returnedQty) throw new HttpError(400, `الكمية المرتجعة أكبر من المطلوب: ${item.name}`);
+    return { itemId: item.id, name: item.name, sku: item.sku, color: item.color, size: item.size, quantity: entry.quantity, unitPrice: Number(item.unitPrice) };
+  });
+  const created = await prisma.onlineReturn.create({
+    data: {
+      orderId: order.id,
+      source: 'WEBSITE',
+      reason: body.reason,
+      note: body.note || null,
+      reference,
+      items: lines,
+      pieces: lines.reduce((sum, line) => sum + line.quantity, 0),
+      value: lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0),
+    },
+  });
+  res.status(201).json({ id: created.id, number: created.seq, status: created.status });
+});
+
 publicRouter.post('/webhooks/woocommerce', async (req, res) => {
   const topic = req.header('x-wc-webhook-topic');
   // WooCommerce sends an unsigned ping when the webhook is first saved.
