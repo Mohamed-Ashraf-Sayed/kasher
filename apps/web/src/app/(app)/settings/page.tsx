@@ -63,6 +63,7 @@ const sections = [
   { key: 'loyalty', label: 'نقاط الولاء', view: LoyaltySection },
   { key: 'coupons', label: 'الكوبونات', view: CouponsSection },
   { key: 'woo', label: 'ربط WordPress', view: WooSection },
+  { key: 'tryon', label: 'الطقم على موديل', view: TryOnSection },
   { key: 'messages', label: 'رسائل واتساب', view: MessagesSection },
   { key: 'api', label: 'مفاتيح الـ API', view: ApiKeysSection },
   { key: 'users', label: 'حسابات الموظفين', view: UsersSection },
@@ -141,6 +142,61 @@ function StoreSection() {
       <Button variant="primary" busy={busy} className="mt-5" onClick={async () => (await run(() => api('/settings/store', { method: 'PUT', body: form }), 'اتحفظت الإعدادات')) && mutate()}>
         حفظ الإعدادات
       </Button>
+    </Section>
+  );
+}
+
+interface TryOnView {
+  enabled: boolean;
+  model: string;
+  figure: 'man' | 'woman';
+  dailyLimit: number;
+  hasApiKey: boolean;
+  today: number;
+  saved: number;
+}
+
+function TryOnSection() {
+  const { busy, run } = useAction();
+  const { data, mutate } = useSWR<TryOnView>('/settings/tryon', fetcher);
+  const [form, setForm] = useState({ enabled: false, apiKey: '', model: '', figure: 'man' as 'man' | 'woman', dailyLimit: 100 });
+  useEffect(() => {
+    if (data) setForm({ enabled: data.enabled, apiKey: '', model: data.model, figure: data.figure, dailyLimit: data.dailyLimit });
+  }, [data]);
+  if (!data) return <Loading />;
+
+  return (
+    <Section title="عرض الطقم على موديل" description="في شاشة العميل «نسّق طقمك»: القطع المختارة تُعرض على موديل كامل في صورة واحدة. كل طقم جديد يُحسب على مفتاح المحل لدى خدمة الصور، والطقم الذي سبق تصويره يُعرض من النسخة المحفوظة بلا تكلفة.">
+      <div className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="مفتاح خدمة الصور (Gemini API)" hint={data.hasApiKey ? 'محفوظ. أدخل قيمة جديدة لتغييره.' : 'من Google AI Studio، بحساب مفعّل عليه الدفع.'}>
+            <Input dir="ltr" type="password" autoComplete="off" placeholder={data.hasApiKey ? '••••••••' : ''} value={form.apiKey} onChange={(event) => setForm({ ...form, apiKey: event.target.value })} />
+          </Field>
+          <Field label="النموذج">
+            <Input dir="ltr" value={form.model} onChange={(event) => setForm({ ...form, model: event.target.value })} />
+          </Field>
+          <Field label="الموديل">
+            <Select value={form.figure} onChange={(event) => setForm({ ...form, figure: event.target.value as 'man' | 'woman' })}>
+              <option value="man">رجل</option>
+              <option value="woman">سيدة</option>
+            </Select>
+          </Field>
+          <Field label="أقصى عدد صور جديدة في اليوم" hint="بعده يُعرض الطقم بصور القطع حتى اليوم التالي.">
+            <Input type="number" min={1} max={2000} dir="ltr" value={form.dailyLimit} onChange={(event) => setForm({ ...form, dailyLimit: Number(event.target.value) })} />
+          </Field>
+        </div>
+        <label className="flex cursor-pointer items-center gap-2">
+          <input type="checkbox" checked={form.enabled} onChange={(event) => setForm({ ...form, enabled: event.target.checked })} className="size-5 accent-denim" />
+          تشغيل العرض على موديل في شاشة العميل
+        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="primary" busy={busy} onClick={async () => (await run(() => api('/settings/tryon', { method: 'PUT', body: form }), 'تم حفظ الإعدادات')) && mutate()}>
+            حفظ
+          </Button>
+          <Badge tone="denim">{num(data.today)} صورة جديدة اليوم</Badge>
+          <Badge tone="neutral">{num(data.saved)} طقم محفوظ</Badge>
+        </div>
+      </div>
     </Section>
   );
 }

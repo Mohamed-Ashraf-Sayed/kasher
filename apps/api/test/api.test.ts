@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import bcrypt from 'bcryptjs';
 import ExcelJS from 'exceljs';
 import { app } from '../src/app.js';
 import { prisma } from '../src/db.js';
+import { UPLOADS_DIR } from '../src/routes/products.js';
 import { setSetting } from '../src/lib/settings.js';
 import { closeExpiredOrders } from '../src/services/orders.js';
 import { summarizeShift } from '../src/services/shifts.js';
@@ -765,6 +769,72 @@ describe('الأصناف والولاء والعمولات والتقارير', 
     const text = JSON.stringify(body);
     assert.ok(!/quantity|costPrice|unitCost/.test(text), 'مفيش أعداد ولا تكلفة');
     assert.ok(body.products.every((piece: any) => piece.colors.length > 0 && ['top', 'bottom', 'layer', 'suit', 'shoes', 'extra'].includes(piece.slot)));
+  });
+
+  it('الطقم على موديل: مقفول من غير مفتاح، صورة واحدة لكل طقم، وحد يومي', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+    const asked: any[] = [];
+    const service = http.createServer((req, res) => {
+      if (req.method === 'GET') return res.writeHead(200, { 'content-type': 'image/png' }).end(png);
+      let raw = '';
+      req.on('data', (chunk) => (raw += chunk));
+      req.on('end', () => {
+        asked.push({ key: req.headers['x-goog-api-key'], body: JSON.parse(raw) });
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ output_image: { mime_type: 'image/png', data: png.toString('base64') } }));
+      });
+    });
+    await new Promise<void>((resolve) => service.listen(0, resolve));
+    const mock = `http://127.0.0.1:${(service.address() as AddressInfo).port}`;
+    process.env.TRYON_API_URL = `${mock}/interactions`;
+    try {
+      const piece = async (code: string, category: string, image: string | null) => {
+        const made = await makeModel(code, 400, 3);
+        const { id } = await prisma.category.upsert({ where: { name: category }, create: { name: category }, update: {} });
+        await prisma.product.update({ where: { id: made.id }, data: { categoryId: id, images: image ? [image] : [] } });
+        return made.id;
+      };
+      const shirt = await piece('TRY-SHIRT', 'قمصان', `${mock}/shirt.png`);
+      const shirt2 = await piece('TRY-SHIRT2', 'قمصان', `${mock}/shirt2.png`);
+      const trousers = await piece('TRY-PANTS', 'بناطيل', `${mock}/pants.png`);
+      const bare = await piece('TRY-SHORT', 'شورتات', null);
+      const look = (ids: string[]) => call(null, '/api/showroom/look', { ids });
+
+      assert.equal((await call(null, '/api/showroom')).data.tryOn, false);
+      assert.equal((await look([shirt, trousers])).status, 404, 'مقفول لحد ما المحل يشغّله');
+      assert.equal((await call(cashier, '/api/settings/tryon')).status, 403);
+      assert.equal((await call(admin, '/api/settings/tryon', { enabled: true, model: 'gemini-nano-banana-2.1', figure: 'man', dailyLimit: 2 }, 'PUT')).status, 400, 'مفيش تشغيل من غير مفتاح');
+      const saved = await call(admin, '/api/settings/tryon', { enabled: true, apiKey: 'test-key', model: 'gemini-nano-banana-2.1', figure: 'man', dailyLimit: 2 }, 'PUT');
+      assert.equal(saved.status, 200);
+      assert.ok(saved.data.hasApiKey && !('apiKey' in saved.data), 'المفتاح مبيرجعش');
+      assert.equal((await call(null, '/api/showroom')).data.tryOn, true);
+
+      const first = await look([trousers, shirt]);
+      assert.equal(first.status, 200);
+      assert.match(first.data.image, /\/uploads\/looks\/[a-f0-9]{32}\.png$/);
+      assert.equal(asked.length, 1);
+      assert.equal(asked[0].key, 'test-key');
+      assert.equal(asked[0].body.input.filter((part: any) => part.type === 'image').length, 2);
+      assert.match(asked[0].body.input[0].text, /Image 1: the shirt or top\. Image 2: the trousers/);
+      assert.equal((await fetch(first.data.image)).status, 200, 'الصورة محفوظة وبتتفتح');
+
+      const again = await look([shirt, trousers]);
+      assert.equal(again.data.image, first.data.image);
+      assert.equal(asked.length, 1, 'نفس الطقم مبيتدفعش فيه مرتين');
+
+      assert.equal((await look([shirt, shirt2])).status, 400, 'قميصين مش طقم');
+      assert.equal((await look([shirt, bare])).status, 422, 'قطعة من غير صورة');
+      assert.equal((await look([shirt2, trousers])).status, 200);
+      const over = await look([shirt2]);
+      assert.equal(over.status, 429, 'الحد اليومي');
+      assert.equal(asked.length, 2);
+      assert.equal((await call(admin, '/api/settings/tryon')).data.today, 2);
+    } finally {
+      service.close();
+      delete process.env.TRYON_API_URL;
+      await setSetting('tryon', { enabled: false, apiKey: '', model: 'gemini-nano-banana-2.1', figure: 'man', dailyLimit: 100 });
+      const looks = await prisma.lookImage.findMany();
+      for (const row of looks) await fs.rm(path.join(UPLOADS_DIR, row.image.replace('/uploads/', '')), { force: true });
+    }
   });
 
   it('مرتجع صنف واحد من فاتورة فيها صنفين: المخزون يرجع، الدرج ينقص، والسبب يتسجل', async () => {

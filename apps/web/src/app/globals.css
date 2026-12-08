@@ -194,6 +194,14 @@ input[type='number']::-webkit-inner-spin-button {
 .animate-fade {
   animation: fade 0.15s ease-out;
 }
+@keyframes slide {
+  from {
+    transform: translateX(-120%);
+  }
+  to {
+    transform: translateX(320%);
+  }
+}
 @keyframes thread {
   from {
     transform: scaleY(0);

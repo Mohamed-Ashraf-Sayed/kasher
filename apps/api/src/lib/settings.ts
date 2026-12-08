@@ -96,6 +96,17 @@ export interface AttendanceSettings {
   graceMinutes: number;
 }
 
+/** The picture of a model wearing the outfit a customer put together on the shop's touch screen. */
+export interface TryOnSettings {
+  enabled: boolean;
+  /** The shop's own key at the image service; each new picture is charged to it. */
+  apiKey: string;
+  model: string;
+  figure: 'man' | 'woman';
+  /** New pictures allowed in one day. A set already pictured is served from the saved copy and is not counted. */
+  dailyLimit: number;
+}
+
 const defaults = {
   store: { name: 'VERO', phone: '', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0, monthlyTarget: 100000, fastSellPieces: 5, lowModelPieces: 5, staleDays: 15 } as StoreSettings,
   permissions: { cashierMaxDiscountPercent: 10, cashierCanRefund: true, cashierCanCancelOrders: false } as PermissionSettings,
@@ -119,6 +130,7 @@ const defaults = {
   } as LoyaltySettings,
   accounts: { safe: null, CARD: null, WALLET: null, INSTAPAY: null } as AccountSettings,
   attendance: { deviceSerials: [], graceMinutes: 10 } as AttendanceSettings,
+  tryon: { enabled: false, apiKey: '', model: 'gemini-nano-banana-2.1', figure: 'man', dailyLimit: 100 } as TryOnSettings,
   woo: { enabled: false, url: '', consumerKey: '', consumerSecret: '', webhookSecret: '' } as WooSettings,
 };
 

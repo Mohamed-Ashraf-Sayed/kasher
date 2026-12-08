@@ -39,7 +39,7 @@ settingsRouter.put('/settings/store', requireCan('settings'), async (req, res) =
   res.json(body);
 });
 
-settingsRouter.use(['/settings/woo', '/woo', '/sync', '/api-keys'], requireCan('settings'));
+settingsRouter.use(['/settings/woo', '/settings/tryon', '/woo', '/sync', '/api-keys'], requireCan('settings'));
 
 async function wooView() {
   const { consumerSecret, ...rest } = await getSetting('woo');
@@ -69,6 +69,36 @@ settingsRouter.put('/settings/woo', async (req, res) => {
     webhookSecret: current.webhookSecret || crypto.randomBytes(24).toString('hex'),
   });
   res.json(await wooView());
+});
+
+async function tryOnView() {
+  const { apiKey, ...rest } = await getSetting('tryon');
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const [today, saved] = await Promise.all([prisma.lookImage.count({ where: { createdAt: { gte: start } } }), prisma.lookImage.count()]);
+  return { ...rest, hasApiKey: Boolean(apiKey), today, saved };
+}
+
+settingsRouter.get('/settings/tryon', async (_req, res) => {
+  res.json(await tryOnView());
+});
+
+settingsRouter.put('/settings/tryon', async (req, res) => {
+  const body = z
+    .object({
+      enabled: z.boolean(),
+      // Empty means "keep the saved key".
+      apiKey: z.string().trim().max(200).optional(),
+      model: z.string().trim().regex(/^[a-z0-9.-]{3,60}$/, 'اسم النموذج غير صحيح'),
+      figure: z.enum(['man', 'woman']),
+      dailyLimit: z.number().int().min(1).max(2000),
+    })
+    .parse(req.body);
+  const current = await getSetting('tryon');
+  const apiKey = body.apiKey || current.apiKey;
+  if (body.enabled && !apiKey) throw new HttpError(400, 'أدخل مفتاح خدمة الصور قبل التشغيل');
+  await setSetting('tryon', { ...body, apiKey });
+  res.json(await tryOnView());
 });
 
 const wooCall = async <T>(action: () => Promise<T>) => {

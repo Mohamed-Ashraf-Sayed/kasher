@@ -416,6 +416,16 @@ model Setting {
   value Json
 }
 
+// One generated picture of a model wearing a chosen set of pieces, kept so the same set is never paid for twice.
+model LookImage {
+  key        String   @id
+  productIds String[]
+  image      String
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+}
+
 model ApiKey {
   id         String    @id @default(cuid())
   name       String

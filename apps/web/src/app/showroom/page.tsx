@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
-import { Check, RotateCcw, Shirt, Shuffle, Sparkles, X } from 'lucide-react';
-import { fetcher } from '@/lib/api';
+import { Check, Maximize2, RotateCcw, Shirt, Shuffle, Sparkles, UserRound, X } from 'lucide-react';
+import { api, ApiError, fetcher } from '@/lib/api';
 import { egp, num, sum } from '@/lib/format';
 
 type Slot = 'top' | 'bottom' | 'layer' | 'suit' | 'shoes' | 'extra';
@@ -45,7 +45,7 @@ function Photo({ piece, className }: { piece: Piece; className?: string }) {
 const pick = <T,>(list: T[]) => list[Math.floor(Math.random() * list.length)];
 
 export default function ShowroomPage() {
-  const { data, error } = useSWR<{ store: { name: string }; products: Piece[] }>('/showroom', fetcher, { refreshInterval: 60_000 });
+  const { data, error } = useSWR<{ store: { name: string }; tryOn?: boolean; products: Piece[] }>('/showroom', fetcher, { refreshInterval: 60_000 });
   const pieces = useMemo(() => data?.products ?? [], [data]);
   const [tab, setTab] = useState<'browse' | 'look'>('browse');
   const [section, setSection] = useState('');
@@ -53,6 +53,11 @@ export default function ShowroomPage() {
   const [mode, setMode] = useState<'casual' | 'suit'>('casual');
   const [look, setLook] = useState<Look>({});
   const [asking, setAsking] = useState(false);
+  /** Pictures of a model wearing a set, by the set's pieces; a set pictured once shows at once the next time. */
+  const [shots, setShots] = useState<Record<string, string>>({});
+  const [shooting, setShooting] = useState<string | null>(null);
+  const [shotError, setShotError] = useState<{ key: string; text: string } | null>(null);
+  const [zoomed, setZoomed] = useState(false);
 
   const sections = useMemo(() => [...new Set(pieces.map((piece) => piece.section))], [pieces]);
   const visible = section ? pieces.filter((piece) => piece.section === section) : pieces;
@@ -64,6 +69,23 @@ export default function ShowroomPage() {
   const slots = SLOTS[mode].filter((slot) => bySlot[slot]?.length);
   const chosen = slots.map((slot) => look[slot]).filter((piece): piece is Piece => Boolean(piece));
   const total = sum(chosen, (piece) => piece.price);
+  const lookKey = chosen.map((piece) => piece.id).sort().join(',');
+  const shot = shots[lookKey];
+  const canShoot = Boolean(data?.tryOn) && chosen.length > 0 && chosen.every((piece) => piece.image);
+
+  async function shoot() {
+    const key = lookKey;
+    setShooting(key);
+    setShotError(null);
+    try {
+      const { image } = await api<{ image: string }>('/showroom/look', { method: 'POST', body: { ids: chosen.map((piece) => piece.id) } });
+      setShots((current) => ({ ...current, [key]: image }));
+    } catch (failure) {
+      setShotError({ key, text: failure instanceof ApiError && failure.status !== 0 ? failure.message : 'تعذر الاتصال، حاول مرة أخرى' });
+    } finally {
+      setShooting((current) => (current === key ? null : current));
+    }
+  }
 
   function reset() {
     setTab('browse');
@@ -72,6 +94,8 @@ export default function ShowroomPage() {
     setLook({});
     setMode('casual');
     setAsking(false);
+    setZoomed(false);
+    setShotError(null);
   }
 
   // A customer walks away without tidying up: after two quiet minutes the screen starts over for the next one.
@@ -230,7 +254,7 @@ export default function ShowroomPage() {
             ))}
           </section>
 
-          <aside className="flex shrink-0 flex-col border-line bg-surface p-5 max-lg:max-h-[45dvh] max-lg:border-t lg:w-[25rem] lg:border-s" aria-label="طقمك">
+          <aside className="flex shrink-0 flex-col border-line bg-surface p-5 max-lg:max-h-[45dvh] max-lg:border-t lg:w-[27rem] lg:border-s" aria-label="طقمك">
             <div className="flex items-center justify-between">
               <h2 className="text-xl font-bold">طقمك</h2>
               <button type="button" onClick={surprise} className="flex h-12 items-center gap-2 rounded-tag px-4 text-base font-semibold text-denim ring-1 ring-denim/40">
@@ -242,14 +266,43 @@ export default function ShowroomPage() {
               <p className="m-auto max-w-56 text-center text-lg text-muted">اختر قطعة من كل صف وشاهد الطقم كاملًا هنا</p>
             ) : (
               <>
-                <div className="mt-4 flex min-h-0 flex-1 flex-col gap-1 overflow-hidden rounded-card ring-1 ring-line">
-                  {chosen
-                    .filter((piece) => piece.slot !== 'extra' && piece.slot !== 'layer')
-                    .map((piece) => (
-                      <Photo key={piece.id} piece={piece} className={`min-h-0 w-full ${piece.slot === 'shoes' ? 'flex-[3] !object-center' : piece.slot === 'suit' ? 'flex-[9]' : piece.slot === 'bottom' ? 'flex-[5] !object-center' : 'flex-[5]'}`} />
-                    ))}
+                <div className="relative mt-4 flex min-h-0 flex-1 flex-col gap-1 overflow-hidden rounded-card bg-subtle ring-1 ring-line">
+                  {shot ? (
+                    <button type="button" aria-label="كبّر صورة الطقم" onClick={() => setZoomed(true)} className="relative size-full">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={shot} alt="الطقم على موديل" draggable={false} className="size-full object-contain" />
+                      <span className="absolute top-3 left-3 grid size-11 place-items-center rounded-full bg-denim-deep/70 text-white">
+                        <Maximize2 className="size-5" />
+                      </span>
+                    </button>
+                  ) : (
+                    chosen
+                      .filter((piece) => piece.slot !== 'extra' && piece.slot !== 'layer')
+                      .map((piece) => (
+                        <Photo key={piece.id} piece={piece} className={`min-h-0 w-full ${piece.slot === 'shoes' ? 'flex-[3] !object-center' : piece.slot === 'suit' ? 'flex-[9]' : piece.slot === 'bottom' ? 'flex-[5] !object-center' : 'flex-[5]'}`} />
+                      ))
+                  )}
+                  {shooting === lookKey && (
+                    <div className="absolute inset-0 grid place-items-center bg-denim-deep/75 p-6 text-center text-white" role="status">
+                      <div>
+                        <UserRound className="mx-auto size-12 animate-pulse" />
+                        <p className="mt-3 text-xl font-bold">يجري تجهيز صورة الطقم</p>
+                        <p className="mt-1 text-base text-white/80">تظهر خلال ثوانٍ</p>
+                        <span className="mx-auto mt-4 block h-1.5 w-40 overflow-hidden rounded-full bg-white/25">
+                          <span className="block h-full w-1/3 animate-[slide_1.4s_ease-in-out_infinite] rounded-full bg-white motion-reduce:animate-none" />
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <ul className="mt-3 max-h-[34%] shrink-0 space-y-2 overflow-y-auto">
+                {canShoot && !shot && (
+                  <button type="button" disabled={shooting === lookKey} onClick={shoot} className="mt-3 flex h-14 shrink-0 items-center justify-center gap-2 rounded-card text-lg font-bold text-denim ring-2 ring-denim active:bg-denim-soft disabled:opacity-50">
+                    <UserRound className="size-6" />
+                    شاهد الطقم على موديل
+                  </button>
+                )}
+                {shotError?.key === lookKey && !shot && <p className="mt-2 shrink-0 text-center text-base text-selvedge" role="alert">{shotError.text}</p>}
+                <ul className="mt-3 max-h-[26%] shrink-0 space-y-2 overflow-y-auto">
                   {chosen.map((piece) => (
                     <li key={piece.id} className="flex items-center gap-3">
                       <Photo piece={piece} className="size-12 shrink-0 rounded-tag" />
@@ -322,6 +375,16 @@ export default function ShowroomPage() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {zoomed && shot && (
+        <div className="fixed inset-0 z-20 grid place-items-center bg-denim-deep/85 p-6" role="dialog" aria-modal aria-label="صورة الطقم" onClick={() => setZoomed(false)}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={shot} alt="الطقم على موديل" draggable={false} className="max-h-full max-w-full rounded-card shadow-lift" />
+          <button type="button" aria-label="إغلاق" className="absolute top-6 left-6 grid size-14 place-items-center rounded-full bg-white text-denim-deep">
+            <X className="size-6" />
+          </button>
         </div>
       )}
 
