@@ -231,6 +231,7 @@ export async function buildJournal(): Promise<Entry[]> {
     post(`sale-${sale.id}`, sale.createdAt, credit > 0 ? 'فاتورة استبدال' : 'فاتورة بيع', `فاتورة ${saleNo(sale.seq)}${sale.customerName ? ` — ${sale.customerName}` : ''}`, parts);
   }
 
+  const REFUND_BY: Record<string, string> = { CASH: 'كاش', CARD: 'فيزا', WALLET: 'محفظة', INSTAPAY: 'إنستاباي', CREDIT: 'على حساب العميل' };
   for (const entry of saleReturns) {
     const amount = Number(entry.amount);
     const vat = Number(entry.sale.total) > 0 ? money((amount * Number(entry.sale.vat)) / Number(entry.sale.total)) : 0;
@@ -240,7 +241,7 @@ export async function buildJournal(): Promise<Entry[]> {
         : entry.method === 'CREDIT'
           ? [['CUSTOMERS', -amount]]
           : take(entry.sale.id, 'SALE_REFUND', -amount, true);
-    post(`sale-return-${entry.id}`, entry.createdAt, 'مرتجع بيع', `مرتجع من فاتورة ${saleNo(entry.sale.seq)}${entry.reason ? ` — ${entry.reason}` : ''}`, [
+    post(`sale-return-${entry.id}`, entry.createdAt, entry.exchangeSaleId ? 'رد فرق استبدال' : 'مرتجع بيع', `${entry.exchangeSaleId ? 'رد فرق استبدال' : 'مرتجع'} من فاتورة ${saleNo(entry.sale.seq)} — ${REFUND_BY[entry.method] ?? entry.method}${entry.reason ? ` — ${entry.reason}` : ''}`, [
       ['SALES_RETURNS', amount - vat],
       ['VAT', vat],
       ...from,

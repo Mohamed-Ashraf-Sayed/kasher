@@ -837,6 +837,49 @@ describe('الأصناف والولاء والعمولات والتقارير', 
     }
   });
 
+  it('استبدال صنف بصنف أرخص: الفرق يترد كاش أو إنستاباي، ويظهر في الفاتورة والوردية وتقرير اليوم', async () => {
+    if (!(await call(cashier, '/api/shifts/current')).data) await call(cashier, '/api/shifts/open', { openingCash: 0 });
+    const shiftId = (await call(cashier, '/api/shifts/current')).data.id;
+    const dear = await makeModel('EX-DEAR', 500, 4);
+    const cheap = await makeModel('EX-CHEAP', 300, 4);
+    const sell = async () => (await call(cashier, '/api/sales', { items: [{ variantId: dear.M.id, quantity: 1 }], paymentMethod: 'CASH' })).data;
+    const before = await summarizeShift(shiftId);
+
+    const first = await sell();
+    const byTransfer = await call(cashier, `/api/sales/${first.id}/exchange`, {
+      returns: [{ itemId: first.items[0].id, quantity: 1 }],
+      items: [{ variantId: cheap.M.id, quantity: 1 }],
+      paymentMethod: 'CASH',
+      refundMethod: 'INSTAPAY',
+      reason: 'المقاس غير مناسب',
+    });
+    assert.equal(byTransfer.status, 201);
+    assert.deepEqual([byTransfer.data.credit, Number(byTransfer.data.sale.total), byTransfer.data.refundDue], [500, 0, 200]);
+    const took = byTransfer.data.sale.tookBack;
+    assert.deepEqual([Number(took.amount), took.method, took.sale.seq, took.pieces], [200, 'INSTAPAY', first.seq, 1]);
+    assert.deepEqual(took.items, [{ name: 'موديل EX-DEAR', color: 'أسود', size: 'M', quantity: 1, value: 500 }]);
+
+    const second = await sell();
+    const byCash = await call(cashier, `/api/sales/${second.id}/exchange`, { returns: [{ itemId: second.items[0].id, quantity: 1 }], items: [{ variantId: cheap.L.id, quantity: 1 }], paymentMethod: 'CASH', refundMethod: 'CASH' });
+    assert.equal(byCash.data.sale.tookBack.method, 'CASH');
+
+    const after = await summarizeShift(shiftId);
+    assert.equal(after.refunds.byMethod.INSTAPAY - before.refunds.byMethod.INSTAPAY, 200);
+    assert.equal(after.refunds.byMethod.CASH - before.refunds.byMethod.CASH, 200);
+    assert.equal(after.exchanges.count - before.exchanges.count, 2);
+    assert.equal(after.exchanges.value - before.exchanges.value, 600);
+    // Two cash sales of 500 came in; only the cash refund left the drawer.
+    assert.equal(after.expectedCash - before.expectedCash, 1000 - 200);
+
+    const original = (await call(cashier, `/api/sales?q=${first.seq}`)).data.find((sale: any) => sale.id === first.id);
+    if (original) assert.equal(original.returns.at(-1).exchangeSale.seq, byTransfer.data.sale.seq);
+    const day = (await call(admin, `/api/reports/daily?date=${new Date().toLocaleDateString('en-CA')}`)).data;
+    assert.ok(day.exchanges.count >= 2);
+    assert.ok(day.refunds.byMethod.find((row: any) => row.key === 'INSTAPAY').total >= 200);
+    const journal = await call(admin, '/api/accounting/journal');
+    if (journal.status === 200) assert.ok(JSON.stringify(journal.data).includes('رد فرق استبدال'), 'القيد باسمه في اليومية');
+  });
+
   it('مرتجع صنف واحد من فاتورة فيها صنفين: المخزون يرجع، الدرج ينقص، والسبب يتسجل', async () => {
     if (!(await call(cashier, '/api/shifts/current')).data) await call(cashier, '/api/shifts/open', { openingCash: 0 });
     const stock = async (id: string) => (await prisma.variant.findUniqueOrThrow({ where: { id } })).quantity;

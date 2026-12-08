@@ -227,6 +227,8 @@ model Sale {
   shift          Shift?        @relation(fields: [shiftId], references: [id])
   items          SaleItem[]
   returns        SaleReturn[]
+  // What the customer handed back to get this invoice, when it is an exchange.
+  tookBack       SaleReturn?   @relation("ExchangeReturn")
   payments       SalePayment[]
 
   @@index([createdAt])
@@ -278,6 +280,11 @@ model SaleReturn {
   reason    String?
   // How many pieces came back on this return.
   pieces    Int           @default(0)
+  // The pieces themselves, as printed on the exchange invoice: name, colour, size, quantity, value.
+  items     Json?
+  // The invoice the customer left with when this was an exchange.
+  exchangeSaleId String?  @unique
+  exchangeSale   Sale?    @relation("ExchangeReturn", fields: [exchangeSaleId], references: [id], onDelete: SetNull)
   createdAt DateTime      @default(now())
 
   @@index([createdAt])

@@ -56,16 +56,16 @@ export async function bankPayments(tx: Tx, parts: PaymentPart[], input: { note: 
 /** Hand money back for returned pieces, by the given method, and take back the points those pieces earned. */
 export async function recordRefund(
   tx: Tx,
-  input: { sale: { id: string; seq: number; customerId: string | null; pointsEarned: number; total: unknown }; amount: number; method: PaymentMethod; shiftId: string; user: AuthUser; reason?: string; pieces?: number },
+  input: { sale: { id: string; seq: number; customerId: string | null; pointsEarned: number; total: unknown }; amount: number; method: PaymentMethod; shiftId: string; user: AuthUser; reason?: string; pieces?: number; items?: object[]; exchangeSaleId?: string },
 ) {
   if (input.amount < 0) return;
   if (input.method === 'CREDIT' && !input.sale.customerId) throw new HttpError(400, 'الفاتورة دي مش على حساب عميل');
   // Every return leaves a record, with its reason, even when no money moves (an even exchange).
   await tx.saleReturn.create({
-    data: { saleId: input.sale.id, shiftId: input.shiftId, userId: input.user.id, amount: input.amount, method: input.method, reason: input.reason || null, pieces: input.pieces ?? 0 },
+    data: { saleId: input.sale.id, shiftId: input.shiftId, userId: input.user.id, amount: input.amount, method: input.method, reason: input.reason || null, pieces: input.pieces ?? 0, items: input.items, exchangeSaleId: input.exchangeSaleId },
   });
   if (input.amount === 0) return;
-  await postByMethod(tx, input.method, { amount: -input.amount, kind: 'SALE_REFUND', note: `مرتجع من فاتورة رقم ${input.sale.seq}`, refId: input.sale.id, userId: input.user.id });
+  await postByMethod(tx, input.method, { amount: -input.amount, kind: 'SALE_REFUND', note: `${input.exchangeSaleId ? 'رد فرق استبدال' : 'مرتجع'} من فاتورة رقم ${input.sale.seq}`, refId: input.sale.id, userId: input.user.id });
   if (input.sale.customerId && input.sale.pointsEarned > 0 && Number(input.sale.total) > 0) {
     const lost = Math.min(input.sale.pointsEarned, Math.round((input.sale.pointsEarned * input.amount) / Number(input.sale.total)));
     await movePoints(tx, { customerId: input.sale.customerId, points: -lost, kind: 'RETURN', saleId: input.sale.id, note: `مرتجع من فاتورة رقم ${input.sale.seq}`, userId: input.user.id });

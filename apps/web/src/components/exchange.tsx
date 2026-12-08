@@ -21,21 +21,24 @@ interface Props {
   defaultMethod?: PaymentMethod;
   /** Online exchange: the difference is collected on delivery, so there is a shipping fee and no payment method. */
   online?: boolean;
-  submit: (items: { variantId: string; quantity: number }[], method: PaymentMethod, shippingFee: number) => Promise<unknown>;
+  submit: (items: { variantId: string; quantity: number }[], method: PaymentMethod, shippingFee: number, refundMethod: PaymentMethod) => Promise<unknown>;
+  /** Ways the leftover value may go back to the customer (store exchanges). */
+  refundMethods?: PaymentMethod[];
   onClose: () => void;
-  onDone: () => void;
+  onDone: (result: unknown) => void;
 }
 
 const methods: PaymentMethod[] = ['CASH', 'CARD', 'INSTAPAY', 'WALLET'];
 
 /** Swap returned pieces for other pieces. The returned value is credit on the new invoice. */
-export function ExchangeModal({ credit, defaultMethod = 'CASH', online, submit, onClose, onDone }: Props) {
+export function ExchangeModal({ credit, defaultMethod = 'CASH', online, submit, refundMethods = methods, onClose, onDone }: Props) {
   const notify = useToast();
   const { busy, run } = useAction();
   const [lines, setLines] = useState<NewLine[]>([]);
   const [searching, setSearching] = useState(false);
   const [choosing, setChoosing] = useState<Product | null>(null);
   const [method, setMethod] = useState<PaymentMethod>(defaultMethod);
+  const [refundMethod, setRefundMethod] = useState<PaymentMethod>('CASH');
   const [shipping, setShipping] = useState('');
   const shippingFee = online ? Number(shipping) || 0 : 0;
 
@@ -69,10 +72,10 @@ export function ExchangeModal({ credit, defaultMethod = 'CASH', online, submit, 
 
   async function confirm() {
     const done = await run(
-      () => submit(lines.map((line) => ({ variantId: line.variant.id, quantity: line.quantity })), method, shippingFee),
+      () => submit(lines.map((line) => ({ variantId: line.variant.id, quantity: line.quantity })), method, shippingFee, refundMethod),
       online ? 'اتسجّل طلب الاستبدال' : 'اتسجّل الاستبدال',
     );
-    if (done) onDone();
+    if (done) onDone(done);
   }
 
   if (searching) return <ProductPicker title="القطعة البديلة" onClose={() => setSearching(false)} onPick={(product) => (setSearching(false), setChoosing(product))} />;
@@ -100,7 +103,7 @@ export function ExchangeModal({ credit, defaultMethod = 'CASH', online, submit, 
         <>
           <Button onClick={onClose}>إلغاء</Button>
           <Button variant="primary" busy={busy} disabled={lines.length === 0} onClick={confirm}>
-            {toPay > 0 ? `استبدل — ${online ? 'يتحصّل' : 'العميل يدفع'} ${egp(toPay)}` : toRefund > 0 ? `استبدل — ردّ ${egp(toRefund)}` : 'استبدل'}
+            {toPay > 0 ? `استبدل — ${online ? 'يتحصّل' : 'العميل يدفع'} ${egp(toPay)}` : toRefund > 0 ? `استبدل — ردّ ${egp(toRefund)}${online ? '' : ` ${paymentLabels[refundMethod]}`}` : 'استبدل'}
           </Button>
         </>
       }
@@ -159,6 +162,25 @@ export function ExchangeModal({ credit, defaultMethod = 'CASH', online, submit, 
               مصاريف شحن البديل
               <input type="number" min={0} dir="ltr" placeholder="0" value={shipping} onChange={(event) => setShipping(event.target.value)} className="num h-9 w-24 rounded-tag border border-line bg-surface px-2 text-center focus:border-denim focus:outline-none" />
             </label>
+          )}
+          {toRefund > 0 && toPay === 0 && !online && (
+            <div className="mt-3">
+              <p className="mb-1.5 text-sm font-medium">طريقة رد الفرق للعميل</p>
+              <div className="grid grid-cols-4 gap-1" role="group" aria-label="طريقة رد الفرق">
+                {refundMethods.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={refundMethod === value}
+                    onClick={() => setRefundMethod(value)}
+                    className={cx('h-9 rounded-tag border text-sm font-medium transition-colors', refundMethod === value ? 'border-denim bg-denim-soft text-denim' : 'border-line text-muted hover:border-denim')}
+                  >
+                    {paymentLabels[value]}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1.5 text-sm text-muted">{refundMethod === 'CASH' ? 'يُخصم من درج الوردية' : refundMethod === 'CREDIT' ? 'يُضاف إلى حساب العميل' : `يُحوَّل للعميل ويُخصم من حساب ${paymentLabels[refundMethod]}، ولا يخرج من الدرج`}</p>
+            </div>
           )}
           {toPay > 0 && !online && (
             <div className="mt-3 grid grid-cols-4 gap-1" role="group" aria-label="طريقة دفع الفرق">

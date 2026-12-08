@@ -188,14 +188,38 @@ function drawReceipt(sale: ReceiptSale, store: StoreSettings | undefined, paper:
     y += px(10);
   }
 
+  // Exchange: the pieces that came back, their value, and where the difference went.
+  if (totals.exchange) {
+    y += px(6);
+    line(2);
+    y += px(10);
+    text(`استبدال من فاتورة ${totals.exchange.from}`, width / 2, 'center', 22, 800);
+    y += px(34);
+    for (const piece of totals.exchange.pieces) {
+      text(`مرتجع: ${piece.name}`, right - px(10), 'right', 19, 600, inner - px(130));
+      text(money(piece.value), left + px(10), 'left', 19, 600);
+      y += px(28);
+      text(`${piece.color} / ${piece.size} × ${piece.quantity}`, right - px(10), 'right', 17, 400, inner - px(130));
+      y += px(28);
+    }
+    text('قيمة المرتجع', right - px(10), 'right', 20, 700);
+    text(money(totals.exchange.credit), left + px(10), 'left', 20, 700);
+    y += px(32);
+    text(totals.exchange.settle, width / 2, 'center', 22, 800);
+    y += px(34);
+    line(2);
+    y += px(8);
+  }
+
   // The three figures, centred and heavy.
   y += px(10);
   for (const [label, value] of [
     ['إجمالي الفاتورة', totals.listTotal],
     ['الخصم', totals.discount],
+    ...(totals.usedCredit > 0 ? ([['رصيد المرتجع', -totals.usedCredit]] as const) : []),
     ['صافي المبلغ', totals.net],
   ] as const) {
-    text(`${label}: ${money(value)}`, width / 2, 'center', 30, 800);
+    text(`${label}: ${value < 0 ? '− ' : ''}${money(Math.abs(value))}`, width / 2, 'center', 30, 800);
     y += px(44);
   }
   if (totals.change > 0) {

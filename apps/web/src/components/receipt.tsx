@@ -10,7 +10,7 @@ import type { Sale, StoreSettings } from '@/lib/types';
 export type ReceiptSale = Pick<
   Sale,
   'seq' | 'createdAt' | 'items' | 'subtotal' | 'discount' | 'couponCode' | 'exchangeCredit' | 'total' | 'vat' | 'paid' | 'paymentMethod' | 'customerName' | 'customerPhone'
-> & { cashier: { name: string }; payments?: Sale['payments']; pointsDiscount?: string; pointsEarned?: number };
+> & { cashier: { name: string }; payments?: Sale['payments']; pointsDiscount?: string; pointsEarned?: number; tookBack?: Sale['tookBack'] };
 
 const dateFormat = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' });
 const timeFormat = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' });
@@ -38,13 +38,28 @@ export function receiptTotals(sale: ReceiptSale, store?: StoreSettings) {
   const payment = parts.length === 1 ? paymentLabels[parts[0].method] : parts.map((part) => `${paymentLabels[part.method]} ${receiptMoney(part.amount)}`).join(' + ');
   const change = Number(sale.paid) - net;
   const returnDays = store?.returnDays ?? 14;
+  const usedCredit = Number(sale.exchangeCredit) || 0;
+  // An exchange invoice says what came back, what it was worth, and where the difference went.
+  const back = sale.tookBack;
+  const refunded = Number(back?.amount ?? 0);
+  const exchange = back
+    ? {
+        from: saleNumber(back.sale.seq),
+        pieces: back.items ?? [],
+        credit: Number(sale.exchangeCredit) + refunded,
+        settle: refunded > 0 ? `مردود للعميل ${paymentLabels[back.method]}: ${receiptMoney(refunded)}` : net > 0 ? `فرق مدفوع من العميل: ${receiptMoney(net)}` : 'استبدال بنفس القيمة',
+      }
+    : null;
   return {
+    exchange,
     pieces,
     listTotal,
     lineDiscounts,
     net,
-    /** Every reduction together: on pieces, on the invoice, by points and by exchange credit. */
-    discount: Math.max(0, listTotal - net),
+    /** Every reduction together: on pieces, on the invoice and by points. */
+    discount: Math.max(0, listTotal - net - usedCredit),
+    /** Value of returned pieces that paid for part of this invoice. */
+    usedCredit,
     payment,
     change: change > 0.009 ? change : 0,
     customer: sale.customerName || 'عميل نقدي',
@@ -129,9 +144,31 @@ export function Receipt({ sale, store }: { sale: ReceiptSale; store: StoreSettin
         </tbody>
       </table>
 
+      {totals.exchange && (
+        <div className="mt-3 border-2 border-black px-2 py-2 text-[12px]">
+          <p className="text-center text-[13px] font-bold">
+            استبدال من فاتورة <bdo dir="ltr" className="num">{totals.exchange.from}</bdo>
+          </p>
+          {totals.exchange.pieces.map((piece, index) => (
+            <p key={index} className="mt-1 flex justify-between gap-2">
+              <span className="min-w-0">
+                مرتجع: {piece.name} — {piece.color} / <bdo dir="ltr">{piece.size}</bdo> × <span className="num">{piece.quantity}</span>
+              </span>
+              <span className="num shrink-0 font-semibold">{receiptMoney(piece.value)}</span>
+            </p>
+          ))}
+          <p className="mt-1.5 flex justify-between gap-2 border-t border-black/50 pt-1.5 font-semibold">
+            <span>قيمة المرتجع</span>
+            <span className="num">{receiptMoney(totals.exchange.credit)}</span>
+          </p>
+          <p className="mt-1 text-center text-[13px] font-bold">{totals.exchange.settle}</p>
+        </div>
+      )}
+
       <dl className="mt-4 space-y-1 text-center text-[17px] font-bold">
         <Total label="إجمالي الفاتورة" value={receiptMoney(totals.listTotal)} />
         <Total label="الخصم" value={receiptMoney(totals.discount)} />
+        {totals.usedCredit > 0 && <Total label="رصيد المرتجع" value={`− ${receiptMoney(totals.usedCredit)}`} />}
         <Total label="صافي المبلغ" value={receiptMoney(totals.net)} />
       </dl>
       {totals.change > 0 && (

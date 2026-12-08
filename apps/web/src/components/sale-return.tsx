@@ -4,10 +4,12 @@ import { useState } from 'react';
 import useSWR from 'swr';
 import { api, fetcher } from '@/lib/api';
 import { egp, formatDateTime, num, paymentLabels, saleNumber, sum } from '@/lib/format';
-import type { ReturnSettings, Sale } from '@/lib/types';
+import type { PaymentMethod, ReturnSettings, Sale, StoreSettings } from '@/lib/types';
 import { useCan } from '@/components/shell';
-import { Minus, Plus } from 'lucide-react';
-import { Button, Input, Modal, Select, useAction } from '@/components/ui';
+import { Minus, Plus, Printer } from 'lucide-react';
+import { Button, Input, Modal, Select, cx, useAction, useToast } from '@/components/ui';
+import { Receipt } from '@/components/receipt';
+import { printReceipt, printerSettings } from '@/lib/printer';
 import { ExchangeModal } from '@/components/exchange';
 
 /** Why this invoice cannot be refunded or exchanged under the shop's terms; empty when it can. */
@@ -35,6 +37,13 @@ export function SaleModal({ sale, onClose, onChanged }: { sale: Sale; onClose: (
   // A discounted invoice refunds what was actually paid for each piece.
   const paidRatio = Number(sale.subtotal) > 0 ? (Number(sale.subtotal) - Number(sale.discount)) / Number(sale.subtotal) : 1;
   const [exchanging, setExchanging] = useState(false);
+  /** The exchange invoice just made, shown so it can be printed and handed over. */
+  const [exchanged, setExchanged] = useState<Sale | null>(null);
+  const notify = useToast();
+  const { data: store } = useSWR<StoreSettings>('/settings/store', fetcher);
+  // Money goes back in cash or by transfer, whichever the customer takes; on account only when the invoice was on account.
+  const refundMethods: PaymentMethod[] = ['CASH', 'INSTAPAY', 'WALLET', 'CARD', ...(sale.paymentMethod === 'CREDIT' ? (['CREDIT'] as PaymentMethod[]) : [])];
+  const [refundBy, setRefundBy] = useState<PaymentMethod>(sale.paymentMethod);
   const [reasonKind, setReasonKind] = useState('');
   const [reasonNote, setReasonNote] = useState('');
   const reason = (reasonKind === 'سبب آخر' ? reasonNote : [reasonKind, reasonNote.trim()].filter(Boolean).join(' — ')).trim();
@@ -50,7 +59,7 @@ export function SaleModal({ sale, onClose, onChanged }: { sale: Sale; onClose: (
   const setPicked = (id: string, quantity: number) => setQuantities({ ...quantities, [id]: quantity });
 
   async function returnItems() {
-    if (await run(() => api(`/sales/${sale.id}/return`, { body: { items, reason } }), `رجعت ${num(pieces)} قطعة للمخزون واتخصم ${egp(refund)} من ${sale.paymentMethod === 'CASH' ? 'الدرج' : paymentLabels[sale.paymentMethod]}`)) {
+    if (await run(() => api(`/sales/${sale.id}/return`, { body: { items, reason, method: refundBy } }), `رجعت ${num(pieces)} قطعة للمخزون واتخصم ${egp(refund)} من ${refundBy === 'CASH' ? 'الدرج' : paymentLabels[refundBy]}`)) {
       setQuantities({});
       setReasonKind('');
       setReasonNote('');
@@ -58,18 +67,50 @@ export function SaleModal({ sale, onClose, onChanged }: { sale: Sale; onClose: (
     }
   }
 
+  if (exchanged) {
+    const print = () => {
+      const printer = printerSettings();
+      if (!printer.enabled) return window.print();
+      const cash = exchanged.paymentMethod === 'CASH' && Number(exchanged.total) > 0;
+      const cashBack = exchanged.tookBack?.method === 'CASH' && Number(exchanged.tookBack.amount) > 0;
+      printReceipt(exchanged, store, printer.openDrawer && (cash || cashBack)).catch((failure) => notify(failure instanceof Error ? failure.message : 'الطابعة لا ترد', 'error'));
+    };
+    return (
+      <Modal
+        title={`فاتورة استبدال ${saleNumber(exchanged.seq)}`}
+        onClose={onClose}
+        footer={
+          <>
+            <Button onClick={print}>
+              <Printer className="size-4" aria-hidden />
+              طباعة
+            </Button>
+            <Button variant="primary" onClick={onClose}>
+              تم
+            </Button>
+          </>
+        }
+      >
+        <Receipt sale={exchanged} store={store} />
+      </Modal>
+    );
+  }
+
   if (exchanging) {
     return (
       <ExchangeModal
         credit={refund}
         defaultMethod={sale.paymentMethod}
-        submit={(newItems, method) => api(`/sales/${sale.id}/exchange`, { body: { returns: items, items: newItems, paymentMethod: method, reason } })}
+        refundMethods={refundMethods}
+        submit={(newItems, method, _shipping, refundMethod) => api(`/sales/${sale.id}/exchange`, { body: { returns: items, items: newItems, paymentMethod: method, refundMethod, reason } })}
         onClose={() => setExchanging(false)}
-        onDone={() => {
+        onDone={(result) => {
           setExchanging(false);
           setQuantities({});
           onChanged();
-          onClose();
+          const made = (result as { sale?: Sale } | undefined)?.sale;
+          if (made) setExchanged(made);
+          else onClose();
         }}
       />
     );
@@ -94,7 +135,29 @@ export function SaleModal({ sale, onClose, onChanged }: { sale: Sale; onClose: (
       <p className="mb-4 text-sm text-muted">
         {formatDateTime(sale.createdAt)} — {sale.cashier.name} — {paymentLabels[sale.paymentMethod]}
       </p>
-      {Number(sale.exchangeCredit) > 0 && <p className="mb-2 text-sm text-muted">فاتورة استبدال — رصيد المرتجع <span className="num">{egp(sale.exchangeCredit)}</span></p>}
+      {sale.tookBack ? (
+        <div className="mb-3 rounded-tag border border-line px-3 py-2.5 text-sm">
+          <p className="font-semibold text-ink">
+            فاتورة استبدال من فاتورة <span dir="ltr" className="num">{saleNumber(sale.tookBack.sale.seq)}</span>
+          </p>
+          <ul className="mt-1 text-muted">
+            {(sale.tookBack.items ?? []).map((piece, index) => (
+              <li key={index} className="flex justify-between gap-3">
+                <span className="min-w-0 truncate">
+                  رجع: {piece.name} — {piece.color} / <span className="num">{piece.size}</span> × <span className="num">{num(piece.quantity)}</span>
+                </span>
+                <span className="num shrink-0">{egp(piece.value)}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 flex justify-between gap-3 font-medium">
+            <span>{Number(sale.tookBack.amount) > 0 ? `فرق مردود للعميل — ${paymentLabels[sale.tookBack.method]}` : Number(sale.total) > 0 ? `فرق دفعه العميل — ${paymentLabels[sale.paymentMethod]}` : 'استبدال بنفس القيمة'}</span>
+            <span className="num">{egp(Number(sale.tookBack.amount) > 0 ? sale.tookBack.amount : sale.total)}</span>
+          </p>
+        </div>
+      ) : (
+        Number(sale.exchangeCredit) > 0 && <p className="mb-2 text-sm text-muted">فاتورة استبدال — رصيد المرتجع <span className="num">{egp(sale.exchangeCredit)}</span></p>
+      )}
       {terms && (
         <div className="mb-3 rounded-tag border border-line bg-subtle px-3 py-2.5 text-sm">
           <p className="font-semibold text-ink">
@@ -172,10 +235,18 @@ export function SaleModal({ sale, onClose, onChanged }: { sale: Sale; onClose: (
               <dd className="num font-semibold">{num(pieces)} قطعة</dd>
             </div>
             <div className="flex justify-between">
-              <dt className="text-muted">هيتخصم من {sale.paymentMethod === 'CASH' ? 'درج الوردية' : paymentLabels[sale.paymentMethod]}</dt>
+              <dt className="text-muted">هيتخصم من {refundBy === 'CASH' ? 'درج الوردية' : refundBy === 'CREDIT' ? 'حساب العميل' : `حساب ${paymentLabels[refundBy]}`}</dt>
               <dd className="num font-semibold text-selvedge">− {egp(refund)}</dd>
             </div>
           </dl>
+          <p className="mt-3 mb-1.5 text-sm font-medium">طريقة رد المبلغ للعميل</p>
+          <div className="flex flex-wrap gap-1" role="group" aria-label="طريقة رد المبلغ">
+            {refundMethods.map((value) => (
+              <button key={value} type="button" aria-pressed={refundBy === value} onClick={() => setRefundBy(value)} className={cx('h-9 min-w-20 flex-1 rounded-tag border bg-surface text-sm font-medium transition-colors', refundBy === value ? 'border-denim bg-denim-soft text-denim' : 'border-line text-muted hover:border-denim')}>
+                {paymentLabels[value]}
+              </button>
+            ))}
+          </div>
         </div>
       )}
       {sale.returns && sale.returns.length > 0 && (
@@ -189,7 +260,10 @@ export function SaleModal({ sale, onClose, onChanged }: { sale: Sale; onClose: (
                   {entry.pieces > 0 && <> — <span className="num">{num(entry.pieces)}</span> قطعة</>}
                   {entry.reason && <> — {entry.reason}</>}
                 </span>
-                <span className="num shrink-0">{Number(entry.amount) > 0 ? `− ${egp(entry.amount)}` : 'استبدال'}</span>
+                <span className="num shrink-0">
+                  {entry.exchangeSale && <>استبدال بفاتورة <span dir="ltr">{saleNumber(entry.exchangeSale.seq)}</span>{Number(entry.amount) > 0 && ' · '}</>}
+                  {Number(entry.amount) > 0 ? `− ${egp(entry.amount)} ${paymentLabels[entry.method]}` : !entry.exchangeSale && 'استبدال'}
+                </span>
               </li>
             ))}
           </ul>

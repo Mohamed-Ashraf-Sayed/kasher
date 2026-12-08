@@ -15,7 +15,9 @@ export interface ShiftSummary {
   closedAt: string | null;
   openingCash: number;
   sales: { count: number; total: number; byMethod: Record<PaymentMethod, number> };
-  refunds: { count: number; total: number; cash: number };
+  refunds: { count: number; total: number; cash: number; byMethod?: Record<PaymentMethod, number> };
+  /** Piece-for-piece swaps in the shift, and the value handed back that paid for them. */
+  exchanges?: { count: number; value: number };
   /** Money customers paid on their accounts, and deposits on holds, at this till. */
   collections?: { count: number; total: number; cash: number };
   cashIn: number;
@@ -26,6 +28,9 @@ export interface ShiftSummary {
   countedCash: number | null;
   note: string | null;
 }
+
+/** Refunds by these methods never leave the drawer; they are listed so the close shows where the money went. */
+const OUTSIDE_DRAWER: PaymentMethod[] = ['INSTAPAY', 'WALLET', 'CARD', 'CREDIT'];
 
 export const shiftNumber = (seq: number) => `S-${String(seq).padStart(4, '0')}`;
 
@@ -119,6 +124,14 @@ export function ShiftReportModal({ shift, onClose }: { shift: ShiftSummary; onCl
           {shift.cashIn > 0 && <Row label="إيداع في الدرج" value={`+ ${num(shift.cashIn)}`} />}
           {shift.cashOut > 0 && <Row label="مصروف من الدرج" value={`− ${num(shift.cashOut)}`} />}
         </dl>
+        {((shift.exchanges?.count ?? 0) > 0 || OUTSIDE_DRAWER.some((method) => (shift.refunds.byMethod?.[method] ?? 0) > 0)) && (
+          <dl className="space-y-1 border-b border-dashed border-ink/30 py-3">
+            {(shift.exchanges?.count ?? 0) > 0 && <Row label={`استبدال (${num(shift.exchanges!.count)} فاتورة)`} value={num(shift.exchanges!.value)} />}
+            {OUTSIDE_DRAWER.filter((method) => (shift.refunds.byMethod?.[method] ?? 0) > 0).map((method) => (
+              <Row key={method} label={`مرتجع ${paymentLabels[method]} (خارج الدرج)`} value={`− ${num(shift.refunds.byMethod![method])}`} />
+            ))}
+          </dl>
+        )}
         {shift.expectedCash !== null && (
           <dl className="space-y-1 py-3">
             <Row label="المفروض في الدرج" value={egp(shift.expectedCash)} />

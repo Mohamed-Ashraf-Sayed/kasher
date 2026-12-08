@@ -108,9 +108,10 @@ shiftsRouter.get('/reports/daily', requireCan('reports'), async (req, res) => {
   const to = new Date(from.getTime() + 24 * 60 * 60 * 1000);
   const range = { gte: from, lt: to };
 
-  const [sales, refunds, online, shifts] = await Promise.all([
+  const [sales, refunds, refundRows, online, shifts] = await Promise.all([
     prisma.sale.findMany({ where: { createdAt: range }, include: { items: true, payments: true, cashier: { select: { name: true } } } }),
     prisma.saleReturn.aggregate({ where: { createdAt: range }, _sum: { amount: true }, _count: true }),
+    prisma.saleReturn.groupBy({ by: ['method'], where: { createdAt: range, amount: { gt: 0 } }, _sum: { amount: true }, _count: true }),
     prisma.onlineOrder.aggregate({ where: { createdAt: range, status: { not: 'CANCELLED' } }, _sum: { total: true }, _count: true }),
     prisma.shift.findMany({ where: { openedAt: range }, include: { user: { select: { name: true } } }, orderBy: { openedAt: 'asc' } }),
   ]);
@@ -134,7 +135,11 @@ shiftsRouter.get('/reports/daily', requireCan('reports'), async (req, res) => {
       discounts: money(sales.reduce((sum, sale) => sum + Number(sale.discount), 0)),
       pieces: sales.reduce((sum, sale) => sum + sale.items.reduce((n, item) => n + item.quantity, 0), 0),
     },
-    refunds: { count: refunds._count, total: refunded },
+    refunds: { count: refunds._count, total: refunded, byMethod: refundRows.map((row) => ({ key: row.method, total: Number(row._sum.amount ?? 0), count: row._count })).sort((a, b) => b.total - a.total) },
+    exchanges: {
+      count: sales.filter((sale) => sale.exchangeOfId).length,
+      value: money(sales.reduce((sum, sale) => sum + Number(sale.exchangeCredit), 0)),
+    },
     net: money(total - refunded),
     byMethod: tally(sales.flatMap((sale) => sale.payments.map((payment) => ({ key: payment.method, total: Number(payment.amount), count: 1 })))),
     byCashier: tally(sales.map((sale) => ({ key: sale.cashier.name, total: Number(sale.total), count: 1 }))),

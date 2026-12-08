@@ -16,7 +16,7 @@ salesRouter.use(requireAuth);
 salesRouter.use('/sales', requireCan('sell'));
 
 // What a piece cost stays out of every invoice sent to the screen.
-const saleInclude = { items: { omit: { unitCost: true } }, payments: true, returns: { orderBy: { createdAt: 'asc' }, select: { id: true, amount: true, method: true, reason: true, pieces: true, createdAt: true } }, cashier: { select: { name: true } }, seller: { select: { name: true } } } as const;
+const saleInclude = { items: { omit: { unitCost: true } }, payments: true, returns: { orderBy: { createdAt: 'asc' }, select: { id: true, amount: true, method: true, reason: true, pieces: true, items: true, createdAt: true, exchangeSale: { select: { id: true, seq: true } } } }, tookBack: { select: { id: true, amount: true, method: true, reason: true, pieces: true, items: true, sale: { select: { id: true, seq: true } } } }, cashier: { select: { name: true } }, seller: { select: { name: true } } } as const;
 const itemsSchema = z.array(
   z.object({
     variantId: z.string(),
@@ -235,15 +235,17 @@ async function takeBack(tx: Tx, saleId: string, entries: z.infer<typeof returnsS
   const gross = Number(sale.subtotal);
   const paidRatio = gross > 0 ? (gross - Number(sale.discount) - Number(sale.pointsDiscount)) / gross : 1;
   let value = 0;
+  const taken: { name: string; color: string; size: string; quantity: number; value: number }[] = [];
   for (const entry of entries) {
     const item = sale.items.find((line) => line.id === entry.itemId);
     if (!item) throw notFound('الصنف');
     if (entry.quantity > item.quantity - item.returnedQty) throw new HttpError(400, `الكمية المرتجعة أكبر من المباع: ${item.name}`);
     value += Number(item.unitPrice) * entry.quantity * paidRatio;
+    taken.push({ name: item.name, color: item.color, size: item.size, quantity: entry.quantity, value: money(Number(item.unitPrice) * entry.quantity * paidRatio) });
     await tx.saleItem.update({ where: { id: item.id }, data: { returnedQty: { increment: entry.quantity } } });
     await moveStock(tx, { variantId: item.variantId, delta: entry.quantity, reason: 'SALE_RETURN', refId: sale.id, userId: user.id, note: reason });
   }
-  return { sale, value: money(value), pieces: entries.reduce((sum, entry) => sum + entry.quantity, 0) };
+  return { sale, value: money(value), taken, pieces: entries.reduce((sum, entry) => sum + entry.quantity, 0) };
 }
 
 /** Return pieces from an in-store sale for money back. */
@@ -253,9 +255,9 @@ salesRouter.post('/sales/:id/return', async (req, res) => {
 
   const sale = await prisma.$transaction(async (tx) => {
     const shift = await requireShift(tx, req.user!.id);
-    const { sale: existing, value, pieces } = await takeBack(tx, String(req.params.id), items, req.user!, 'refund', reason);
+    const { sale: existing, value, pieces, taken } = await takeBack(tx, String(req.params.id), items, req.user!, 'refund', reason);
     // Money goes back the way it came unless the cashier says otherwise.
-    await recordRefund(tx, { sale: existing, amount: value, method: method ?? existing.paymentMethod, shiftId: shift.id, user: req.user!, reason, pieces });
+    await recordRefund(tx, { sale: existing, amount: value, method: method ?? existing.paymentMethod, shiftId: shift.id, user: req.user!, reason, pieces, items: taken });
     await audit(tx, req.user, 'sale.return', `مرتجع بقيمة ${value} ج.م من فاتورة رقم ${existing.seq}${reason ? ` — السبب: ${reason}` : ''}`);
     return tx.sale.findUnique({ where: { id: existing.id }, include: saleInclude });
   });
@@ -268,13 +270,13 @@ salesRouter.post('/sales/:id/return', async (req, res) => {
  */
 salesRouter.post('/sales/:id/exchange', async (req, res) => {
   const body = z
-    .object({ returns: returnsSchema.min(1), items: itemsSchema.min(1), paymentMethod, paid: z.number().min(0).optional(), reason: returnReason })
+    .object({ returns: returnsSchema.min(1), items: itemsSchema.min(1), paymentMethod, refundMethod: paymentMethod.optional(), paid: z.number().min(0).optional(), reason: returnReason })
     .parse(req.body);
   await assertMayRefund(req.user!);
 
   const result = await prisma.$transaction(async (tx) => {
     const shift = await requireShift(tx, req.user!.id);
-    const { sale: original, value: credit, pieces } = await takeBack(tx, String(req.params.id), body.returns, req.user!, 'exchange', body.reason);
+    const { sale: original, value: credit, pieces, taken } = await takeBack(tx, String(req.params.id), body.returns, req.user!, 'exchange', body.reason);
     const lines = await buildLines(tx, body.items);
     const subtotal = money(lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0));
     const usedCredit = Math.min(credit, subtotal);
@@ -313,9 +315,10 @@ salesRouter.post('/sales/:id/exchange', async (req, res) => {
       await moveStock(tx, { variantId: line.variantId, delta: -line.quantity, reason: 'SALE', refId: created.id, userId: req.user!.id });
     }
     await bankPayments(tx, payments, { note: `فاتورة استبدال رقم ${created.seq}`, refId: created.id, userId: req.user!.id });
-    await recordRefund(tx, { sale: original, amount: refundDue, method: original.paymentMethod, shiftId: shift.id, user: req.user!, reason: body.reason, pieces });
+    // What is left of the returned value goes back the way the cashier chose: cash from the drawer, or a transfer.
+    await recordRefund(tx, { sale: original, amount: refundDue, method: body.refundMethod ?? original.paymentMethod, shiftId: shift.id, user: req.user!, reason: body.reason, pieces, items: taken, exchangeSaleId: created.id });
     await audit(tx, req.user, 'sale.exchange', `استبدال من فاتورة رقم ${original.seq} بفاتورة رقم ${created.seq} — رصيد ${credit} ج.م`);
-    return { sale: created, credit, refundDue };
+    return { sale: await tx.sale.findUniqueOrThrow({ where: { id: created.id }, include: saleInclude }), credit, refundDue };
   });
   res.status(201).json(result);
 });

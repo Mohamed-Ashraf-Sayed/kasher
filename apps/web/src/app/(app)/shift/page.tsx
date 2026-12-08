@@ -96,7 +96,8 @@ function CurrentShift() {
             <div className="mt-6 grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3">
               <Figure label="المبيعات" value={egp(shift.sales.total)} hint={`${num(shift.sales.count)} فاتورة`} />
               <Figure label="كاش" value={egp(shift.sales.byMethod.CASH)} />
-              <Figure label="مرتجعات" value={egp(shift.refunds.total)} hint={shift.refunds.count > 0 ? `${num(shift.refunds.count)} مرتجع` : undefined} />
+              <Figure label="مرتجعات" value={egp(shift.refunds.total)} hint={refundHint(shift.refunds.byMethod) ?? (shift.refunds.count > 0 ? `${num(shift.refunds.count)} مرتجع` : undefined)} />
+              {(shift.exchanges?.count ?? 0) > 0 && <Figure label="استبدال" value={egp(shift.exchanges!.value)} hint={`${num(shift.exchanges!.count)} فاتورة استبدال`} />}
               <Figure label="رصيد أول الوردية" value={egp(shift.openingCash)} />
               {(shift.collections?.count ?? 0) > 0 && <Figure label="تحصيل وعربون" value={egp(shift.collections!.total)} hint={`${num(shift.collections!.count)} حركة، كاش ${num(shift.collections!.cash)}`} />}
               {(['CARD', 'INSTAPAY', 'WALLET', 'CREDIT'] as PaymentMethod[])
@@ -305,6 +306,12 @@ function History({ showCashier }: { showCashier: boolean }) {
   );
 }
 
+/** Where refunded money went, when any of it went back by transfer instead of from the drawer. */
+function refundHint(byMethod: Partial<Record<PaymentMethod, number>> | undefined) {
+  const parts = (Object.entries(byMethod ?? {}) as [PaymentMethod, number][]).filter(([, amount]) => amount > 0);
+  return parts.length ? parts.map(([method, amount]) => `${paymentLabels[method]} ${num(amount)}`).join('، ') : undefined;
+}
+
 interface Tally {
   key: string;
   total: number;
@@ -313,7 +320,8 @@ interface Tally {
 
 interface Report {
   sales: { count: number; total: number; discounts: number; pieces: number };
-  refunds: { count: number; total: number };
+  refunds: { count: number; total: number; byMethod?: Tally[] };
+  exchanges?: { count: number; value: number };
   net: number;
   byMethod: Tally[];
   byCashier: Tally[];
@@ -377,10 +385,20 @@ function DailyReport() {
                   {num(report.sales.count)} فاتورة — {num(report.sales.pieces)} قطعة
                 </p>
               </div>
-              <Figure label="مرتجعات" value={egp(report.refunds.total)} hint={report.refunds.count > 0 ? `${num(report.refunds.count)} مرتجع` : undefined} />
+              <Figure
+                label="مرتجعات"
+                value={egp(report.refunds.total)}
+                hint={report.refunds.byMethod?.length ? report.refunds.byMethod.map((row) => `${paymentLabels[row.key as PaymentMethod] ?? row.key} ${num(row.total)}`).join('، ') : report.refunds.count > 0 ? `${num(report.refunds.count)} مرتجع` : undefined}
+              />
               <Figure label="خصومات" value={egp(report.sales.discounts)} />
             </div>
             <p className="mt-5 border-t border-line pt-4 text-muted">
+              {(report.exchanges?.count ?? 0) > 0 && (
+                <>
+                  فواتير الاستبدال: <span className="num font-semibold text-ink">{num(report.exchanges!.count)}</span> بقيمة مرتجعة <span className="num font-semibold text-ink">{egp(report.exchanges!.value)}</span>
+                  <br />
+                </>
+              )}
               طلبات الأونلاين في نفس اليوم: <span className="num font-semibold text-ink">{num(report.online.count)}</span> طلب بقيمة{' '}
               <span className="num font-semibold text-ink">{egp(report.online.total)}</span>
             </p>
