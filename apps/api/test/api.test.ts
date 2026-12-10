@@ -1284,3 +1284,64 @@ describe('مرتجعات الموقع وتنبيه السحب', () => {
   });
 });
 
+
+describe('حركة الصنف وأداء الموظفين', () => {
+  it('كارت الصنف: رصيد أول، وارد ومنصرف، رصيد بعد كل حركة، ورقم المستند', async () => {
+    if (!(await call(cashier, '/api/shifts/current')).data) await call(cashier, '/api/shifts/open', { openingCash: 0 });
+    const model = await makeModel('MOVE-1', 200, 5);
+    const sale = await call(cashier, '/api/sales', { items: [{ variantId: model.M.id, quantity: 2 }], paymentMethod: 'CASH' });
+    assert.equal(sale.status, 201);
+    await call(cashier, `/api/sales/${sale.data.id}/return`, { items: [{ itemId: sale.data.items[0].id, quantity: 1 }], reason: 'المقاس غير مناسب', method: 'CASH' });
+    const today = new Date().toLocaleDateString('en-CA');
+    const range = `from=${today}&to=${today}`;
+
+    const card = (await call(admin, `/api/reports/movements/${model.id}?${range}`)).data;
+    assert.deepEqual([card.opening, card.in, card.out, card.closing, card.product.current], [0, 11, 2, 9, 9]);
+    assert.deepEqual([card.sold, card.returned], [2, 1]);
+    assert.equal(card.lines[0].reason, 'SALE_RETURN');
+    assert.equal(card.lines[0].balance, 9, 'الرصيد بعد آخر حركة');
+    const sold = card.lines.find((line: any) => line.reason === 'SALE');
+    assert.deepEqual([sold.delta, sold.balance, sold.ref, sold.size], [-2, 8, `F-${String(sale.data.seq).padStart(5, '0')}`, 'M']);
+    assert.ok(sold.user, 'اسم من سجّل الحركة');
+    assert.deepEqual(card.variants.find((row: any) => row.size === 'M').closing, 4);
+    assert.equal(card.days.at(-1).out, 2);
+
+    const list = (await call(admin, `/api/reports/movements?${range}`)).data;
+    const row = list.models.find((entry: any) => entry.id === model.id);
+    assert.deepEqual([row.opening, row.in, row.out, row.closing], [0, 11, 2, 9]);
+    assert.ok(list.reasons.some((entry: any) => entry.reason === 'SALE'));
+    // Before the model existed it had nothing; from tomorrow its opening balance is today's closing.
+    const tomorrow = new Date(Date.now() + 86_400_000).toLocaleDateString('en-CA');
+    assert.equal((await call(admin, `/api/reports/movements/${model.id}?from=${tomorrow}&to=${tomorrow}`)).data.opening, 9);
+    assert.equal((await call(cashier, `/api/reports/movements?${range}`)).status, 403);
+  });
+
+  it('أداء الموظف: مبيعاته وأكثر صنف باعه ووردياته وعملياته', async () => {
+    const today = new Date().toLocaleDateString('en-CA');
+    const range = `from=${today}&to=${today}`;
+    const all = (await call(admin, `/api/reports/staff?${range}`)).data;
+    const me = all.staff.find((row: any) => row.name === 'كاشير') ?? all.staff.find((row: any) => row.role === 'CASHIER');
+    assert.ok(me && me.invoices > 0 && me.total > 0 && me.pieces > 0 && me.top?.name);
+    assert.equal(Math.round(all.staff.reduce((sum: number, row: any) => sum + row.total, 0)), Math.round(all.totals.total));
+    assert.equal(me.days.length, 1);
+
+    const detail = (await call(admin, `/api/reports/staff/${me.id}?${range}`)).data;
+    assert.deepEqual([detail.summary.invoices, detail.summary.total], [me.invoices, me.total]);
+    assert.ok(detail.top.length > 0 && detail.top[0].pieces >= detail.top.at(-1).pieces);
+    assert.equal(Math.round(detail.hours.reduce((a: number, b: number) => a + b, 0)), Math.round(me.total));
+    assert.ok(detail.shifts.length > 0 && detail.shifts.some((shift: any) => shift.invoices > 0));
+    assert.ok(detail.returns.length > 0 && detail.actions.some((entry: any) => entry.action === 'sale.return'));
+    assert.ok(detail.sales[0].items.length > 0);
+    const todayLog = detail.daily.find((row: any) => row.date === today);
+    assert.ok(todayLog.arrived && todayLog.source === 'SHIFT' && todayLog.pieces === detail.summary.pieces);
+    assert.equal(todayLog.returnedPieces, detail.summary.refunds.pieces);
+    assert.ok(todayLog.returnedPieces > 0);
+    // Nothing a cashier can call removes an invoice, a return, a stock movement or a line of the log.
+    for (const [method, path] of [['DELETE', `/api/sales/${detail.sales[0].id}`], ['DELETE', '/api/audit'], ['DELETE', `/api/reports/staff/${me.id}`], ['DELETE', `/api/shifts/${detail.shifts[0].id}`]] as const) {
+      const tried = await call(cashier, path, undefined, method);
+      assert.ok([403, 404].includes(tried.status), `${method} ${path}`);
+    }
+    assert.equal((await call(admin, `/api/reports/staff/${me.id}?${range}`)).data.summary.invoices, detail.summary.invoices);
+    assert.equal((await call(cashier, `/api/reports/staff?${range}`)).status, 403);
+  });
+});

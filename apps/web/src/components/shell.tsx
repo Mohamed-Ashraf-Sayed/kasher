@@ -6,6 +6,8 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import useSWR from 'swr';
 import {
+  ArrowLeftRight,
+  Trophy,
   Boxes,
   ChartColumn,
   ChevronDown,
@@ -93,6 +95,7 @@ export const navGroups: { title: string | null; items: NavItem[] }[] = [
     title: 'المخزون',
     items: [
       { href: '/products', label: 'الموديلات والجرد', short: 'الموديلات', icon: Boxes, primary: true },
+      { href: '/movements', label: 'حركة الأصناف', short: 'الحركة', icon: ArrowLeftRight, needs: 'catalog' },
       { href: '/purchases', label: 'فواتير المشتريات', short: 'المشتريات', icon: Factory, needs: 'purchasing' },
       { href: '/suppliers', label: 'حسابات الموردين', short: 'الموردون', icon: ReceiptText, needs: 'purchasing' },
     ],
@@ -112,6 +115,7 @@ export const navGroups: { title: string | null; items: NavItem[] }[] = [
     items: [
       { href: '/staff/employees', label: 'الموظفون والمرتبات', short: 'الموظفون', icon: IdCard, needs: 'reports' },
       { href: '/staff/attendance', label: 'الحضور والبصمة', short: 'الحضور', icon: Fingerprint, needs: 'reports' },
+      { href: '/staff/performance', label: 'حركة الموظفين', short: 'الحركة', icon: Trophy, needs: 'reports' },
     ],
   },
   {

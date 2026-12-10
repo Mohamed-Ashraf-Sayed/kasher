@@ -18,6 +18,7 @@ import { excelRouter } from './routes/excel.js';
 import { treasuryRouter } from './routes/treasury.js';
 import { reservationsRouter } from './routes/reservations.js';
 import { reportsRouter } from './routes/reports.js';
+import { activityRouter } from './routes/activity.js';
 import { accountingRouter } from './routes/accounting.js';
 import { deviceRouter, staffRouter } from './routes/staff.js';
 import { showroomRouter } from './routes/showroom.js';
@@ -40,6 +41,7 @@ app.use('/api', cors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:3000'
 app.use('/api', showroomRouter);
 app.use('/api', authRouter, productsRouter, salesRouter, ordersRouter, carriersRouter, dashboardRouter, shiftsRouter, customersRouter, loyaltyRouter, reservationsRouter, sharedRouter);
 // Before adminRouter: some of these reports are open to the stock keeper, which its blanket guard would refuse.
+app.use('/api', activityRouter);
 app.use('/api', reportsRouter, treasuryRouter, accountingRouter, staffRouter);
 app.use('/api', settingsRouter, adminRouter, purchasingRouter, stocktakeRouter, excelRouter);
 
