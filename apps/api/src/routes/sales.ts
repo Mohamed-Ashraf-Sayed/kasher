@@ -84,6 +84,8 @@ salesRouter.post('/sales', async (req, res) => {
       customerName: z.string().trim().max(80).optional(),
       customerPhone: z.string().trim().max(20).optional(),
       clientRef: z.string().trim().min(8).max(64).optional(),
+      /** When the till rang this up, for an invoice kept on the device while the server was out of reach. */
+      soldAt: z.string().datetime().optional(),
     })
     .parse(req.body);
 
@@ -96,6 +98,10 @@ salesRouter.post('/sales', async (req, res) => {
     }
   }
   const permissions = await getSetting('permissions');
+  // An invoice from an outage is dated when the customer paid, not when the connection came back.
+  // A clock that is ahead, or a date older than two weeks, is not trusted and the invoice is dated now.
+  const soldAt = body.clientRef && body.soldAt ? new Date(body.soldAt) : null;
+  const offline = soldAt !== null && soldAt.getTime() <= Date.now() + 60_000 && Date.now() - soldAt.getTime() < 14 * 86_400_000 ? soldAt : null;
 
   const sale = await prisma.$transaction(async (tx) => {
     const shift = await requireShift(tx, req.user!.id);
@@ -154,6 +160,7 @@ salesRouter.post('/sales', async (req, res) => {
         paymentMethod: mainMethod(payments, body.paymentMethod),
         couponCode: coupon?.coupon.code,
         clientRef: body.clientRef,
+        ...(offline ? { createdAt: offline } : {}),
         customerId: customer?.id,
         customerName: customer?.name ?? (body.customerName || null),
         customerPhone: customer?.phone ?? (body.customerPhone || null),
@@ -175,7 +182,8 @@ salesRouter.post('/sales', async (req, res) => {
     }
     if (coupon) await tx.coupon.update({ where: { id: coupon.coupon.id }, data: { usedCount: { increment: 1 } } });
     for (const line of lines) {
-      await moveStock(tx, { variantId: line.variantId, delta: -line.quantity, reason: 'SALE', refId: created.id, userId: req.user!.id });
+      // A piece sold during an outage has already left the shop: the count follows it even below zero, and the stock report shows the gap.
+      await moveStock(tx, { variantId: line.variantId, delta: -line.quantity, reason: 'SALE', refId: created.id, userId: req.user!.id, allowNegative: Boolean(offline), note: offline ? 'بيع أثناء انقطاع الاتصال' : undefined });
     }
     if (body.discount + lineDiscounts > 0) {
       await audit(tx, req.user, 'sale.discount', `خصم ${money(body.discount + lineDiscounts)} ج.م على فاتورة رقم ${created.seq}`);

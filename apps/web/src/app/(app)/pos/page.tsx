@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Award, CloudOff, Delete, FilePlus2, LayoutDashboard, Layers, LogOut, Minus, Percent, Plus, Printer, RefreshCw, ScanBarcode, ShoppingBag, Split, Store, Trash2, Truck, Undo2, BadgeCheck, Ticket, UserRound } from 'lucide-react';
 import { ApiError, api, fetcher, session } from '@/lib/api';
-import { flushQueue, offlineQueue, type QueuedSale } from '@/lib/offline';
+import { QUEUE_EVENT, flushQueue, offlineQueue, type QueuedSale } from '@/lib/offline';
 import { printReceipt, printerSettings } from '@/lib/printer';
 import { cleanScan, isScanEnd, scannerSettings } from '@/lib/devices';
 import { useScannerCapture } from '@/lib/use-scanner';
@@ -134,9 +134,13 @@ export default function PosPage() {
     flush();
     const timer = window.setInterval(flush, 20_000);
     window.addEventListener('online', flush);
+    // Another screen or tab may send or change the saved invoices; this list follows.
+    const follow = () => setQueue(offlineQueue.read());
+    window.addEventListener(QUEUE_EVENT, follow);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener('online', flush);
+      window.removeEventListener(QUEUE_EVENT, follow);
     };
   }, [mutate, notify]);
 
@@ -529,11 +533,11 @@ export default function PosPage() {
           </button>
         </div>
 
-        {queue.length > 0 && (
+        {queue.some((entry) => entry.error) && (
           <div className="mx-3 mt-3 rounded-tag border border-warn/40 bg-warn-soft px-4 py-2.5 text-sm text-warn" role="status">
             <p className="flex items-center gap-2 font-medium">
               <CloudOff className="size-4" aria-hidden />
-              {num(queue.length)} فاتورة محفوظة على الجهاز ومستنية تتبعت للسيرفر
+              فواتير محفوظة على الجهاز رفضها السيرفر
             </p>
             {queue.filter((entry) => entry.error).map((entry) => (
               <p key={entry.clientRef} className="mt-1.5 flex flex-wrap items-center gap-2 text-selvedge">
@@ -551,6 +555,11 @@ export default function PosPage() {
                 </button>
               </p>
             ))}
+            {queue.some((entry) => entry.error) && (
+              <button type="button" className="mt-1.5 font-semibold text-denim-strong underline" onClick={() => (offlineQueue.retry(), flushQueue())}>
+                أعد إرسال المرفوضة
+              </button>
+            )}
           </div>
         )}
 

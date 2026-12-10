@@ -170,20 +170,21 @@ test.describe('من غير نت', () => {
     const scanner = page.getByLabel('امسح الباركود أو ابحث عن موديل');
     await scanner.fill(variant.sku);
     await scanner.press('Enter');
-    await page.getByRole('complementary', { name: 'الفاتورة' }).getByRole('button', { name: /تحصيل/ }).click();
+    await page.getByRole('complementary', { name: 'الفاتورة' }).getByRole('button', { name: /^تحصيل/ }).click();
+    await page.getByRole('button', { name: /تأكيد التحصيل/ }).click();
     await expect(page.getByRole('dialog', { name: 'اتحفظت على الجهاز' })).toContainText('فاتورة مؤقتة');
-    await page.getByRole('button', { name: 'فاتورة جديدة' }).click();
-    await expect(page.getByText(/1 فاتورة محفوظة على الجهاز/)).toBeVisible();
+    await page.getByRole('dialog').getByRole('button', { name: 'فاتورة جديدة' }).click();
+    await expect(page.getByText(/1 فاتورة محفوظة على هذا الجهاز/)).toBeVisible();
 
     // Close and reopen with no connection: the app and its catalogue are still there.
     await page.reload();
     await expect(page.getByLabel('امسح الباركود أو ابحث عن موديل')).toBeVisible();
     await expect(page.getByText(product.name).first()).toBeVisible();
-    await expect(page.getByText(/مفيش اتصال/)).toBeVisible();
-    await expect(page.getByText(/1 فاتورة محفوظة على الجهاز/)).toBeVisible();
+    await expect(page.getByText(/لا يوجد اتصال/)).toBeVisible();
+    await expect(page.getByText(/1 فاتورة محفوظة على هذا الجهاز/)).toBeVisible();
 
     await context.setOffline(false);
-    await expect(page.getByText(/فاتورة محفوظة على الجهاز/)).toHaveCount(0, { timeout: 40_000 });
+    await expect(page.getByText(/فاتورة محفوظة على هذا الجهاز/)).toHaveCount(0, { timeout: 40_000 });
     expect((await api<any[]>(request, auth, '/sales')).length).toBe(salesBefore + 1);
   });
 });

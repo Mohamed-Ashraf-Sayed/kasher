@@ -1316,6 +1316,29 @@ describe('حركة الصنف وأداء الموظفين', () => {
     assert.equal((await call(cashier, `/api/reports/movements?${range}`)).status, 403);
   });
 
+  it('فاتورة من انقطاع الاتصال: بتتسجل بوقت البيع، مبتتكررش، ومبترفضش لو المخزون خلص', async () => {
+    if (!(await call(cashier, '/api/shifts/current')).data) await call(cashier, '/api/shifts/open', { openingCash: 0 });
+    const model = await makeModel('OFF-1', 300, 1);
+    const soldAt = new Date(Date.now() - 3 * 3_600_000).toISOString();
+    const body = { items: [{ variantId: model.M.id, quantity: 1 }], paymentMethod: 'CASH', clientRef: crypto.randomUUID(), soldAt };
+    const first = await call(cashier, '/api/sales', body);
+    assert.equal(first.status, 201);
+    assert.equal(new Date(first.data.createdAt).toISOString(), soldAt);
+    const again = await call(cashier, '/api/sales', body);
+    assert.equal(again.data.id, first.data.id, 'نفس الفاتورة لو اتبعتت مرتين');
+    assert.equal(await stockOf(model.M.id), 0);
+
+    // The same last piece was also sold on the device before it heard: the sale stands and the count shows the gap.
+    const second = await call(cashier, '/api/sales', { ...body, clientRef: crypto.randomUUID() });
+    assert.equal(second.status, 201);
+    assert.equal(await stockOf(model.M.id), -1);
+    // At the till with a connection the same sale is refused.
+    assert.equal((await call(cashier, '/api/sales', { items: [{ variantId: model.M.id, quantity: 1 }], paymentMethod: 'CASH' })).status, 409);
+    // A device clock set ahead is not believed.
+    const ahead = await call(cashier, '/api/sales', { items: [{ variantId: model.L.id, quantity: 1 }], paymentMethod: 'CASH', clientRef: crypto.randomUUID(), soldAt: new Date(Date.now() + 86_400_000).toISOString() });
+    assert.ok(Math.abs(new Date(ahead.data.createdAt).getTime() - Date.now()) < 60_000);
+  });
+
   it('أداء الموظف: مبيعاته وأكثر صنف باعه ووردياته وعملياته', async () => {
     const today = new Date().toLocaleDateString('en-CA');
     const range = `from=${today}&to=${today}`;

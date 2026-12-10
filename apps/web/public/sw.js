@@ -1,7 +1,7 @@
 // VERO service worker: makes the app open and the cashier keep working with no connection.
 // Pages and their scripts are cached on install; data comes from the app's own saved copy.
-const CACHE = 'vero-shell-v2';
-const ROUTES = ['/', '/pos', '/products', '/orders', '/sales', '/customers', '/reservations', '/treasury', '/shift', '/devices', '/purchases', '/reports', '/shipping', '/settings', '/stocktake', '/login'];
+const CACHE = 'vero-shell-v3';
+const ROUTES = ['/', '/pos', '/products', '/orders', '/sales', '/customers', '/reservations', '/treasury', '/shift', '/devices', '/purchases', '/reports', '/shipping', '/settings', '/stocktake', '/login', '/movements', '/web-returns', '/loyalty/overview', '/loyalty/members', '/staff/performance', '/suppliers'];
 const ASSET = /\/_next\/static\/[^"'\\\s)<>]+/g;
 
 async function cacheWithAssets(cache, url, seen) {

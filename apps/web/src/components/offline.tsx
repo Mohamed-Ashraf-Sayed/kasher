@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { SWRConfig, useSWRConfig } from 'swr';
-import { CloudOff } from 'lucide-react';
+import { CloudCheck, CloudOff, CloudUpload } from 'lucide-react';
+import { QUEUE_EVENT, flushQueue, offlineQueue } from '@/lib/offline';
 
 export const DATA_CACHE_KEY = 'vero.cache';
 
@@ -66,13 +67,72 @@ export function OfflineSupport({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Invoices kept on this device are sent from whatever screen is open: at once, the moment the
+  // connection returns, and every 20 seconds while any are waiting.
+  const [waiting, setWaiting] = useState(0);
+  const [refused, setRefused] = useState(0);
+  const [blocked, setBlocked] = useState('');
+  const [synced, setSynced] = useState(0);
+  useEffect(() => {
+    const count = () => {
+      const queue = offlineQueue.read();
+      setWaiting(queue.filter((entry) => !entry.error).length);
+      setRefused(queue.filter((entry) => entry.error).length);
+    };
+    let hide: number | undefined;
+    const sync = async () => {
+      if (!offlineQueue.read().some((entry) => !entry.error)) return;
+      const result = await flushQueue();
+      setBlocked(result.blocked ?? '');
+      if (result.sent > 0) {
+        setSynced(result.sent);
+        window.clearTimeout(hide);
+        hide = window.setTimeout(() => setSynced(0), 8000);
+      }
+    };
+    count();
+    sync();
+    window.addEventListener(QUEUE_EVENT, count);
+    window.addEventListener('online', sync);
+    const timer = window.setInterval(sync, 20_000);
+    return () => {
+      window.removeEventListener(QUEUE_EVENT, count);
+      window.removeEventListener('online', sync);
+      window.clearInterval(timer);
+      window.clearTimeout(hide);
+    };
+  }, []);
+
   return (
     <SWRConfig value={{ fallback: saved }}>
       <SaveLoadedData />
       {!online && (
         <p role="status" className="flex items-center justify-center gap-2 bg-warn px-4 py-1.5 text-center text-sm font-medium text-white print:hidden">
           <CloudOff className="size-4 shrink-0" aria-hidden />
-          مفيش اتصال. البيانات اللي قدامك آخر حاجة اتحمّلت، والكاشير شغال والفواتير هتتبعت لما النت يرجع.
+          لا يوجد اتصال. المعروض آخر بيانات تم تحميلها، والكاشير يعمل والفواتير تُحفظ على الجهاز.
+        </p>
+      )}
+      {(waiting > 0 || refused > 0) && (
+        <p role="status" className="flex flex-wrap items-center justify-center gap-x-2 bg-denim-deep px-4 py-1.5 text-center text-sm font-medium text-white print:hidden">
+          <CloudUpload className="size-4 shrink-0" aria-hidden />
+          {waiting > 0 && (
+            <span>
+              <span className="num">{waiting}</span> فاتورة محفوظة على هذا الجهاز، {online ? (blocked ? `متوقفة: ${blocked}` : 'جارٍ إرسالها إلى السيرفر') : 'وتُرسل تلقائيًا عند عودة الاتصال'}
+            </span>
+          )}
+          {refused > 0 && (
+            <span>
+              <span className="num">{refused}</span> فاتورة رفضها السيرفر، راجعها من شاشة الكاشير
+            </span>
+          )}
+        </p>
+      )}
+      {synced > 0 && waiting === 0 && (
+        <p role="status" className="flex items-center justify-center gap-2 bg-ok px-4 py-1.5 text-center text-sm font-medium text-white print:hidden">
+          <CloudCheck className="size-4 shrink-0" aria-hidden />
+          <span>
+            تمت مزامنة <span className="num">{synced}</span> فاتورة مع السيرفر
+          </span>
         </p>
       )}
       {children}
