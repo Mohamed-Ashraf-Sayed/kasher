@@ -103,7 +103,7 @@ function LabelSetup() {
 
       <div className="grid gap-6 p-5 lg:grid-cols-[1fr_20rem]">
         <div className="space-y-5">
-          <AgentPrinterSelect label="طابعة الملصقات" value={settings.printerName} onChange={(printerName) => update({ printerName })} printers={agent.printers} refresh={agent.refresh} />
+          <AgentPrinterSelect label="طابعة الملصقات" value={settings.printerName} onChange={(printerName) => update({ printerName })} printers={agent.printers} computer={agent.computer} refresh={agent.refresh} />
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="مقاس التيكت">
               <LabelSizeSelect settings={settings} onChange={update} />

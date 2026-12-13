@@ -112,6 +112,17 @@ export async function printLabelsDirect(pieces: LabelPiece[], settings: LabelSet
   const { width, height } = labelDimensions(settings);
   const stock = { width, height, gap: Math.min(10, Math.max(0, Number(settings.gap) || 0)), flip: settings.flip };
   const jobs = pieces.filter((piece) => piece.count > 0).map((piece) => labelJob(drawLabel(piece, settings), stock, piece.count));
-  if (jobs.length === 0) return;
-  await agentPrint(settings.printerName, concat(jobs));
+  // In batches, each well under what one request may carry.
+  let batch: Uint8Array[] = [];
+  let size = 0;
+  for (const job of jobs) {
+    if (batch.length > 0 && size + job.length > 900_000) {
+      await agentPrint(settings.printerName, concat(batch));
+      batch = [];
+      size = 0;
+    }
+    batch.push(job);
+    size += job.length;
+  }
+  if (batch.length > 0) await agentPrint(settings.printerName, concat(batch));
 }

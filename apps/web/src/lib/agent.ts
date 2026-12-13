@@ -1,53 +1,59 @@
 /**
- * The print helper: a small program on the till's own computer that sends a job to a Windows printer by its name,
- * as raw bytes. With it the browser's print dialog and the driver's page setup are out of the way: the receipt is cut
- * after its last line, the drawer opens, and the sticker size comes from this system.
+ * The print helper: a small program on the till's own computer that prints on a Windows printer by its name, as raw bytes.
+ * With it the browser's print dialog and the driver's page setup are out of the way: the receipt is cut after its last
+ * line, the drawer opens, and the sticker size comes from this system.
+ *
+ * The helper calls the server, and so do the screens: a browser may not list a computer's printers, nor talk to a program
+ * on the same computer from a page opened by network address.
  */
-export const AGENT_URL = 'http://localhost:17777';
+import { API_URL, api, ApiError } from './api';
+import { newId } from './format';
 
-export interface AgentPrinters {
-  printers: string[];
-  default: string;
+const KEY = 'fero.agent';
+
+/** This device's helper key: made once, written into the helper it downloads, and kept in this browser. */
+export function agentKey() {
+  let key = localStorage.getItem(KEY);
+  if (!key || !/^[a-f0-9]{32}$/.test(key)) {
+    key = newId().replace(/-/g, '');
+    localStorage.setItem(KEY, key);
+  }
+  return key;
 }
 
-/** The printers installed on this computer, or null when the helper is not running here. */
-export async function agentPrinters(): Promise<AgentPrinters | null> {
+export interface AgentState {
+  computer: string;
+  printers: string[];
+}
+
+/** The printers Windows has on this computer, or null when its helper is not running. */
+export async function agentPrinters(): Promise<AgentState | null> {
   try {
-    const response = await fetch(`${AGENT_URL}/printers`, { signal: AbortSignal.timeout(2500) });
-    if (!response.ok) return null;
-    const body = (await response.json()) as Partial<AgentPrinters>;
-    return { printers: Array.isArray(body.printers) ? body.printers.filter((name) => typeof name === 'string') : [], default: body.default ?? '' };
+    const state = await api<AgentState & { online: boolean }>(`/print-agent/${agentKey()}`);
+    return state.online ? { computer: state.computer, printers: state.printers } : null;
   } catch {
     return null;
   }
 }
 
-/** Send a finished job to the named printer. */
+function base64(bytes: Uint8Array) {
+  let text = '';
+  for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  return btoa(text);
+}
+
+/** Send a finished job to the named printer. Throws with a message for the cashier when it does not come out. */
 export async function agentPrint(printer: string, bytes: Uint8Array) {
-  let response: Response;
   try {
-    response = await fetch(`${AGENT_URL}/print?printer=${encodeURIComponent(printer)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/octet-stream' },
-      body: bytes as BodyInit,
-      signal: AbortSignal.timeout(15000),
-    });
-  } catch {
-    throw new Error('برنامج الطباعة غير مشغَّل على هذا الجهاز');
-  }
-  if (!response.ok) {
-    const detail = await response.json().catch(() => null);
-    throw new Error(response.status === 403 ? 'برنامج الطباعة مثبَّت لعنوان آخر، نزّله من جديد من هذه الشاشة' : `الطابعة «${printer}» لم تقبل الأمر${detail?.error ? `: ${detail.error}` : ''}`);
+    await api(`/print-agent/${agentKey()}/print`, { body: { printer, data: base64(bytes) } });
+  } catch (failure) {
+    throw new Error(failure instanceof ApiError ? failure.message : 'الطابعة لا ترد');
   }
 }
 
-/** The helper as a file to run on the till: the template, tied to the address this system is opened from. */
-export async function downloadAgent() {
-  const template = await (await fetch('/print-agent/fero-print.cmd.txt')).text();
-  const script = template.replace('__ORIGINS__', window.location.origin).replace(/\r?\n/g, '\r\n');
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([script], { type: 'application/octet-stream' }));
-  link.download = 'fero-print.cmd';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 5000);
-}
+/** The helper as a file to run on this computer. */
+export const agentDownloadUrl = () => `${API_URL}/api/print-agent/helper.cmd?key=${agentKey()}`;
+
+/** The same helper as one line for the Run box (Win+R), for a browser that refuses the file. */
+export const agentCommand = () =>
+  `powershell -ExecutionPolicy Bypass -Command "iex ((New-Object Net.WebClient).DownloadString('${API_URL}/api/print-agent/helper.ps1?key=${agentKey()}'))"`;

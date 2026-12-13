@@ -23,6 +23,7 @@ import { accountingRouter } from './routes/accounting.js';
 import { deviceRouter, staffRouter } from './routes/staff.js';
 import { showroomRouter } from './routes/showroom.js';
 import { loyaltyRouter } from './routes/loyalty.js';
+import { printAgentHelperRouter, printAgentRouter } from './routes/print-agent.js';
 
 export const app = express();
 
@@ -55,6 +56,8 @@ if (lanAllowed && !process.env.PUBLIC_API_URL) {
 }
 // First: the customer screen has no account, and the routers after it all ask for one.
 app.use('/api', showroomRouter);
+// The print helper has no account either; the screens' half of it asks for one.
+app.use('/api', printAgentHelperRouter, printAgentRouter);
 app.use('/api', authRouter, productsRouter, salesRouter, ordersRouter, carriersRouter, dashboardRouter, shiftsRouter, customersRouter, loyaltyRouter, reservationsRouter, sharedRouter);
 // Before adminRouter: some of these reports are open to the stock keeper, which its blanket guard would refuse.
 app.use('/api', activityRouter);

@@ -75,7 +75,7 @@ export function PrinterPanel() {
       </div>
       {(
         <div className="space-y-4 p-5">
-          <AgentPrinterSelect label="طابعة الكاشير" value={settings.windowsPrinter} onChange={pickWindowsPrinter} printers={agent.printers} refresh={agent.refresh} />
+          <AgentPrinterSelect label="طابعة الكاشير" value={settings.windowsPrinter} onChange={pickWindowsPrinter} printers={agent.printers} computer={agent.computer} refresh={agent.refresh} />
           <div className="flex flex-wrap items-end gap-3">
             {supported && !settings.windowsPrinter && (
               <Button variant="secondary" onClick={connect}>

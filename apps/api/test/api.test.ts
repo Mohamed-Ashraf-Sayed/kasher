@@ -1368,3 +1368,44 @@ describe('حركة الصنف وأداء الموظفين', () => {
     assert.equal((await call(cashier, `/api/reports/staff?${range}`)).status, 403);
   });
 });
+
+describe('برنامج الطباعة', () => {
+  const key = 'ab'.repeat(16);
+  const poll = () => call(null, '/api/print-agent/poll', { key, computer: 'TILL-1', printers: ['XP-80C', 'Xprinter XP-365B'] });
+
+  it('الشاشة تعرض طابعات ويندوز التي أبلغ بها البرنامج، وتطبع عليها بالاسم', async () => {
+    assert.equal((await call(cashier, `/api/print-agent/${key}`)).data.online, false);
+    assert.equal((await call(cashier, `/api/print-agent/${key}/print`, { printer: 'XP-80C', data: 'G0A=' })).status, 409);
+
+    // The helper is waiting when the job is sent, and answers that it printed.
+    const waitingPoll = poll();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const state = (await call(cashier, `/api/print-agent/${key}`)).data;
+    assert.deepEqual([state.online, state.computer, state.printers], [true, 'TILL-1', ['XP-80C', 'Xprinter XP-365B']]);
+    const printing = call(cashier, `/api/print-agent/${key}/print`, { printer: 'XP-80C', data: 'G0A=' });
+    const job = (await waitingPoll).data;
+    assert.deepEqual([job.printer, job.data], ['XP-80C', 'G0A=']);
+    assert.equal((await call(null, '/api/print-agent/done', { key, id: job.id, ok: true })).status, 204);
+    assert.equal((await printing).status, 200);
+
+    // A job sent between two of the helper's calls waits for the next one; a printer that refuses is reported.
+    const refused = call(cashier, `/api/print-agent/${key}/print`, { printer: 'Missing', data: 'G0A=' });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const next = (await poll()).data;
+    assert.equal(next.printer, 'Missing');
+    await call(null, '/api/print-agent/done', { key, id: next.id, ok: false, error: 'printer not found: Missing' });
+    const answer = await refused;
+    assert.equal(answer.status, 502);
+    assert.match(answer.data.error, /printer not found/);
+  });
+
+  it('لا طباعة بلا حساب، والبرنامج يُنزَّل بمفتاح الجهاز', async () => {
+    assert.equal((await call(null, `/api/print-agent/${key}`)).status, 401);
+    assert.equal((await call(null, `/api/print-agent/${key}/print`, { printer: 'XP-80C', data: 'G0A=' })).status, 401);
+    assert.equal((await call(null, '/api/print-agent/poll', { key: 'short', printers: [] })).status, 400);
+    const script = await (await fetch(`${base}/api/print-agent/helper.ps1?key=${key}`)).text();
+    assert.ok(script.includes(`$Key = '${key}'`) && script.includes(`${base}/api/print-agent`) && !/[^\x00-\x7f]/.test(script));
+    const launcher = await fetch(`${base}/api/print-agent/helper.cmd?key=${key}`);
+    assert.match(launcher.headers.get('content-disposition') ?? '', /fero-print\.cmd/);
+  });
+});
