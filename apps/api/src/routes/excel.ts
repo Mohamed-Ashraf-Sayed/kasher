@@ -8,6 +8,7 @@ import { createVariant, enqueueSync, moveStock } from '../lib/stock.js';
 import { audit } from '../lib/audit.js';
 import { buildSku } from './products.js';
 import { customerStatement, supplierStatement, type Statement } from '../lib/ledger.js';
+import { resolveCategory } from '../lib/categories.js';
 
 /** Excel in and out. Admin only: the files carry cost prices. */
 export const excelRouter = Router();
@@ -21,7 +22,7 @@ const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 const productColumns = [
   { header: 'كود الموديل', key: 'modelCode', width: 16 },
   { header: 'اسم الموديل', key: 'name', width: 28 },
-  { header: 'القسم', key: 'category', width: 14 },
+  { header: 'القسم', key: 'category', width: 34 },
   { header: 'سعر البيع', key: 'price', width: 12 },
   { header: 'التكلفة', key: 'cost', width: 12 },
   { header: 'اللون', key: 'color', width: 14 },
@@ -53,7 +54,7 @@ excelRouter.get('/export/products.xlsx', async (req, res) => {
       worksheet.addRow({
         modelCode: product.modelCode,
         name: product.name,
-        category: product.category?.name ?? '',
+        category: product.category?.path ?? '',
         price: Number(product.salePrice ?? product.price),
         cost: !showCost || product.costPrice === null ? '' : Number(product.costPrice),
         color: variant.color,
@@ -188,9 +189,9 @@ excelRouter.post('/import/products', express.raw({ type: XLSX, limit: '5mb' }), 
         const first = group[0];
         let product = await tx.product.findUnique({ where: { modelCode: code }, include: { variants: { orderBy: { createdAt: 'asc' } } } });
         if (!product) {
-          const category = first.category ? await tx.category.upsert({ where: { name: first.category }, create: { name: first.category }, update: {} }) : null;
+          const categoryId = await resolveCategory(tx, { category: first.category });
           product = await tx.product.create({
-            data: { modelCode: code, name: first.name, price: first.price!, costPrice: can(req.user, 'cost') ? first.cost : null, categoryId: category?.id },
+            data: { modelCode: code, name: first.name, price: first.price!, costPrice: can(req.user, 'cost') ? first.cost : null, categoryId },
             include: { variants: true },
           });
           result.models++;

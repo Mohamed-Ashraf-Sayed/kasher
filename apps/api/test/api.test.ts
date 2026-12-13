@@ -9,6 +9,7 @@ import bcrypt from 'bcryptjs';
 import ExcelJS from 'exceljs';
 import { app } from '../src/app.js';
 import { prisma } from '../src/db.js';
+import { categoryAt } from '../src/lib/categories.js';
 import { UPLOADS_DIR } from '../src/routes/products.js';
 import { setSetting } from '../src/lib/settings.js';
 import { closeExpiredOrders } from '../src/services/orders.js';
@@ -789,7 +790,7 @@ describe('الأصناف والولاء والعمولات والتقارير', 
     try {
       const piece = async (code: string, category: string, image: string | null) => {
         const made = await makeModel(code, 400, 3);
-        const { id } = await prisma.category.upsert({ where: { name: category }, create: { name: category }, update: {} });
+        const id = await prisma.$transaction((tx) => categoryAt(tx, [category]));
         await prisma.product.update({ where: { id: made.id }, data: { categoryId: id, images: image ? [image] : [] } });
         return made.id;
       };
@@ -1407,5 +1408,53 @@ describe('برنامج الطباعة', () => {
     assert.ok(script.includes(`$Key = '${key}'`) && script.includes(`${base}/api/print-agent`) && !/[^\x00-\x7f]/.test(script));
     const launcher = await fetch(`${base}/api/print-agent/helper.cmd?key=${key}`);
     assert.match(launcher.headers.get('content-disposition') ?? '', /fero-print\.cmd/);
+  });
+});
+
+describe('شجرة التصنيفات', () => {
+  it('الاسم يتكرر تحت آباء مختلفين، والموديل يسكن في أي مستوى، والفرع كله يُبحث مرة واحدة', async () => {
+    const leaf = (names: string[]) => prisma.$transaction((tx) => categoryAt(tx, names));
+    const cotton = await leaf(['قمصان الشجرة', 'القطن', 'إسلم', 'سادة', 'نص ياقة', 'كم طويل', 'جيبين']);
+    const linen = await leaf(['قمصان الشجرة', 'الكتان', 'إسلم', 'سادة', 'نص ياقة', 'كم طويل', 'جيبين']);
+    assert.notEqual(cotton, linen);
+    assert.equal(await leaf(['قمصان الشجرة', 'القطن', 'إسلم', 'سادة', 'نص ياقة', 'كم طويل', 'جيبين']), cotton);
+    assert.equal((await prisma.category.findUnique({ where: { id: cotton! } }))!.path, 'قمصان الشجرة / القطن / إسلم / سادة / نص ياقة / كم طويل / جيبين');
+
+    const deep = await call(admin, '/api/products', { modelCode: 'TR-1', name: 'قميص قطن', price: 500, categoryId: cotton, cells: [{ color: 'أبيض', size: 'M', quantity: 2 }] });
+    assert.equal(deep.status, 201);
+    const at = async (id: string) => (await call(admin, `/api/products/${id}`)).data.category;
+    assert.equal((await at(deep.data.id)).path, 'قمصان الشجرة / القطن / إسلم / سادة / نص ياقة / كم طويل / جيبين');
+    await call(admin, '/api/products', { modelCode: 'TR-2', name: 'قميص كتان', price: 600, categoryId: linen, cells: [{ color: 'بيج', size: 'L', quantity: 1 }] });
+
+    const section = await prisma.category.findFirst({ where: { name: 'قمصان الشجرة', parentId: null } });
+    const fabric = await prisma.category.findFirst({ where: { name: 'القطن', parentId: section!.id } });
+    const codes = async (id: string) => (await call(admin, `/api/products?categoryId=${id}`)).data.map((product: any) => product.modelCode).sort();
+    assert.deepEqual(await codes(section!.id), ['TR-1', 'TR-2']);
+    assert.deepEqual(await codes(fabric!.id), ['TR-1']);
+
+    // The older pair of names still lands in the right place, and moving a model is one field.
+    const old = await call(admin, '/api/products', { modelCode: 'TR-3', name: 'قميص', price: 300, section: 'قمصان الشجرة', category: 'القطن', cells: [{ color: 'أسود', size: 'S', quantity: 1 }] });
+    assert.equal((await at(old.data.id)).id, fabric!.id);
+    await call(admin, `/api/products/${old.data.id}`, { categoryId: linen }, 'PATCH');
+    assert.equal((await at(old.data.id)).id, linen);
+  });
+
+  it('إضافة تصنيف وتعديل اسمه وحذفه', async () => {
+    const section = (await call(admin, '/api/categories', { name: 'جواكت الشجرة' })).data;
+    const child = await call(admin, '/api/categories', { name: 'جلد', parentId: section.id });
+    assert.equal(child.data.path, 'جواكت الشجرة / جلد');
+    assert.equal((await call(admin, '/api/categories', { name: 'جلد', parentId: section.id })).status, 409);
+    assert.equal((await call(cashier, '/api/categories', { name: 'ممنوع' })).status, 403);
+
+    assert.equal((await call(admin, `/api/categories/${section.id}`, { name: 'جواكت' + ' شتوي الشجرة' }, 'PATCH')).data.path, 'جواكت شتوي الشجرة');
+    assert.equal((await prisma.category.findUnique({ where: { id: child.data.id } }))!.path, 'جواكت شتوي الشجرة / جلد');
+
+    assert.equal((await call(admin, `/api/categories/${section.id}`, undefined, 'DELETE')).status, 409);
+    const model = await call(admin, '/api/products', { modelCode: 'TR-9', name: 'جاكيت', price: 900, categoryId: child.data.id, cells: [{ color: 'أسود', size: 'L', quantity: 1 }] });
+    assert.equal((await call(admin, `/api/categories/${child.data.id}`, undefined, 'DELETE')).status, 409);
+    await call(admin, `/api/products/${model.data.id}`, { categoryId: section.id }, 'PATCH');
+    assert.equal((await call(admin, `/api/categories/${child.data.id}`, undefined, 'DELETE')).status, 204);
+    const listed = (await call(admin, '/api/categories')).data;
+    assert.ok(listed.some((row: any) => row.id === section.id && row.parentId === null) && !listed.some((row: any) => row.id === child.data.id));
   });
 });

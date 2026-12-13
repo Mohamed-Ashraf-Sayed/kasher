@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { categoryLabel } from '../lib/categories.js';
 import { z } from 'zod';
 import { prisma } from '../db.js';
 import { money } from '../lib/http.js';
@@ -25,7 +26,7 @@ reportsRouter.get('/reports/sales', requireCan('reports'), async (req, res) => {
     include: {
       payments: true,
       seller: { select: { id: true, name: true } },
-      items: { include: { variant: { select: { product: { select: { id: true, modelCode: true, brand: true, category: { select: { name: true } } } } } } } },
+      items: { include: { variant: { select: { product: { select: { id: true, modelCode: true, brand: true, category: { select: { name: true, path: true } } } } } } } },
     },
   });
   type Bucket = { name: string; pieces: number; revenue: number; cost: number };
@@ -61,7 +62,7 @@ reportsRouter.get('/reports/sales', requireCan('reports'), async (req, res) => {
       model.revenue += revenue;
       model.cost += cost;
       models.set(product.id, model);
-      add(categories, product.category?.name ?? '', product.category?.name ?? 'بدون قسم', kept, revenue, cost);
+      add(categories, categoryLabel(product.category) ?? '', categoryLabel(product.category) ?? 'بدون قسم', kept, revenue, cost);
       add(brands, product.brand ?? '', product.brand ?? 'بدون ماركة', kept, revenue, cost);
       saleRevenue += revenue;
       saleCost += cost;
@@ -107,7 +108,7 @@ reportsRouter.get('/reports/sales', requireCan('reports'), async (req, res) => {
 reportsRouter.get('/reports/valuation', requireCan('reports'), async (_req, res) => {
   const products = await prisma.product.findMany({
     where: { active: true },
-    select: { id: true, name: true, modelCode: true, brand: true, season: true, price: true, salePrice: true, costPrice: true, category: { select: { name: true } }, variants: { select: { quantity: true } } },
+    select: { id: true, name: true, modelCode: true, brand: true, season: true, price: true, salePrice: true, costPrice: true, category: { select: { name: true, path: true } }, variants: { select: { quantity: true } } },
   });
   let missingCost = 0;
   const rows = products
@@ -118,7 +119,7 @@ reportsRouter.get('/reports/valuation', requireCan('reports'), async (_req, res)
         id: product.id,
         name: product.name,
         modelCode: product.modelCode,
-        category: product.category?.name ?? null,
+        category: categoryLabel(product.category),
         brand: product.brand,
         season: product.season,
         pieces,

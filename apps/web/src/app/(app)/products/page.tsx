@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import useSWR from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
+import { CategoryPicker } from '@/components/category-picker';
+import { detailOf, kindOf, sectionOf, type CategoryRow } from '@/lib/categories';
 import Link from 'next/link';
 import { Boxes, Download, PackageX, Plus, ScanBarcode, Shirt, Upload, Wallet } from 'lucide-react';
 import { ApiError, api, download, fetcher, uploadFile } from '@/lib/api';
@@ -42,16 +44,15 @@ export default function ProductsPage() {
 
   const list = products ?? [];
   // Filter values: «s:قمصان» is a whole section, «c:قمصان كتان» one classification.
-  const sectionOf = (product: Product) => product.category?.parent?.name ?? product.category?.name ?? '';
   const sections = [...new Set(list.map(sectionOf).filter(Boolean))].map((name) => ({
     name,
-    kinds: [...new Set(list.filter((product) => sectionOf(product) === name && product.category?.name !== name).map((product) => product.category!.name))],
+    kinds: [...new Set(list.filter((product) => sectionOf(product) === name && kindOf(product) !== name).map(kindOf))],
   }));
   const [category, setCategory] = useState('');
   const [stockFilter, setStockFilter] = useState<'all' | 'low' | 'out'>('all');
   const shown = list.filter((product) => {
     if (category.startsWith('s:') && sectionOf(product) !== category.slice(2)) return false;
-    if (category.startsWith('c:') && product.category?.name !== category.slice(2)) return false;
+    if (category.startsWith('c:') && `${sectionOf(product)}|${kindOf(product)}` !== category.slice(2)) return false;
     if (stockFilter === 'out') return product.variants.some((variant) => variant.quantity <= 0);
     if (stockFilter === 'low') return product.variants.some((variant) => variant.quantity > 0 && variant.quantity <= lowAt(product));
     return true;
@@ -108,7 +109,7 @@ export default function ProductsPage() {
                   <optgroup key={section.name} label={section.name}>
                     <option value={`s:${section.name}`}>كل {section.name}</option>
                     {section.kinds.map((kind) => (
-                      <option key={kind} value={`c:${kind}`}>
+                      <option key={kind} value={`c:${section.name}|${kind}`}>
                         {kind}
                       </option>
                     ))}
@@ -187,8 +188,7 @@ export default function ProductsPage() {
                         </button>
                       </td>
                       <td className={cx(table.td, 'text-body')}>
-                        {product.category?.parent && <span className="text-muted">{product.category.parent.name} / </span>}
-                        {product.category?.name ?? '—'}
+                        {product.category ? <span title={product.category.path}>{[sectionOf(product), kindOf(product)].filter((part, index, all) => part && all.indexOf(part) === index).join(' / ')}</span> : '—'}
                       </td>
                       <td className={table.td}>
                         <span className="flex items-center gap-1" aria-label={`${matrix.colors.length} ألوان`}>
@@ -238,7 +238,8 @@ function NewModelModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
   const { busy, run } = useAction();
   const { data: categories } = useSWR<CategoryRow[]>('/categories', fetcher);
   const { data: facets } = useSWR<{ brands: string[]; seasons: string[] }>('/products/facets', fetcher);
-  const [form, setForm] = useState({ modelCode: '', name: '', section: '', category: '', price: '', costPrice: '', brand: '', season: '', reorderLevel: '' });
+  const { mutate: reloadCategories } = useSWRConfig();
+  const [form, setForm] = useState({ modelCode: '', name: '', categoryId: null as string | null, price: '', costPrice: '', brand: '', season: '', reorderLevel: '' });
   const [images, setImages] = useState<string[]>([]);
   const [matrix, setMatrix] = useState<MatrixState>({ colors: [], sizes: [], values: {} });
   const cells = matrixCells(matrix);
@@ -251,8 +252,7 @@ function NewModelModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
           body: {
             modelCode: form.modelCode.trim(),
             name: form.name,
-            category: form.category || null,
-            section: form.section || null,
+            categoryId: form.categoryId,
             price: Number(form.price),
             costPrice: form.costPrice ? Number(form.costPrice) : null,
             brand: form.brand || null,
@@ -291,7 +291,7 @@ function NewModelModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
         <Field label="اسم الموديل">
           <Input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
         </Field>
-        <CategoryFields id="new" categories={categories} section={form.section} category={form.category} onChange={(next) => setForm({ ...form, ...next })} />
+        <CategoryPicker categories={categories} value={form.categoryId} onChange={(categoryId) => setForm({ ...form, categoryId })} onAdded={() => reloadCategories('/categories')} canAdd />
         <div className="grid grid-cols-2 gap-4">
           <Field label="سعر البيع">
             <Input type="number" min={0} dir="ltr" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} />
@@ -397,8 +397,8 @@ function ModelModal({ product, canEdit, onClose, onSaved }: { product: Product; 
         <span className="num text-sm text-muted">{product.modelCode}</span>
         <span className="num text-xl font-semibold">{egp(priceNow(product))}</span>
         {product.salePrice && <Badge tone="alert">عرض — كان {num(product.price)}</Badge>}
-        {product.category?.parent && <Badge>{product.category.parent.name}</Badge>}
-        {product.category && <Badge>{product.category.name}</Badge>}
+        {product.category && <Badge>{sectionOf(product)}</Badge>}
+        {product.category && detailOf(product) && <Badge>{detailOf(product)}</Badge>}
         {product.brand && <Badge tone="denim">{product.brand}</Badge>}
         {product.season && <Badge>{product.season}</Badge>}
         {product.wooId ? (
@@ -471,10 +471,10 @@ function ModelDetails({ product, onSaved }: { product: Product; onSaved: () => v
   const { busy, run } = useAction();
   const seesCost = useCan('cost');
   const { data: categories } = useSWR<CategoryRow[]>('/categories', fetcher);
+  const { mutate: reloadCategories } = useSWRConfig();
   const [form, setForm] = useState({
     name: product.name,
-    section: product.category?.parent?.name ?? (product.category ? product.category.name : ''),
-    category: product.category?.parent ? product.category.name : '',
+    categoryId: product.category?.id ?? null,
     price: String(Number(product.price)),
     salePrice: product.salePrice ? String(Number(product.salePrice)) : '',
     costPrice: product.costPrice ? String(Number(product.costPrice)) : '',
@@ -495,8 +495,7 @@ function ModelDetails({ product, onSaved }: { product: Product; onSaved: () => v
           method: 'PATCH',
           body: {
             name: form.name,
-            category: form.category || null,
-            section: form.section || null,
+            categoryId: form.categoryId,
             price: Number(form.price),
             salePrice: form.salePrice ? Number(form.salePrice) : null,
             costPrice: form.costPrice ? Number(form.costPrice) : null,
@@ -519,7 +518,7 @@ function ModelDetails({ product, onSaved }: { product: Product; onSaved: () => v
         <Field label="اسم الموديل">
           <Input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
         </Field>
-        <CategoryFields id="edit" categories={categories} section={form.section} category={form.category} onChange={(next) => setForm({ ...form, ...next })} />
+        <CategoryPicker categories={categories} value={form.categoryId} onChange={(categoryId) => setForm({ ...form, categoryId })} onAdded={() => reloadCategories('/categories')} canAdd />
         <Field label="سعر البيع" hint="السعر الجديد بيتبعت للموقع مع الحفظ.">
           <Input type="number" min={0} dir="ltr" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} />
         </Field>
@@ -673,38 +672,3 @@ function WriteOff({ product, onDone }: { product: Product; onDone: () => void })
   );
 }
 
-interface CategoryRow {
-  id: string;
-  name: string;
-  parent: { id: string; name: string } | null;
-}
-
-/** Section and classification, each with the names already in use offered as you type. */
-function CategoryFields({
-  id,
-  categories,
-  section,
-  category,
-  onChange,
-}: {
-  id: string;
-  categories?: CategoryRow[];
-  section: string;
-  category: string;
-  onChange: (next: { section?: string; category?: string }) => void;
-}) {
-  const sections = [...new Set((categories ?? []).map((row) => row.parent?.name ?? row.name))];
-  const kinds = (categories ?? []).filter((row) => row.parent && (!section || row.parent.name === section));
-  return (
-    <div className="grid grid-cols-2 gap-4">
-      <Field label="القسم">
-        <Input list={`${id}-sections`} placeholder="قمصان" value={section} onChange={(event) => onChange({ section: event.target.value })} />
-        <datalist id={`${id}-sections`}>{sections.map((name) => <option key={name} value={name} />)}</datalist>
-      </Field>
-      <Field label="التصنيف">
-        <Input list={`${id}-kinds`} placeholder="قمصان كتان" value={category} onChange={(event) => onChange({ category: event.target.value })} />
-        <datalist id={`${id}-kinds`}>{kinds.map((row) => <option key={row.id} value={row.name} />)}</datalist>
-      </Field>
-    </div>
-  );
-}

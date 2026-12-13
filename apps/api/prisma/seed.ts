@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { prisma } from '../src/db.js';
 import { createVariant, moveStock } from '../src/lib/stock.js';
+import { categoryAt } from '../src/lib/categories.js';
 import { setSetting } from '../src/lib/settings.js';
 import { createOnlineOrder, markDelivered, returnOrderItems } from '../src/services/orders.js';
 import { attachDemoImages } from './demo-images.js';
@@ -137,10 +138,9 @@ async function main() {
 
   for (const model of MODELS) {
     await prisma.$transaction(async (tx) => {
-      const section = await tx.category.upsert({ where: { name: model.section }, create: { name: model.section }, update: {} });
-      const category = await tx.category.upsert({ where: { name: model.category }, create: { name: model.category, parentId: section.id }, update: {} });
+      const categoryId = await categoryAt(tx, [model.section, model.category]);
       const product = await tx.product.create({
-        data: { modelCode: model.code, name: model.name, categoryId: category.id, price: model.price, costPrice: model.cost },
+        data: { modelCode: model.code, name: model.name, categoryId, price: model.price, costPrice: model.cost },
       });
       for (const [colorIndex, color] of model.colors.entries()) {
         for (const size of model.sizes) {

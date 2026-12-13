@@ -37,7 +37,8 @@ export interface Product {
   name: string;
   description: string | null;
   /** The classification; `parent` is its section. A model filed straight under a section has no parent. */
-  category: { id: string; name: string; parent: { id: string; name: string } | null } | null;
+  /** `path` is every level from the section down, joined with « / ». */
+  category: { id: string; name: string; path: string; parent: { id: string; name: string } | null } | null;
   price: string;
   salePrice: string | null;
   costPrice: string | null;

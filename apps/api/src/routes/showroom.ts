@@ -45,8 +45,10 @@ showroomRouter.get('/showroom', async (_req, res) => {
     store: { name: store.name },
     tryOn: tryOn.enabled && Boolean(tryOn.apiKey),
     products: products.map((product) => {
-      const section = product.category?.parent?.name ?? product.category?.name ?? 'أخرى';
-      const kind = product.category?.parent ? product.category.name : null;
+      // Section and the level under it, however deep the model sits in the tree.
+      const [top, second] = (product.category?.path ?? '').split(' / ');
+      const section = top || 'أخرى';
+      const kind = second ?? null;
       const colors = new Map<string, { name: string; hex: string | null; sizes: string[] }>();
       for (const variant of product.variants) {
         const color = colors.get(variant.color) ?? { name: variant.color, hex: variant.colorHex, sizes: [] };

@@ -119,8 +119,8 @@ export async function lookImage(ids: string[]): Promise<string> {
   if (products.length !== new Set(ids).size) throw new HttpError(404, 'إحدى القطع غير موجودة');
   const pieces: Worn[] = products
     .map((product) => {
-      const section = product.category?.parent?.name ?? product.category?.name;
-      return { id: product.id, name: product.name, image: product.images[0] ?? '', slot: lookSlot(product.category?.parent ? product.category.name : null, section) };
+      const [section, second] = (product.category?.path ?? '').split(' / ');
+      return { id: product.id, name: product.name, image: product.images[0] ?? '', slot: lookSlot(second ?? null, section) };
     })
     .sort((a, b) => WEAR_ORDER.indexOf(a.slot) - WEAR_ORDER.indexOf(b.slot) || a.id.localeCompare(b.id));
   if (new Set(pieces.map((piece) => piece.slot)).size !== pieces.length) throw new HttpError(400, 'قطعة واحدة من كل نوع في الطقم');

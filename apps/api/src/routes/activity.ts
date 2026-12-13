@@ -144,7 +144,7 @@ activityRouter.get('/reports/movements/:id', async (req, res) => {
       modelCode: product.modelCode,
       name: product.name,
       image: product.images[0] ?? null,
-      section: [product.category?.parent?.name, product.category?.name].filter(Boolean).join(' / '),
+      section: product.category?.path ?? '',
       current: product.variants.reduce((sum, variant) => sum + variant.quantity, 0),
     },
     opening,

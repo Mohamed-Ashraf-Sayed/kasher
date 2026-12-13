@@ -115,13 +115,22 @@ model User {
 
 // Two levels: a section («قمصان») and the classifications under it («قمصان كتان»).
 // A model points at its classification, or straight at a section that has none.
+// The classification tree, as deep as the shop needs (section, fabric, cut, pattern, collar, sleeve, pockets...).
+// A name repeats freely under different parents («سادة» under every cut), so it is unique within its parent only.
 model Category {
   id       String     @id @default(cuid())
-  name     String     @unique
+  name     String
   parentId String?
   parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
   children Category[] @relation("CategoryTree")
+  // Every name from the section down to this one, joined with « / ». Kept on the row so a whole branch is one prefix search.
+  path     String     @default("")
+  // Order among its siblings, as the shop listed them.
+  sort     Int        @default(0)
   products Product[]
+
+  @@unique([parentId, name])
+  @@index([path])
 }
 
 // A model (parent). One code, many colour/size variants.

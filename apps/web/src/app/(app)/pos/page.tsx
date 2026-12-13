@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { kindOf, sectionOf } from '@/lib/categories';
 import useSWR from 'swr';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -151,7 +152,7 @@ export default function PosPage() {
       if (!product.category) continue;
       const section = sectionOf(product);
       const kinds = map.get(section) ?? new Map<string, number>();
-      kinds.set(product.category.name, (kinds.get(product.category.name) ?? 0) + 1);
+      kinds.set(kindOf(product), (kinds.get(kindOf(product)) ?? 0) + 1);
       map.set(section, kinds);
     }
     // `products` arrive newest first; the shop reads its sections in the order the codes were given.
@@ -168,7 +169,7 @@ export default function PosPage() {
     return (products ?? []).filter(
       (product) =>
         (!section || sectionOf(product) === section) &&
-        (!category || product.category?.name === category) &&
+        (!category || kindOf(product) === category) &&
         (!term || product.name.toLowerCase().includes(term) || product.modelCode.toLowerCase().includes(term)),
     ).sort((one, other) => one.modelCode.localeCompare(other.modelCode, 'en', { numeric: true }));
   }, [products, query, section, category]);
@@ -1093,7 +1094,6 @@ function ReturnFinder({ onClose, onChanged }: { onClose: () => void; onChanged: 
 }
 
 /** The section a model sits in: its classification's parent, or the classification itself when it has none. */
-const sectionOf = (product: Product) => product.category?.parent?.name ?? product.category?.name ?? '';
 
 function PosBar({ cashier, shiftOpen, openCount, canPark, onNew, onOpenList, onReturn }: { cashier: string; shiftOpen: boolean | null; openCount: number; canPark: boolean; onNew: () => void; onOpenList: () => void; onReturn: () => void }) {
   const router = useRouter();

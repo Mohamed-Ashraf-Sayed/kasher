@@ -9,6 +9,7 @@ import { can, requireAuth, requireCan } from '../lib/auth.js';
 import { createVariant, enqueueSync, moveStock } from '../lib/stock.js';
 import { audit } from '../lib/audit.js';
 import type { AuthUser } from '../lib/auth.js';
+import { PATH_SEP, resolveCategory, withCategory } from '../lib/categories.js';
 
 /** Cost prices are the owner's business: cashiers never receive them. */
 const forRole = <T extends { costPrice: unknown }>(product: T, user: AuthUser) =>
@@ -29,6 +30,7 @@ const productFields = {
   description: z.string().trim().nullish(),
   /** The classification («قمصان كتان»). */
   category: z.string().trim().nullish(),
+  categoryId: z.string().trim().nullish(),
   /** The section the classification sits under («قمصان»). */
   section: z.string().trim().nullish(),
   price: z.number().positive(),
@@ -45,19 +47,7 @@ const productFields = {
 
 const variantOrder: Prisma.VariantOrderByWithRelationInput[] = [{ color: 'asc' }, { createdAt: 'asc' }];
 
-const withCategory = { include: { parent: true } } as const;
-
-/** Find or create the classification, under its section when one is named. A section alone is a valid home too. */
-async function categoryId(tx: Prisma.TransactionClient, name?: string | null, section?: string | null) {
-  const parent = section ? await tx.category.upsert({ where: { name: section }, create: { name: section }, update: {} }) : null;
-  if (!name || name === section) return parent?.id ?? null;
-  const category = await tx.category.upsert({
-    where: { name },
-    create: { name, parentId: parent?.id },
-    update: section === undefined ? {} : { parentId: parent?.id ?? null },
-  });
-  return category.id;
-}
+const categoryId = (tx: Prisma.TransactionClient, body: { categoryId?: string | null; category?: string | null; section?: string | null }) => resolveCategory(tx, body);
 
 /** SKU = model code + colour number + size, e.g. VR-1042-02-XL. Stays ASCII for barcode printers. */
 export function buildSku(modelCode: string, colorIndex: number, size: string) {
@@ -101,7 +91,7 @@ productsRouter.post('/uploads', requireCan('catalog'), rawImage, async (req, res
 });
 
 productsRouter.get('/categories', async (_req, res) => {
-  res.json(await prisma.category.findMany({ include: { parent: true }, orderBy: { name: 'asc' } }));
+  res.json(await prisma.category.findMany({ select: { id: true, name: true, parentId: true, path: true, sort: true }, orderBy: [{ sort: 'asc' }, { name: 'asc' }] }));
 });
 
 /** The brands and seasons in use, for the filters and for suggestions while typing. */
@@ -113,15 +103,62 @@ productsRouter.get('/products/facets', async (_req, res) => {
   res.json({ brands: brands.map((row) => row.brand), seasons: seasons.map((row) => row.season) });
 });
 
+const categoryBody = z.object({ name: z.string().trim().min(1).max(60).refine((name) => !name.includes('/'), 'الاسم لا يحتوي على /'), parentId: z.string().nullish() });
+
+/** A new classification under the one named, or a new section. */
+productsRouter.post('/categories', requireCan('catalog'), async (req, res) => {
+  const { name, parentId } = categoryBody.parse(req.body);
+  const parent = parentId ? await prisma.category.findUnique({ where: { id: parentId } }) : null;
+  if (parentId && !parent) throw notFound('التصنيف الأب غير موجود');
+  if (await prisma.category.findFirst({ where: { parentId: parent?.id ?? null, name } })) throw new HttpError(409, 'التصنيف موجود بالفعل في هذا المكان');
+  const created = await prisma.category.create({
+    data: { name, parentId: parent?.id, path: parent ? `${parent.path}${PATH_SEP}${name}` : name, sort: await prisma.category.count({ where: { parentId: parent?.id ?? null } }) },
+    include: { parent: true },
+  });
+  await audit(prisma, req.user, 'category.create', `تصنيف جديد: ${created.path}`);
+  res.status(201).json(created);
+});
+
+/** Rename a classification; every path under it follows. */
+productsRouter.patch('/categories/:id', requireCan('catalog'), async (req, res) => {
+  const { name } = categoryBody.pick({ name: true }).parse(req.body);
+  const category = await prisma.category.findUnique({ where: { id: String(req.params.id) } });
+  if (!category) throw notFound('التصنيف غير موجود');
+  if (await prisma.category.findFirst({ where: { parentId: category.parentId, name, NOT: { id: category.id } } })) throw new HttpError(409, 'التصنيف موجود بالفعل في هذا المكان');
+  const path = category.path.includes(PATH_SEP) ? `${category.path.slice(0, category.path.lastIndexOf(PATH_SEP))}${PATH_SEP}${name}` : name;
+  await prisma.$transaction(async (tx) => {
+    const below = await tx.category.findMany({ where: { path: { startsWith: `${category.path}${PATH_SEP}` } }, select: { id: true, path: true } });
+    await tx.category.update({ where: { id: category.id }, data: { name, path } });
+    for (const row of below) await tx.category.update({ where: { id: row.id }, data: { path: path + row.path.slice(category.path.length) } });
+  });
+  await audit(prisma, req.user, 'category.rename', `تعديل تصنيف: ${category.path} ← ${path}`);
+  res.json(await prisma.category.findUnique({ where: { id: category.id }, include: { parent: true } }));
+});
+
+/** Only an empty classification goes: nothing under it and no model in it. */
+productsRouter.delete('/categories/:id', requireCan('catalog'), async (req, res) => {
+  const category = await prisma.category.findUnique({ where: { id: String(req.params.id) }, include: { _count: { select: { children: true, products: true } } } });
+  if (!category) throw notFound('التصنيف غير موجود');
+  if (category._count.children > 0) throw new HttpError(409, 'تحته تصنيفات أخرى، احذفها أولًا');
+  if (category._count.products > 0) throw new HttpError(409, 'عليه موديلات، انقلها لتصنيف آخر أولًا');
+  await prisma.category.delete({ where: { id: category.id } });
+  await audit(prisma, req.user, 'category.delete', `حذف تصنيف: ${category.path}`);
+  res.status(204).end();
+});
+
 productsRouter.get('/products', async (req, res) => {
   const q = String(req.query.q ?? '').trim();
   const category = String(req.query.category ?? '').trim();
+  const branchId = String(req.query.categoryId ?? '').trim();
+  const branch = branchId ? await prisma.category.findUnique({ where: { id: branchId }, select: { path: true } }) : null;
   const brand = String(req.query.brand ?? '').trim();
   const season = String(req.query.season ?? '').trim();
   const products = await prisma.product.findMany({
     where: {
       active: true,
       ...(category ? { category: { name: category } } : {}),
+      // A classification picked from the tree takes its whole branch with it.
+      ...(branch ? { category: { OR: [{ path: branch.path }, { path: { startsWith: `${branch.path}${PATH_SEP}` } }] } } : {}),
       ...(brand ? { brand } : {}),
       ...(season ? { season } : {}),
       ...(q
@@ -192,7 +229,7 @@ productsRouter.post('/products', requireCan('catalog'), async (req, res) => {
         modelCode,
         name: body.name,
         description: body.description || null,
-        categoryId: await categoryId(tx, body.category, body.section),
+        categoryId: await categoryId(tx, body),
         price: body.price,
         salePrice: body.salePrice ?? null,
         costPrice: body.costPrice ?? null,
@@ -235,7 +272,7 @@ productsRouter.patch('/products/:id', requireCan('catalog'), async (req, res) =>
         ...(body.reorderLevel !== undefined ? { reorderLevel: body.reorderLevel } : {}),
         images: body.images,
         active: body.active,
-        ...(body.category !== undefined || body.section !== undefined ? { categoryId: await categoryId(tx, body.category, body.section) } : {}),
+        ...(body.category !== undefined || body.section !== undefined || body.categoryId !== undefined ? { categoryId: await categoryId(tx, body) } : {}),
       },
     });
     await enqueueSync(tx, 'PUSH_PRODUCT', updated.id);
