@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { ArrowRight, Award, CloudOff, Delete, FilePlus2, LayoutDashboard, Layers, LogOut, Minus, Percent, Plus, Printer, RefreshCw, ScanBarcode, ShoppingBag, Split, Store, Trash2, Truck, Undo2, BadgeCheck, Ticket, UserRound } from 'lucide-react';
 import { ApiError, api, fetcher, session } from '@/lib/api';
 import { QUEUE_EVENT, flushQueue, offlineQueue, type QueuedSale } from '@/lib/offline';
-import { printReceipt, printerSettings } from '@/lib/printer';
+import { printReceipt, printerSettings, printRoll } from '@/lib/printer';
 import { cleanScan, isScanEnd, scannerSettings } from '@/lib/devices';
 import { useScannerCapture } from '@/lib/use-scanner';
 import { useUser } from '@/components/shell';
@@ -1206,8 +1206,8 @@ export function ReceiptModal({ sale, onClose }: { sale: Sale; onClose: () => voi
           <Button
             onClick={() => {
               // The thermal printer when this device has one, otherwise the browser's print dialog.
-              if (printerSettings().enabled) printReceipt(sale, store, false).catch(() => window.print());
-              else window.print();
+              if (printerSettings().enabled) printReceipt(sale, store, false).catch(() => printRoll());
+              else printRoll();
             }}
           >
             <Printer className="size-4" aria-hidden />

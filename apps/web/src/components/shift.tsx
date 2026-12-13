@@ -1,5 +1,6 @@
 'use client';
 
+import { printRoll } from '@/lib/printer';
 import { useState } from 'react';
 import { Printer } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -97,7 +98,7 @@ export function ShiftReportModal({ shift, onClose }: { shift: ShiftSummary; onCl
       onClose={onClose}
       footer={
         <>
-          <Button onClick={() => window.print()}>
+          <Button onClick={() => printRoll()}>
             <Printer className="size-4" aria-hidden />
             اطبع التقفيل
           </Button>

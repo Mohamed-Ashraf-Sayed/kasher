@@ -9,7 +9,7 @@ import { useCan } from '@/components/shell';
 import { Minus, Plus, Printer } from 'lucide-react';
 import { Button, Input, Modal, Select, cx, useAction, useToast } from '@/components/ui';
 import { Receipt } from '@/components/receipt';
-import { printReceipt, printerSettings } from '@/lib/printer';
+import { printReceipt, printerSettings, printRoll } from '@/lib/printer';
 import { ExchangeModal } from '@/components/exchange';
 
 /** Why this invoice cannot be refunded or exchanged under the shop's terms; empty when it can. */
@@ -70,7 +70,7 @@ export function SaleModal({ sale, onClose, onChanged }: { sale: Sale; onClose: (
   if (exchanged) {
     const print = () => {
       const printer = printerSettings();
-      if (!printer.enabled) return window.print();
+      if (!printer.enabled) return printRoll();
       const cash = exchanged.paymentMethod === 'CASH' && Number(exchanged.total) > 0;
       const cashBack = exchanged.tookBack?.method === 'CASH' && Number(exchanged.tookBack.amount) > 0;
       printReceipt(exchanged, store, printer.openDrawer && (cash || cashBack)).catch((failure) => notify(failure instanceof Error ? failure.message : 'الطابعة لا ترد', 'error'));

@@ -283,3 +283,31 @@ export async function printReceipt(sale: ReceiptSale, store: StoreSettings | und
   const jobs = Array.from({ length: count }, (_, index) => receiptJob(image, { openDrawer: kickDrawer && index === 0 }));
   await send(concat(jobs));
 }
+
+/**
+ * Print the receipt on screen through the browser's dialog, on a page exactly as long as the receipt.
+ * Left to itself the driver feeds its whole default page (often 297 mm) and the roll comes out mostly blank;
+ * with the length given, the printer cuts right after the last line.
+ */
+export function printRoll() {
+  const receipt = document.getElementById('receipt');
+  if (!receipt) return window.print();
+  const { paper } = printerSettings();
+  // Measured at the roll's width, since lines wrap differently there than in the dialog on screen.
+  const probe = receipt.cloneNode(true) as HTMLElement;
+  probe.removeAttribute('id');
+  probe.querySelectorAll('.receipt-edge').forEach((edge) => edge.remove());
+  Object.assign(probe.style, { position: 'fixed', top: '0', left: '-200mm', width: `${paper}mm`, maxWidth: 'none', padding: '0 4mm', visibility: 'hidden' });
+  document.body.appendChild(probe);
+  const length = Math.ceil((probe.getBoundingClientRect().height * 25.4) / 96) + 3;
+  probe.remove();
+  const page = document.createElement('style');
+  page.textContent = `@page { size: ${paper}mm ${length}mm; margin: 0; }`;
+  document.body.appendChild(page);
+  const done = () => {
+    page.remove();
+    window.removeEventListener('afterprint', done);
+  };
+  window.addEventListener('afterprint', done);
+  window.print();
+}
