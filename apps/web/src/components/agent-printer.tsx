@@ -38,6 +38,8 @@ export function AgentPrinterSelect({ label, value, onChange, printers, computer,
   const names = printers ?? [];
   // A saved printer stays selected even while the helper is off or the printer is unplugged.
   const options = value && !names.includes(value) ? [value, ...names] : names;
+  // The shop chose to print through the browser's dialog: the helper's panel stays out of the way unless one is running here.
+  if (!printers && !value) return null;
   return (
     <div className="rounded-tag border border-line bg-canvas/60 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">

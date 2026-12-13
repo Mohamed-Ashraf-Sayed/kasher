@@ -35,6 +35,8 @@ export interface LabelSettings {
   pageFrom: 'printer' | 'system';
   /** How the sticker lies on the paper: as drawn, turned a quarter to the right or to the left, or upside down. */
   turn: 'wide' | 'right' | 'left' | 'flip';
+  /** Set once the stickers come out right: the fields stay as they are until a manager opens them again. */
+  locked: boolean;
   /** The sticker printer's name in Windows. When set, stickers go straight to it through the print helper. */
   printerName: string;
   /** Backing paper between two stickers, in millimetres (direct print only). */
@@ -57,6 +59,7 @@ export const labelDefaults: LabelSettings = {
   offsetY: 0,
   pageFrom: 'printer',
   turn: 'wide',
+  locked: false,
   printerName: '',
   gap: 3,
   flip: false,

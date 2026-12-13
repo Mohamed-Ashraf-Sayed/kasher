@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
-import { Printer, ScanBarcode } from 'lucide-react';
+import { Lock, LockOpen, Printer, ScanBarcode } from 'lucide-react';
+import { useUser } from '@/components/shell';
 import { fetcher } from '@/lib/api';
 import { num } from '@/lib/format';
 import type { Product, Variant } from '@/lib/types';
@@ -109,7 +110,11 @@ function LabelSetup() {
   useEffect(() => setSettings(labelSettings()), []);
   const agent = useAgentPrinters();
   const printer = usePrintLabels();
+  const user = useUser();
+  const notify = useToast();
   if (!settings) return null;
+  const locked = settings.locked;
+  const mayUnlock = user.role === 'ADMIN' || user.role === 'MANAGER';
   const direct = Boolean(settings.printerName);
 
   const update = (patch: Partial<LabelSettings>) => {
@@ -126,13 +131,22 @@ function LabelSetup() {
           <h2 className="font-semibold">طابعة الملصقات (تيكت الباركود)</h2>
           <p className="text-sm text-muted">{direct ? 'التيكت يُرسل مباشرة إلى الطابعة المختارة، بالمقاس والفاصل المكتوبين هنا.' : 'التيكت بيتطبع من نافذة المتصفح على طابعة الاستيكر، بمقاس الصفحة هو مقاس التيكت نفسه.'}</p>
         </div>
-        <Badge tone="denim">
-          <bdo dir="ltr" className="num">{`${width} × ${height}`}</bdo> مم
-        </Badge>
+        <div className="flex items-center gap-2">
+          {locked && (
+            <Badge tone="ok">
+              <Lock className="size-3.5" aria-hidden /> الإعدادات مقفولة
+            </Badge>
+          )}
+          <Badge tone="denim">
+            <bdo dir="ltr" className="num">{`${width} × ${height}`}</bdo> مم
+          </Badge>
+        </div>
       </div>
 
       <div className="grid gap-6 p-5 lg:grid-cols-[1fr_20rem]">
         <div className="space-y-5">
+          {/* Locked: every field below is read-only, on this screen and on the model's print dialog. */}
+          <fieldset disabled={locked} className={cx('min-w-0 space-y-5', locked && 'opacity-70')}>
           <AgentPrinterSelect label="طابعة الملصقات" value={settings.printerName} onChange={(printerName) => update({ printerName })} printers={agent.printers} computer={agent.computer} refresh={agent.refresh} />
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="مقاس التيكت">
@@ -198,15 +212,43 @@ function LabelSetup() {
               <MmInput min={-5} max={5} value={settings.offsetY} onCommit={(value) => update({ offsetY: value })} />
             </Field>
           </div>
+          </fieldset>
 
           <div className="flex flex-wrap gap-2 border-t border-line pt-4">
             <Button variant="primary" busy={printer.busy} onClick={() => printer.print([{ product: sampleProduct, variant: sampleVariant, count: 1 }], settings)}>
               <Printer className="size-4" aria-hidden />
               اطبع تيكت تجربة
             </Button>
-            <Button variant="quiet" onClick={() => update(labelDefaults)}>
-              رجّع الإعدادات الأصلية
-            </Button>
+            {locked ? (
+              <Button
+                disabled={!mayUnlock}
+                onClick={() => {
+                  update({ locked: false });
+                  notify('اتفتح القفل، تقدر تعدّل');
+                }}
+              >
+                <LockOpen className="size-4" aria-hidden />
+                افتح القفل للتعديل
+              </Button>
+            ) : (
+              <>
+                <Button
+                  onClick={() => {
+                    update({ locked: true });
+                    notify('الإعدادات اتحفظت واتقفلت');
+                  }}
+                >
+                  <Lock className="size-4" aria-hidden />
+                  احفظ واقفل الإعدادات
+                </Button>
+                <Button variant="quiet" onClick={() => update(labelDefaults)}>
+                  رجّع الإعدادات الأصلية
+                </Button>
+              </>
+            )}
+          </div>
+          {locked && <p className="text-sm text-muted">{mayUnlock ? 'المقاسات والتدوير والإزاحة محفوظة ومقفولة على هذا الجهاز. افتح القفل لو محتاج تعدّل.' : 'الإعدادات مقفولة. صاحب المحل أو المدير هو من يفتح القفل.'}</p>}
+          <div className="hidden">
           </div>
           {!direct && (
           <p className="text-sm text-muted">

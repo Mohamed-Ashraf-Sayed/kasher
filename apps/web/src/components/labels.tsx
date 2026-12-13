@@ -161,6 +161,8 @@ export function LabelSizeSelect({ settings, onChange }: { settings: LabelSetting
   return (
     <Select
       value={settings.size}
+      disabled={settings.locked}
+      title={settings.locked ? 'المقاس مقفول من «الطابعات والاسكنر»' : undefined}
       onChange={(event) => {
         const size = event.target.value as LabelSettings['size'];
         // The numbers follow the chosen size, so «مقاس تاني» starts from what is on the roll now.
