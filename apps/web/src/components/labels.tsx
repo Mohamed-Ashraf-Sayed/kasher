@@ -6,7 +6,8 @@ import JsBarcode from 'jsbarcode';
 import { Printer } from 'lucide-react';
 import { num, sum } from '@/lib/format';
 import type { Product, Variant } from '@/lib/types';
-import { Button, Select, Swatch, cx } from './ui';
+import { Button, Select, Swatch, cx, useToast } from './ui';
+import { printLabelsDirect, type LabelPiece } from '@/lib/label-print';
 import { sortSizes } from './matrix';
 import { labelDefaults, labelDimensions, labelPresets, labelSettings, saveLabelSettings, type LabelSettings } from '@/lib/devices';
 
@@ -102,6 +103,28 @@ export function printLabelSheet() {
   window.print();
 }
 
+/**
+ * Print stickers the way this device is set up: straight to the sticker printer chosen by name,
+ * or through the browser's dialog when none is chosen.
+ */
+export function usePrintLabels() {
+  const notify = useToast();
+  const [busy, setBusy] = useState(false);
+  async function print(pieces: LabelPiece[], settings: LabelSettings) {
+    if (!settings.printerName) return printLabelSheet();
+    setBusy(true);
+    try {
+      await printLabelsDirect(pieces, settings);
+      notify(`أُرسل ${num(sum(pieces, (piece) => piece.count))} تيكت إلى الطابعة`);
+    } catch (failure) {
+      notify(failure instanceof Error ? failure.message : 'الطابعة لا ترد', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { print, busy };
+}
+
 /** The off-screen sheet the printer reads. Its page size is the sticker's size. */
 export function LabelSheet({ settings, children }: { settings: LabelSettings; children: React.ReactNode }) {
   const [mounted, setMounted] = useState(false);
@@ -154,6 +177,7 @@ export function LabelRun({ lines, presets, showModel }: LabelRunProps) {
   const [quantities, setQuantities] = useState<Record<string, number>>(() => Object.fromEntries(lines.map((line) => [line.id, Math.max(0, presets[0].pick(line))])));
 
   useEffect(() => setSettings(labelSettings()), []);
+  const printer = usePrintLabels();
 
   function update(patch: Partial<LabelSettings>) {
     const next = { ...settings, ...patch };
@@ -215,14 +239,16 @@ export function LabelRun({ lines, presets, showModel }: LabelRunProps) {
             {sample && <TagLabel product={sample.product} variant={sample.variant} settings={settings} />}
           </div>
         </div>
-        <Button variant="primary" size="lg" className="mt-4 w-full" disabled={total === 0 || tooMany} onClick={printLabelSheet}>
+        <Button variant="primary" size="lg" className="mt-4 w-full" disabled={total === 0 || tooMany} busy={printer.busy} onClick={() => printer.print(lines.map((line) => ({ product: line.product, variant: line.variant, count: quantities[line.id] ?? 0 })), settings)}>
           <Printer className="size-5" aria-hidden />
           {total === 0 ? 'اطبع التيكت' : `اطبع ${num(total)} تيكت`}
         </Button>
         <p className={cx('mt-2 text-sm', tooMany ? 'text-selvedge' : 'text-muted')}>
           {tooMany
             ? `أقصى عدد في المرة ${MAX_LABELS} تيكت. قلّل الكميات واطبع على مرتين.`
-            : 'في نافذة الطباعة اختار طابعة الاستيكر، وخلّي الهوامش «بدون». باقي إعدادات التيكت من «الطابعات والاسكنر».'}
+            : settings.printerName
+              ? `الطباعة مباشرة على «${settings.printerName}». المقاس والفاصل من «الطابعات والاسكنر».`
+              : 'في نافذة الطباعة اختار طابعة الاستيكر، وخلّي الهوامش «بدون». باقي إعدادات التيكت من «الطابعات والاسكنر».'}
         </p>
       </div>
 

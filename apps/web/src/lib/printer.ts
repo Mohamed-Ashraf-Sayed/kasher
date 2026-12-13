@@ -1,5 +1,6 @@
 import { OPEN_DRAWER, concat, receiptJob, toMono } from './escpos';
 import JsBarcode from 'jsbarcode';
+import { agentPrint } from './agent';
 import { num, saleNumber, shopNameParts } from './format';
 import type { StoreSettings } from './types';
 import { MADAR_SIGNATURE, qrMatrix, receiptMoney, receiptStamp, receiptTotals, type ReceiptSale } from '@/components/receipt';
@@ -22,9 +23,11 @@ export interface PrinterSettings {
   drawerOnCashIn: boolean;
   /** How many receipts come out for each sale. */
   copies: number;
+  /** The receipt printer's name in Windows, printed to through the print helper. Empty: a serial port instead. */
+  windowsPrinter: string;
 }
 
-const defaults: PrinterSettings = { enabled: false, paper: 80, baudRate: 9600, autoPrint: true, openDrawer: true, drawerOnCashIn: true, copies: 1 };
+const defaults: PrinterSettings = { enabled: false, paper: 80, baudRate: 9600, autoPrint: true, openDrawer: true, drawerOnCashIn: true, copies: 1, windowsPrinter: '' };
 
 export function printerSettings(): PrinterSettings {
   try {
@@ -59,9 +62,13 @@ export async function choosePrinter() {
   await serial()!.requestPort();
 }
 
-export const printerChosen = async () => directPrintSupported() && (await serial()!.getPorts()).length > 0;
+export const printerChosenSerial = async () => directPrintSupported() && (await serial()!.getPorts()).length > 0;
+export const printerChosen = async () => Boolean(printerSettings().windowsPrinter) || (directPrintSupported() && (await serial()!.getPorts()).length > 0);
 
 async function send(bytes: Uint8Array) {
+  const { windowsPrinter } = printerSettings();
+  if (windowsPrinter) return agentPrint(windowsPrinter, bytes);
+  if (!directPrintSupported()) throw new Error('اختر طابعة الكاشير من «الطابعات والاسكنر»');
   const [port] = await serial()!.getPorts();
   if (!port) throw new Error('الطابعة مش متوصّلة — اختارها من «الطابعات والاسكنر»');
   await port.open({ baudRate: printerSettings().baudRate });

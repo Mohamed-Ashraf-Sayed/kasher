@@ -21,7 +21,8 @@ import {
 } from '@/lib/devices';
 import { Badge, Button, Field, Input, PageHeader, Panel, Select, Swatch, cx, useToast } from '@/components/ui';
 import { PrinterPanel } from '@/components/printer-panel';
-import { LabelSheet, LabelSizeSelect, TagLabel, printLabelSheet } from '@/components/labels';
+import { LabelSheet, LabelSizeSelect, TagLabel, usePrintLabels } from '@/components/labels';
+import { AgentPrinterSelect, useAgentPrinters } from '@/components/agent-printer';
 
 type Tab = 'receipt' | 'labels' | 'scanner';
 
@@ -75,7 +76,10 @@ const sampleVariant = { barcode: '10030213', sku: 'VR-1003-02-M', color: 'أبي
 function LabelSetup() {
   const [settings, setSettings] = useState<LabelSettings | null>(null);
   useEffect(() => setSettings(labelSettings()), []);
+  const agent = useAgentPrinters();
+  const printer = usePrintLabels();
   if (!settings) return null;
+  const direct = Boolean(settings.printerName);
 
   const update = (patch: Partial<LabelSettings>) => {
     const next = { ...settings, ...patch };
@@ -90,7 +94,7 @@ function LabelSetup() {
       <div className="flex flex-wrap items-center justify-between gap-3 px-6 pt-5 pb-3">
         <div>
           <h2 className="font-semibold">طابعة الملصقات (تيكت الباركود)</h2>
-          <p className="text-sm text-muted">التيكت بيتطبع من نافذة المتصفح على طابعة الاستيكر، بمقاس الصفحة هو مقاس التيكت نفسه.</p>
+          <p className="text-sm text-muted">{direct ? 'التيكت يُرسل مباشرة إلى الطابعة المختارة، بالمقاس والفاصل المكتوبين هنا.' : 'التيكت بيتطبع من نافذة المتصفح على طابعة الاستيكر، بمقاس الصفحة هو مقاس التيكت نفسه.'}</p>
         </div>
         <Badge tone="denim">
           <bdo dir="ltr" className="num">{`${width} × ${height}`}</bdo> مم
@@ -99,22 +103,30 @@ function LabelSetup() {
 
       <div className="grid gap-6 p-5 lg:grid-cols-[1fr_20rem]">
         <div className="space-y-5">
+          <AgentPrinterSelect label="طابعة الملصقات" value={settings.printerName} onChange={(printerName) => update({ printerName })} printers={agent.printers} refresh={agent.refresh} />
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="مقاس التيكت">
               <LabelSizeSelect settings={settings} onChange={update} />
             </Field>
-            {settings.size === 'custom' && (
-              <>
-                <Field label="العرض (مم)">
-                  <Input type="number" dir="ltr" min={20} max={110} value={settings.width} onChange={(event) => update({ width: millimetres(event.target.value, 20) })} />
-                </Field>
-                <Field label="الارتفاع (مم)">
-                  <Input type="number" dir="ltr" min={15} max={80} value={settings.height} onChange={(event) => update({ height: millimetres(event.target.value, 15) })} />
-                </Field>
-              </>
-            )}
+            {/* Typing a number makes the size the shop's own, whatever the list said. */}
+            <Field label="العرض (مم)">
+              <Input type="number" dir="ltr" min={20} max={110} value={settings.size === 'custom' ? settings.width : width} onChange={(event) => update({ size: 'custom', width: millimetres(event.target.value, 20), height })} />
+            </Field>
+            <Field label="الارتفاع (مم)">
+              <Input type="number" dir="ltr" min={15} max={80} value={settings.size === 'custom' ? settings.height : height} onChange={(event) => update({ size: 'custom', height: millimetres(event.target.value, 15), width })} />
+            </Field>
           </div>
 
+          {direct ? (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field label="الفاصل بين التيكتين (مم)" hint="الورق الأصفر الظاهر بين كل تيكت والتالي.">
+                <Input type="number" dir="ltr" step={0.5} min={0} max={10} value={settings.gap} onChange={(event) => update({ gap: millimetres(event.target.value, 0) })} />
+              </Field>
+              <div className="flex items-center sm:col-span-2">
+                <Check checked={settings.flip} onChange={(flip) => update({ flip })}>اقلب الطباعة 180° (لو التيكت طالع مقلوب)</Check>
+              </div>
+            </div>
+          ) : (
           <Field
             label="مقاس الورق في الطباعة"
             hint="لو التيكت بيطلع مقلوب أو على ورقتين، سيبه «من تعريف الطابعة» وعرّف مقاس التيكت في تعريف الطابعة نفسه، واختار في نافذة الطباعة التخطيط «عمودي»."
@@ -124,6 +136,7 @@ function LabelSetup() {
               <option value="system">من السيستم</option>
             </Select>
           </Field>
+          )}
 
           <div>
             <p className="mb-2 text-[13.5px] font-medium text-body">اللي بيتكتب على التيكت</p>
@@ -149,7 +162,7 @@ function LabelSetup() {
           </div>
 
           <div className="flex flex-wrap gap-2 border-t border-line pt-4">
-            <Button variant="primary" onClick={printLabelSheet}>
+            <Button variant="primary" busy={printer.busy} onClick={() => printer.print([{ product: sampleProduct, variant: sampleVariant, count: 1 }], settings)}>
               <Printer className="size-4" aria-hidden />
               اطبع تيكت تجربة
             </Button>
@@ -157,9 +170,11 @@ function LabelSetup() {
               رجّع الإعدادات الأصلية
             </Button>
           </div>
+          {!direct && (
           <p className="text-sm text-muted">
             في نافذة الطباعة اختار طابعة الاستيكر وخلّي الهوامش «بدون» والمقياس 100%. لو الطباعة طالعة مزحزحة عن التيكت، ظبطها بالإزاحة واطبع تجربة تاني.
           </p>
+          )}
         </div>
 
         <div>

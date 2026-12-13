@@ -33,6 +33,12 @@ export interface LabelSettings {
    * than it is tall is then taken as a landscape page and comes out turned across two stickers.
    */
   pageFrom: 'printer' | 'system';
+  /** The sticker printer's name in Windows. When set, stickers go straight to it through the print helper. */
+  printerName: string;
+  /** Backing paper between two stickers, in millimetres (direct print only). */
+  gap: number;
+  /** Turn the print half a turn, for a roll loaded the other way round (direct print only). */
+  flip: boolean;
 }
 
 export const labelDefaults: LabelSettings = {
@@ -48,6 +54,9 @@ export const labelDefaults: LabelSettings = {
   offsetX: 0,
   offsetY: 0,
   pageFrom: 'printer',
+  printerName: '',
+  gap: 3,
+  flip: false,
 };
 
 export interface ScannerSettings {

@@ -1,0 +1,110 @@
+@echo off
+rem FERO STORE print helper. Lets the shop system print on this computer's printers by name:
+rem receipts (ESC/POS) and barcode stickers (TSPL) are sent to the printer as they are, with no print dialog.
+rem It listens on this computer only (localhost) and answers only the shop system's own address.
+if not "%~1"=="run" (
+  copy /y "%~f0" "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\fero-print.cmd" >nul 2>&1
+  start "FERO STORE Print" /min cmd /c ""%~f0" run"
+  exit /b
+)
+title FERO STORE Print
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$t=[IO.File]::ReadAllText('%~f0'); $m='#:P'+'S:#'; iex $t.Substring($t.IndexOf($m)+$m.Length)"
+exit /b
+#:PS:#
+$ErrorActionPreference = 'Stop'
+$Port = 17777
+$Origins = '__ORIGINS__'.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class FeroRawPrint {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public class DOCINFO { public string pDocName; public string pOutputFile; public string pDataType; }
+  [DllImport("winspool.drv", EntryPoint = "OpenPrinterW", SetLastError = true, CharSet = CharSet.Unicode)]
+  static extern bool OpenPrinter(string printer, out IntPtr handle, IntPtr defaults);
+  [DllImport("winspool.drv", SetLastError = true)] static extern bool ClosePrinter(IntPtr handle);
+  [DllImport("winspool.drv", EntryPoint = "StartDocPrinterW", SetLastError = true, CharSet = CharSet.Unicode)]
+  static extern int StartDocPrinter(IntPtr handle, int level, [In, MarshalAs(UnmanagedType.LPStruct)] DOCINFO info);
+  [DllImport("winspool.drv", SetLastError = true)] static extern bool EndDocPrinter(IntPtr handle);
+  [DllImport("winspool.drv", SetLastError = true)] static extern bool StartPagePrinter(IntPtr handle);
+  [DllImport("winspool.drv", SetLastError = true)] static extern bool EndPagePrinter(IntPtr handle);
+  [DllImport("winspool.drv", SetLastError = true)] static extern bool WritePrinter(IntPtr handle, byte[] bytes, int count, out int written);
+  // The bytes go to the printer untouched (RAW): the driver's page size and orientation play no part.
+  public static void Send(string printer, byte[] bytes) {
+    IntPtr handle;
+    if (!OpenPrinter(printer, out handle, IntPtr.Zero)) throw new Exception("printer not found: " + printer);
+    try {
+      DOCINFO info = new DOCINFO(); info.pDocName = "FERO STORE"; info.pDataType = "RAW";
+      if (StartDocPrinter(handle, 1, info) == 0) throw new Exception("the printer refused the job (" + Marshal.GetLastWin32Error() + ")");
+      try {
+        StartPagePrinter(handle);
+        int written;
+        if (!WritePrinter(handle, bytes, bytes.Length, out written) || written != bytes.Length) throw new Exception("the job was cut short (" + Marshal.GetLastWin32Error() + ")");
+        EndPagePrinter(handle);
+      } finally { EndDocPrinter(handle); }
+    } finally { ClosePrinter(handle); }
+  }
+}
+'@
+
+function Get-FeroPrinters {
+  if ($env:FERO_TEST_PRINTERS) { return @{ printers = @($env:FERO_TEST_PRINTERS.Split('|')); default = $env:FERO_TEST_PRINTERS.Split('|')[0] } }
+  Add-Type -AssemblyName System.Drawing
+  $names = @([System.Drawing.Printing.PrinterSettings]::InstalledPrinters | ForEach-Object { [string]$_ })
+  $default = (New-Object System.Drawing.Printing.PrinterSettings).PrinterName
+  return @{ printers = $names; default = $default }
+}
+
+function Send-Fero([System.Net.HttpListenerResponse]$Response, [int]$Status, $Body) {
+  $bytes = [Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Compress -Depth 4))
+  $Response.StatusCode = $Status
+  $Response.ContentType = 'application/json; charset=utf-8'
+  $Response.ContentLength64 = $bytes.Length
+  $Response.OutputStream.Write($bytes, 0, $bytes.Length)
+  $Response.Close()
+}
+
+$listener = New-Object System.Net.HttpListener
+$listener.Prefixes.Add("http://localhost:$Port/")
+try { $listener.Start() } catch { Write-Host 'Already running on this computer.'; Start-Sleep -Seconds 3; exit }
+Write-Host "FERO STORE print helper is running. Keep this window open (it can stay minimized)."
+Write-Host "Answers: $($Origins -join ', ')"
+
+while ($listener.IsListening) {
+  $context = $listener.GetContext()
+  $request = $context.Request
+  $response = $context.Response
+  try {
+    $origin = $request.Headers['Origin']
+    # A page from any other site is refused before anything is read or printed.
+    if ($origin -and ($Origins -notcontains $origin)) { Send-Fero $response 403 @{ error = 'origin not allowed' }; continue }
+    if ($origin) {
+      $response.Headers.Add('Access-Control-Allow-Origin', $origin)
+      $response.Headers.Add('Vary', 'Origin')
+      $response.Headers.Add('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+      $response.Headers.Add('Access-Control-Allow-Headers', 'Content-Type')
+      $response.Headers.Add('Access-Control-Allow-Private-Network', 'true')
+      $response.Headers.Add('Access-Control-Max-Age', '600')
+    }
+    $path = $request.Url.AbsolutePath
+    if ($request.HttpMethod -eq 'OPTIONS') { $response.StatusCode = 204; $response.Close(); continue }
+    if ($request.HttpMethod -eq 'GET' -and $path -eq '/printers') { Send-Fero $response 200 (Get-FeroPrinters); continue }
+    if ($request.HttpMethod -eq 'POST' -and $path -eq '/print') {
+      $printer = $request.QueryString['printer']
+      if (-not $printer) { Send-Fero $response 400 @{ error = 'no printer named' }; continue }
+      $buffer = New-Object System.IO.MemoryStream
+      $request.InputStream.CopyTo($buffer)
+      $bytes = $buffer.ToArray()
+      if ($bytes.Length -eq 0 -or $bytes.Length -gt 8MB) { Send-Fero $response 400 @{ error = 'empty or oversized job' }; continue }
+      if ($env:FERO_TEST_PRINTERS) { [IO.File]::WriteAllBytes($env:FERO_TEST_OUT, $bytes) } else { [FeroRawPrint]::Send($printer, $bytes) }
+      Write-Host ("{0:HH:mm:ss}  {1}  {2} bytes" -f (Get-Date), $printer, $bytes.Length)
+      Send-Fero $response 200 @{ ok = $true; bytes = $bytes.Length }
+      continue
+    }
+    Send-Fero $response 404 @{ error = 'not found' }
+  } catch {
+    Write-Host "Error: $($_.Exception.Message)"
+    try { Send-Fero $response 500 @{ error = $_.Exception.Message } } catch {}
+  }
+}

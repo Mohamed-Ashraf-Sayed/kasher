@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { choosePrinter, directPrintSupported, openDrawer, printReceipt, printerChosen, printerSettings, savePrinterSettings, type PrinterSettings } from '@/lib/printer';
+import { choosePrinter, directPrintSupported, openDrawer, printReceipt, printerChosen, printerChosenSerial, printerSettings, savePrinterSettings, type PrinterSettings } from '@/lib/printer';
 import { Badge, Button, Field, Panel, Select, useAction, useToast } from './ui';
 import { useUser } from './shell';
+import { AgentPrinterSelect, useAgentPrinters } from './agent-printer';
 
 /** Per-device setup of the receipt printer and cash drawer. */
 export function PrinterPanel() {
@@ -13,6 +14,7 @@ export function PrinterPanel() {
   const [supported, setSupported] = useState(true);
   const [chosen, setChosen] = useState(false);
   const [settings, setSettings] = useState<PrinterSettings | null>(null);
+  const agent = useAgentPrinters();
 
   useEffect(() => {
     setSupported(directPrintSupported());
@@ -26,6 +28,13 @@ export function PrinterPanel() {
     setSettings(next);
     savePrinterSettings(next);
   };
+
+  /** A printer picked by name takes over from the serial port, and direct printing is switched on with it. */
+  function pickWindowsPrinter(name: string) {
+    update({ windowsPrinter: name, enabled: name ? true : settings!.enabled && chosen });
+    if (name) setChosen(true);
+    else printerChosenSerial().then(setChosen);
+  }
 
   async function connect() {
     try {
@@ -64,14 +73,15 @@ export function PrinterPanel() {
         </div>
         <Badge tone={chosen && settings.enabled ? 'ok' : 'neutral'}>{chosen && settings.enabled ? 'متوصّلة' : 'مش متوصّلة'}</Badge>
       </div>
-      {!supported ? (
-        <p className="p-5 text-muted">المتصفح ده مبيدعمش الطباعة المباشرة. افتح السيستم من Chrome أو Edge على كمبيوتر.</p>
-      ) : (
+      {(
         <div className="space-y-4 p-5">
+          <AgentPrinterSelect label="طابعة الكاشير" value={settings.windowsPrinter} onChange={pickWindowsPrinter} printers={agent.printers} refresh={agent.refresh} />
           <div className="flex flex-wrap items-end gap-3">
-            <Button variant={chosen ? 'secondary' : 'primary'} onClick={connect}>
-              {chosen ? 'اختار طابعة تانية' : 'وصّل الطابعة'}
-            </Button>
+            {supported && !settings.windowsPrinter && (
+              <Button variant="secondary" onClick={connect}>
+                {chosen ? 'اختار منفذ COM تاني' : 'أو وصّلها بمنفذ COM'}
+              </Button>
+            )}
             <div className="w-36">
               <Field label="عرض الورق">
                 <Select value={settings.paper} onChange={(event) => update({ paper: Number(event.target.value) as 58 | 80 })}>
@@ -80,7 +90,7 @@ export function PrinterPanel() {
                 </Select>
               </Field>
             </div>
-            <div className="w-36">
+            <div className={settings.windowsPrinter ? 'hidden' : 'w-36'}>
               <Field label="سرعة المنفذ">
                 <Select dir="ltr" value={settings.baudRate} onChange={(event) => update({ baudRate: Number(event.target.value) })}>
                   {[9600, 19200, 38400, 115200].map((rate) => (
