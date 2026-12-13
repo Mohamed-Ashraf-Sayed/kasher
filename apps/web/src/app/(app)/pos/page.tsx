@@ -11,7 +11,7 @@ import { printReceipt, printerSettings } from '@/lib/printer';
 import { cleanScan, isScanEnd, scannerSettings } from '@/lib/devices';
 import { useScannerCapture } from '@/lib/use-scanner';
 import { useUser } from '@/components/shell';
-import { egp, num, paymentLabels, priceNow, saleNumber, orderNumber, formatDateTime, sum } from '@/lib/format';
+import { egp, num, paymentLabels, priceNow, saleNumber, orderNumber, formatDateTime, sum, newId } from '@/lib/format';
 import type { Customer, LoyaltySettings, OnlineOrder, PaymentMethod, Product, Sale, StoreSettings, Variant } from '@/lib/types';
 import { BrandMark, Wordmark, Button, Empty, Field, Input, Loading, Modal, Select, Swatch, cx, useAction, useToast } from '@/components/ui';
 import { VariantMatrix, matrixFromVariants } from '@/components/matrix';
@@ -331,13 +331,13 @@ export default function PosPage() {
   /** Set this invoice aside and start a clean one; the pieces stay on the shelf until it is charged. */
   function park() {
     if (cart.length === 0) return;
-    saveParked([{ id: crypto.randomUUID(), at: new Date().toISOString(), cart, buyer, discount, discountMode }, ...parked]);
+    saveParked([{ id: newId(), at: new Date().toISOString(), cart, buyer, discount, discountMode }, ...parked]);
     notify('الفاتورة فضلت مفتوحة — ترجعلها من فوق الفاتورة');
     reset();
   }
 
   function resume(entry: Parked) {
-    if (cart.length > 0) saveParked([{ id: crypto.randomUUID(), at: new Date().toISOString(), cart, buyer, discount, discountMode }, ...parked.filter((other) => other.id !== entry.id)]);
+    if (cart.length > 0) saveParked([{ id: newId(), at: new Date().toISOString(), cart, buyer, discount, discountMode }, ...parked.filter((other) => other.id !== entry.id)]);
     else saveParked(parked.filter((other) => other.id !== entry.id));
     // Stock may have moved while it waited: never bring back more than the shelf has now.
     const stock = new Map((products ?? []).flatMap((product) => product.variants.map((variant) => [variant.id, variant.quantity] as const)));
@@ -400,7 +400,7 @@ export default function PosPage() {
       customerName: who.name.trim() || undefined,
       customerPhone: who.phone.trim() || undefined,
       // Lets the server recognise this sale if it has to be sent again after an outage.
-      clientRef: crypto.randomUUID(),
+      clientRef: newId(),
     };
     /** Straight to the thermal printer when one is set up on this device; the drawer opens for cash. */
     const printNow = (sale: Sale) => {

@@ -61,3 +61,16 @@ export const todayIso = () => new Date().toLocaleDateString('en-CA');
 export const daysAgoIso = (days: number) => new Date(Date.now() - days * 86_400_000).toLocaleDateString('en-CA');
 
 export const sum = <T,>(items: T[], pick: (item: T) => number) => items.reduce((total, item) => total + pick(item), 0);
+
+/**
+ * A fresh UUID. `crypto.randomUUID` exists only on localhost and https, so on a till that opens the system
+ * by its network address the same random bytes are laid out as a UUID by hand.
+ */
+export function newId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}

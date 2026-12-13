@@ -222,7 +222,7 @@ function CopyRow({ label, value }: { label: string; value: string }) {
       <p className="mb-1 text-sm font-medium">{label}</p>
       <div className="flex items-center gap-2">
         <code dir="ltr" className="min-w-0 flex-1 truncate rounded-tag bg-canvas px-3 py-2 text-sm">{value}</code>
-        <Button size="sm" aria-label={`انسخ ${label}`} onClick={() => navigator.clipboard.writeText(value).then(() => notify('اتنسخ'))}>
+        <Button size="sm" aria-label={`انسخ ${label}`} onClick={() => navigator.clipboard?.writeText(value).then(() => notify('اتنسخ'))}>
           <Copy className="size-4" />
         </Button>
       </div>
