@@ -119,9 +119,14 @@ function quarterTurn(image: MonoImage): MonoImage {
 export async function printLabelsDirect(pieces: LabelPiece[], settings: LabelSettings) {
   await document.fonts.ready;
   const { width, height } = labelDimensions(settings);
-  const tall = settings.turn === 'tall';
+  const turns = { wide: 0, right: 1, flip: 2, left: 3 }[settings.turn] ?? 0;
+  const tall = turns % 2 === 1;
+  const turned = (image: MonoImage) => {
+    for (let count = 0; count < turns; count++) image = quarterTurn(image);
+    return image;
+  };
   const stock = { width: tall ? height : width, height: tall ? width : height, gap: Math.min(10, Math.max(0, Number(settings.gap) || 0)), flip: settings.flip };
-  const jobs = pieces.filter((piece) => piece.count > 0).map((piece) => labelJob(tall ? quarterTurn(drawLabel(piece, settings)) : drawLabel(piece, settings), stock, piece.count));
+  const jobs = pieces.filter((piece) => piece.count > 0).map((piece) => labelJob(turned(drawLabel(piece, settings)), stock, piece.count));
   // In batches, each well under what one request may carry.
   let batch: Uint8Array[] = [];
   let size = 0;

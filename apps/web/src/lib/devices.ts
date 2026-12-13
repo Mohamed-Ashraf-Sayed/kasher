@@ -33,8 +33,8 @@ export interface LabelSettings {
    * than it is tall is then taken as a landscape page and comes out turned across two stickers.
    */
   pageFrom: 'printer' | 'system';
-  /** How the sticker lies on the paper: across it as drawn, or turned a quarter so it runs along the feed. */
-  turn: 'wide' | 'tall';
+  /** How the sticker lies on the paper: as drawn, turned a quarter to the right or to the left, or upside down. */
+  turn: 'wide' | 'right' | 'left' | 'flip';
   /** The sticker printer's name in Windows. When set, stickers go straight to it through the print helper. */
   printerName: string;
   /** Backing paper between two stickers, in millimetres (direct print only). */
@@ -101,6 +101,8 @@ export function labelSettings(): LabelSettings {
   const saved = read(LABEL_KEY, labelDefaults);
   // Stickers set up under the shop's earlier name follow the rename.
   if (saved.brand === 'VERO') saved.brand = labelDefaults.brand;
+  // The first version of this setting called a quarter turn «tall».
+  if ((saved.turn as string) === 'tall') saved.turn = 'right';
   try {
     const old = window.localStorage.getItem(OLD_SIZE_KEY);
     if (!window.localStorage.getItem(LABEL_KEY) && old && old in labelPresets) saved.size = old as LabelPreset;

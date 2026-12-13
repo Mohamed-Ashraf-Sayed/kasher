@@ -133,13 +133,15 @@ export function LabelSheet({ settings, children }: { settings: LabelSettings; ch
   useEffect(() => setMounted(true), []);
   if (!mounted) return null;
   const { width, height } = labelDimensions(settings);
-  const tall = settings.turn === 'tall';
+  const tall = settings.turn === 'right' || settings.turn === 'left';
   return createPortal(
     <div id="label-sheet">
       <style>
         {settings.pageFrom === 'system' ? `@page { size: ${tall ? `${height}mm ${width}mm` : `${width}mm ${height}mm`}; margin: 0; }` : '@page { margin: 0; }'}
-        {/* Turned a quarter: the sticker's top runs down the page's right edge, and it takes its length in the page's height. */}
-        {tall && `@media print { body.printing-labels .tag-label { transform: translateX(${height}mm) rotate(90deg); transform-origin: top left; margin-bottom: ${width - height}mm; } }`}
+        {/* A quarter turn: the sticker still starts at the page's corner, and takes its length in the page's height. */}
+        {settings.turn === 'right' && `@media print { body.printing-labels .tag-label { transform: translateX(${height}mm) rotate(90deg); transform-origin: top left; margin-bottom: ${width - height}mm; } }`}
+        {settings.turn === 'left' && `@media print { body.printing-labels .tag-label { transform: translateY(${width}mm) rotate(-90deg); transform-origin: top left; margin-bottom: ${width - height}mm; } }`}
+        {settings.turn === 'flip' && '@media print { body.printing-labels .tag-label { transform: rotate(180deg); } }'}
       </style>
       {children}
     </div>,

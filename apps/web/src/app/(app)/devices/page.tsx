@@ -147,10 +147,12 @@ function LabelSetup() {
             </Field>
           </div>
 
-          <Field label="اتجاه الطباعة على الورق" hint="لو التيكت طالع مقلوب على جنبه أو على تيكتين، بدّل الاختيار.">
+          <Field label="تدوير التيكت في الطباعة" hint="لو التيكت طالع نايم على جنبه أو ممتد على تيكتين، جرّب التدوير لليمين ثم للشمال.">
             <Select value={settings.turn} onChange={(event) => update({ turn: event.target.value as LabelSettings['turn'] })}>
-              <option value="wide">بالعرض</option>
-              <option value="tall">بالطول</option>
+              <option value="wide">بدون تدوير</option>
+              <option value="right">تدوير لليمين 90°</option>
+              <option value="left">تدوير للشمال 90°</option>
+              <option value="flip">مقلوب 180°</option>
             </Select>
           </Field>
           {direct ? (
