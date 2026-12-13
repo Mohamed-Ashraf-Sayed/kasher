@@ -5,6 +5,7 @@
  */
 
 export const labelPresets = {
+  '50x25': { width: 50, height: 25, label: '50 × 25 مم' },
   '50x30': { width: 50, height: 30, label: '50 × 30 مم' },
   '40x25': { width: 40, height: 25, label: '40 × 25 مم' },
   '38x25': { width: 38, height: 25, label: '38 × 25 مم' },
@@ -29,9 +30,10 @@ export interface LabelSettings {
 }
 
 export const labelDefaults: LabelSettings = {
-  size: '50x30',
+  // The roll the shop bought.
+  size: '50x25',
   width: 50,
-  height: 30,
+  height: 25,
   brand: 'VERO',
   showBrand: true,
   showPrice: true,
