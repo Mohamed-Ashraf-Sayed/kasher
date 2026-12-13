@@ -67,13 +67,14 @@ function drawLabel({ product, variant }: LabelPiece, settings: LabelSettings) {
     const list = variant.price ?? product.price;
     const offer = variant.price == null && product.salePrice != null && Number(product.salePrice) < Number(product.price) ? product.salePrice : null;
     bottom -= line(brandSize);
-    text(tagPrice(offer ?? list), left, bottom, 'left', brandSize, 800, 'ltr');
+    const priceLeft = left + 3 * DOTS_PER_MM;
+    text(tagPrice(offer ?? list), priceLeft, bottom, 'left', brandSize, 800, 'ltr');
     if (offer !== null) {
       context.font = `800 ${brandSize}px ${family}`;
       const taken = context.measureText(tagPrice(offer)).width + 2 * DOTS_PER_MM;
       const old = Number(list).toFixed(2);
-      text(old, left + taken, bottom + (brandSize - small), 'left', small, 500, 'ltr');
-      context.fillRect(left + taken, bottom + (brandSize - small) + Math.round(small / 2), Math.ceil(context.measureText(old).width), 2);
+      text(old, priceLeft + taken, bottom + (brandSize - small), 'left', small, 500, 'ltr');
+      context.fillRect(priceLeft + taken, bottom + (brandSize - small) + Math.round(small / 2), Math.ceil(context.measureText(old).width), 2);
     }
   }
   const code = variant.barcode ?? variant.sku;

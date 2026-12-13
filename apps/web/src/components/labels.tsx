@@ -80,12 +80,12 @@ export function TagLabel({ product, variant, settings }: { product: Pick<Product
         {settings.showPrice &&
           (offer !== null ? (
             // On offer: the old price stays readable under a thin line, the new one beside it.
-            <p dir="ltr" className="flex items-baseline justify-start" style={{ gap: '2mm', marginTop: '0.2mm' }}>
+            <p dir="ltr" className="flex items-baseline justify-start" style={{ gap: '2mm', marginTop: '0.2mm', paddingLeft: PRICE_INSET }}>
               <span style={{ fontSize: compact ? '8.5pt' : '10pt', fontWeight: 800 }}>{tagPrice(offer)}</span>
               <span style={{ fontSize: compact ? '6.5pt' : '7.5pt', textDecoration: 'line-through', textDecorationThickness: '0.2mm' }}>{tagPrice(list).replace(' L.E', '')}</span>
             </p>
           ) : (
-            <p dir="ltr" className="text-left" style={{ fontSize: compact ? '8.5pt' : '10pt', fontWeight: 700, marginTop: '0.2mm' }}>
+            <p dir="ltr" className="text-left" style={{ fontSize: compact ? '8.5pt' : '10pt', fontWeight: 700, marginTop: '0.2mm', paddingLeft: PRICE_INSET }}>
               {tagPrice(list)}
             </p>
           ))}
@@ -93,6 +93,9 @@ export function TagLabel({ product, variant, settings }: { product: Pick<Product
     </div>
   );
 }
+
+/** The price stands in from the sticker's left edge, clear of the strip a sticker printer tends to clip. */
+const PRICE_INSET = '3mm';
 
 /** Send whatever is in the label sheet to the printer: one sticker per page. */
 export function printLabelSheet() {
