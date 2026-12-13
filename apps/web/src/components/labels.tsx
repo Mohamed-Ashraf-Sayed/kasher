@@ -133,9 +133,14 @@ export function LabelSheet({ settings, children }: { settings: LabelSettings; ch
   useEffect(() => setMounted(true), []);
   if (!mounted) return null;
   const { width, height } = labelDimensions(settings);
+  const tall = settings.turn === 'tall';
   return createPortal(
     <div id="label-sheet">
-      <style>{settings.pageFrom === 'system' ? `@page { size: ${width}mm ${height}mm; margin: 0; }` : '@page { margin: 0; }'}</style>
+      <style>
+        {settings.pageFrom === 'system' ? `@page { size: ${tall ? `${height}mm ${width}mm` : `${width}mm ${height}mm`}; margin: 0; }` : '@page { margin: 0; }'}
+        {/* Turned a quarter: the sticker's top runs down the page's right edge, and it takes its length in the page's height. */}
+        {tall && `@media print { body.printing-labels .tag-label { transform: translateX(${height}mm) rotate(90deg); transform-origin: top left; margin-bottom: ${width - height}mm; } }`}
+      </style>
       {children}
     </div>,
     document.body,

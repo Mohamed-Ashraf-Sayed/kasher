@@ -1,7 +1,7 @@
 import JsBarcode from 'jsbarcode';
 import { agentPrint } from './agent';
 import { labelDimensions, type LabelSettings } from './devices';
-import { concat, toMono } from './escpos';
+import { concat, toMono, type MonoImage } from './escpos';
 import type { Product, Variant } from './types';
 import { DOTS_PER_MM, labelJob } from './tspl';
 
@@ -106,12 +106,22 @@ function drawLabel({ product, variant }: LabelPiece, settings: LabelSettings) {
   return toMono(context.getImageData(0, 0, width, height).data, width, height);
 }
 
+/** The picture turned a quarter clockwise. */
+function quarterTurn(image: MonoImage): MonoImage {
+  const dots = new Uint8Array(image.dots.length);
+  for (let y = 0; y < image.height; y++) {
+    for (let x = 0; x < image.width; x++) dots[x * image.height + (image.height - 1 - y)] = image.dots[y * image.width + x] ? 1 : 0;
+  }
+  return { width: image.height, height: image.width, dots };
+}
+
 /** Send the stickers straight to the sticker printer chosen on this device. */
 export async function printLabelsDirect(pieces: LabelPiece[], settings: LabelSettings) {
   await document.fonts.ready;
   const { width, height } = labelDimensions(settings);
-  const stock = { width, height, gap: Math.min(10, Math.max(0, Number(settings.gap) || 0)), flip: settings.flip };
-  const jobs = pieces.filter((piece) => piece.count > 0).map((piece) => labelJob(drawLabel(piece, settings), stock, piece.count));
+  const tall = settings.turn === 'tall';
+  const stock = { width: tall ? height : width, height: tall ? width : height, gap: Math.min(10, Math.max(0, Number(settings.gap) || 0)), flip: settings.flip };
+  const jobs = pieces.filter((piece) => piece.count > 0).map((piece) => labelJob(tall ? quarterTurn(drawLabel(piece, settings)) : drawLabel(piece, settings), stock, piece.count));
   // In batches, each well under what one request may carry.
   let batch: Uint8Array[] = [];
   let size = 0;

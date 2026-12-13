@@ -147,6 +147,12 @@ function LabelSetup() {
             </Field>
           </div>
 
+          <Field label="اتجاه الطباعة على الورق" hint="لو التيكت طالع مقلوب على جنبه أو على تيكتين، بدّل الاختيار.">
+            <Select value={settings.turn} onChange={(event) => update({ turn: event.target.value as LabelSettings['turn'] })}>
+              <option value="wide">بالعرض</option>
+              <option value="tall">بالطول</option>
+            </Select>
+          </Field>
           {direct ? (
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="الفاصل بين التيكتين (مم)" hint="الورق الأصفر الظاهر بين كل تيكت والتالي.">
