@@ -115,6 +115,16 @@ function LabelSetup() {
             )}
           </div>
 
+          <Field
+            label="مقاس الورق في الطباعة"
+            hint="لو التيكت بيطلع مقلوب أو على ورقتين، سيبه «من تعريف الطابعة» وعرّف مقاس التيكت في تعريف الطابعة نفسه، واختار في نافذة الطباعة التخطيط «عمودي»."
+          >
+            <Select value={settings.pageFrom} onChange={(event) => update({ pageFrom: event.target.value as LabelSettings['pageFrom'] })}>
+              <option value="printer">من تعريف الطابعة</option>
+              <option value="system">من السيستم</option>
+            </Select>
+          </Field>
+
           <div>
             <p className="mb-2 text-[13.5px] font-medium text-body">اللي بيتكتب على التيكت</p>
             <div className="grid gap-2.5 sm:grid-cols-2">

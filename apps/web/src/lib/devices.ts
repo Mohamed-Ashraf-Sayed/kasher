@@ -27,6 +27,12 @@ export interface LabelSettings {
   /** Nudge the print on the sticker, in millimetres, when the roll is not centred. */
   offsetX: number;
   offsetY: number;
+  /**
+   * Who tells the printer the page size. 'printer': the stock defined in the printer's own driver, and the browser
+   * prints upright on it. 'system': the page size is sent with the job; on Windows label drivers a sticker wider
+   * than it is tall is then taken as a landscape page and comes out turned across two stickers.
+   */
+  pageFrom: 'printer' | 'system';
 }
 
 export const labelDefaults: LabelSettings = {
@@ -41,6 +47,7 @@ export const labelDefaults: LabelSettings = {
   showColor: true,
   offsetX: 0,
   offsetY: 0,
+  pageFrom: 'printer',
 };
 
 export interface ScannerSettings {

@@ -173,6 +173,8 @@ input[type='number']::-webkit-inner-spin-button {
   }
   body.printing-labels #label-sheet {
     display: block;
+    /* Stickers start at the page's own corner whatever the page is, so the print lands on the roll's first edge. */
+    direction: ltr;
   }
   body.printing-labels .tag-label {
     break-after: page;

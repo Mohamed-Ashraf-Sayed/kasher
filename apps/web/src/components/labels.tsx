@@ -110,7 +110,7 @@ export function LabelSheet({ settings, children }: { settings: LabelSettings; ch
   const { width, height } = labelDimensions(settings);
   return createPortal(
     <div id="label-sheet">
-      <style>{`@page { size: ${width}mm ${height}mm; margin: 0; }`}</style>
+      <style>{settings.pageFrom === 'system' ? `@page { size: ${width}mm ${height}mm; margin: 0; }` : '@page { margin: 0; }'}</style>
       {children}
     </div>,
     document.body,
