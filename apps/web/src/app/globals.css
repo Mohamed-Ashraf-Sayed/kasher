@@ -180,6 +180,10 @@ input[type='number']::-webkit-inner-spin-button {
     break-after: page;
     break-inside: avoid;
   }
+  /* Nothing follows the last sticker, so no page is started after it: a page with nothing on it feeds an empty sticker. */
+  body.printing-labels .tag-label:last-child {
+    break-after: auto;
+  }
   body.printing-labels {
     background: #fff;
   }

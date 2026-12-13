@@ -141,6 +141,10 @@ export function LabelSheet({ settings, children }: { settings: LabelSettings; ch
         {/* A quarter turn: the sticker still starts at the page's corner, and takes its length in the page's height. */}
         {settings.turn === 'right' && `@media print { body.printing-labels .tag-label { transform: translateX(${height}mm) rotate(90deg); transform-origin: top left; margin-bottom: ${width - height}mm; } }`}
         {settings.turn === 'left' && `@media print { body.printing-labels .tag-label { transform: translateY(${width}mm) rotate(-90deg); transform-origin: top left; margin-bottom: ${width - height}mm; } }`}
+        {/* A hair shorter than the sticker on paper: a driver's printable area is often a fraction under the stock, and a sticker
+            that does not fit runs onto a second page, which comes out as an empty sticker. */}
+        {!tall && `@media print { body.printing-labels .tag-label { height: ${height - 1}mm !important; } }`}
+        {tall && `@media print { body.printing-labels .tag-label { width: ${width - 1}mm !important; } }`}
         {settings.turn === 'flip' && '@media print { body.printing-labels .tag-label { transform: rotate(180deg); } }'}
       </style>
       {children}
