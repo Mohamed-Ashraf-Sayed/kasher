@@ -238,8 +238,13 @@ export function Modal({ title, onClose, children, footer, wide }: ModalProps) {
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
 
+  // Read through a ref: callers pass a new function on every render, and re-running the effect below on each one
+  // took the focus back to the panel, so a field inside lost the cursor after a single typed character.
+  const close = useRef(onClose);
+  close.current = onClose;
+
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && close.current();
     document.addEventListener('keydown', onKey);
     const previous = document.activeElement as HTMLElement | null;
     panel.current?.focus();
@@ -249,7 +254,7 @@ export function Modal({ title, onClose, children, footer, wide }: ModalProps) {
       document.body.style.overflow = '';
       previous?.focus();
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <div className="animate-fade fixed inset-0 z-40 flex items-end justify-center bg-ink/55 p-0 sm:items-center sm:p-6" onMouseDown={onClose}>
