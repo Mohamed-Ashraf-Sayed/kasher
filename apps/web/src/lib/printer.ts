@@ -157,7 +157,8 @@ function drawReceipt(sale: ReceiptSale, store: StoreSettings | undefined, paper:
     text(value, right - px(96), 'right', 21, 400, inner - px(96) - px(170));
     y += px(32);
   };
-  metaRow('التاريخ', receiptStamp(sale.createdAt));
+  // Kept left-to-right, so the date comes before the time as it does on screen.
+  metaRow('التاريخ', `\u202A${receiptStamp(sale.createdAt)}\u202C`);
   metaRow('العميل', totals.customer);
   if (sale.customerPhone) metaRow('الموبايل', sale.customerPhone);
   metaRow('الكاشير', sale.cashier.name);
