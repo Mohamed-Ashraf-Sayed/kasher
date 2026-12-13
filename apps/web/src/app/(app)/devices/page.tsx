@@ -73,6 +73,37 @@ function Check({ checked, onChange, children }: { checked: boolean; onChange: (c
 const sampleProduct = { name: 'تيشيرت قطن بيزك', price: '320', modelCode: 'VR-1003' };
 const sampleVariant = { barcode: '10030213', sku: 'VR-1003-02-M', color: 'أبيض', size: 'M', price: null };
 
+/**
+ * A millimetre field that can be cleared and retyped: the text is the cashier's own while they type,
+ * and the setting follows whenever it reads as a number within range. Leaving the field puts back the value in use.
+ */
+function MmInput({ value, min, max, onCommit }: { value: number; min: number; max: number; onCommit: (value: number) => void }) {
+  const [text, setText] = useState(String(value));
+  const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    if (!editing) setText(String(value));
+  }, [value, editing]);
+  return (
+    <Input
+      dir="ltr"
+      inputMode="decimal"
+      value={text}
+      onFocus={(event) => {
+        setEditing(true);
+        event.target.select();
+      }}
+      onChange={(event) => {
+        // Arabic digits and the Arabic decimal comma are typed on this keyboard too.
+        const typed = event.target.value.replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[٫,]/g, '.').replace(/[^\d.-]/g, '');
+        setText(typed);
+        const number = Number(typed);
+        if (typed !== '' && Number.isFinite(number) && number >= min && number <= max) onCommit(number);
+      }}
+      onBlur={() => setEditing(false)}
+    />
+  );
+}
+
 function LabelSetup() {
   const [settings, setSettings] = useState<LabelSettings | null>(null);
   useEffect(() => setSettings(labelSettings()), []);
@@ -87,7 +118,6 @@ function LabelSetup() {
     saveLabelSettings(next);
   };
   const { width, height } = labelDimensions(settings);
-  const millimetres = (value: string, fallback: number) => (value === '' ? fallback : Number(value));
 
   return (
     <Panel>
@@ -110,17 +140,17 @@ function LabelSetup() {
             </Field>
             {/* Typing a number makes the size the shop's own, whatever the list said. */}
             <Field label="العرض (مم)">
-              <Input type="number" dir="ltr" min={20} max={110} value={settings.size === 'custom' ? settings.width : width} onChange={(event) => update({ size: 'custom', width: millimetres(event.target.value, 20), height })} />
+              <MmInput min={20} max={110} value={settings.size === 'custom' ? settings.width : width} onCommit={(value) => update({ size: 'custom', width: value, height })} />
             </Field>
             <Field label="الارتفاع (مم)">
-              <Input type="number" dir="ltr" min={15} max={80} value={settings.size === 'custom' ? settings.height : height} onChange={(event) => update({ size: 'custom', height: millimetres(event.target.value, 15), width })} />
+              <MmInput min={15} max={80} value={settings.size === 'custom' ? settings.height : height} onCommit={(value) => update({ size: 'custom', height: value, width })} />
             </Field>
           </div>
 
           {direct ? (
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="الفاصل بين التيكتين (مم)" hint="الورق الأصفر الظاهر بين كل تيكت والتالي.">
-                <Input type="number" dir="ltr" step={0.5} min={0} max={10} value={settings.gap} onChange={(event) => update({ gap: millimetres(event.target.value, 0) })} />
+                <MmInput min={0} max={10} value={settings.gap} onCommit={(value) => update({ gap: value })} />
               </Field>
               <div className="flex items-center sm:col-span-2">
                 <Check checked={settings.flip} onChange={(flip) => update({ flip })}>اقلب الطباعة 180° (لو التيكت طالع مقلوب)</Check>
@@ -154,10 +184,10 @@ function LabelSetup() {
               <Input maxLength={18} disabled={!settings.showBrand} value={settings.brand} onChange={(event) => update({ brand: event.target.value })} />
             </Field>
             <Field label="إزاحة يمين/شمال (مم)" hint="رقم موجب بيحرّك الطباعة لليمين.">
-              <Input type="number" dir="ltr" step={0.5} min={-5} max={5} value={settings.offsetX} onChange={(event) => update({ offsetX: millimetres(event.target.value, 0) })} />
+              <MmInput min={-5} max={5} value={settings.offsetX} onCommit={(value) => update({ offsetX: value })} />
             </Field>
             <Field label="إزاحة فوق/تحت (مم)" hint="رقم موجب بيحرّك الطباعة لتحت.">
-              <Input type="number" dir="ltr" step={0.5} min={-5} max={5} value={settings.offsetY} onChange={(event) => update({ offsetY: millimetres(event.target.value, 0) })} />
+              <MmInput min={-5} max={5} value={settings.offsetY} onCommit={(value) => update({ offsetY: value })} />
             </Field>
           </div>
 

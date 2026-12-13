@@ -38,6 +38,8 @@ export function TagLabel({ product, variant, settings }: { product: Pick<Product
   const { width, height } = labelDimensions(settings);
   const code = variant.barcode ?? variant.sku;
   const compact = height < 30;
+  // A narrow roll: the code box gives way so the colour and size stay readable.
+  const narrow = width < 40;
   const small = compact ? '6pt' : '7pt';
   const list = variant.price ?? product.price;
   // A size with a price of its own is not part of the model's offer.
@@ -64,14 +66,14 @@ export function TagLabel({ product, variant, settings }: { product: Pick<Product
         <div className="min-h-0 flex-1" style={{ marginTop: '0.5mm' }}>
           <Barcode value={code} />
         </div>
-        <div className="flex items-start justify-between" style={{ marginTop: '0.5mm', gap: '2mm' }}>
+        <div className="flex items-start justify-between" style={{ marginTop: '0.5mm', gap: narrow ? '1mm' : '2mm' }}>
           <div className="min-w-0" style={{ fontSize: small }}>
             {settings.showColor && <p className="truncate">اللون: {variant.color}</p>}
             <p className="truncate">
               المقاس: <bdo dir="ltr" style={{ fontWeight: 700 }}>{variant.size}</bdo>
             </p>
           </div>
-          <span dir="ltr" className="shrink-0 bg-black text-white" style={{ fontSize: compact ? '7pt' : '8pt', fontWeight: 700, padding: '0.3mm 2mm', letterSpacing: '0.06em' }}>
+          <span dir="ltr" className="shrink-0 bg-black text-white" style={narrow ? { fontSize: '6pt', fontWeight: 700, padding: '0.2mm 0.8mm' } : { fontSize: compact ? '7pt' : '8pt', fontWeight: 700, padding: '0.3mm 2mm', letterSpacing: '0.06em' }}>
             {code}
           </span>
         </div>
@@ -143,7 +145,14 @@ export function LabelSheet({ settings, children }: { settings: LabelSettings; ch
 /** The sticker size picker, shared by the model screen and the device setup. */
 export function LabelSizeSelect({ settings, onChange }: { settings: LabelSettings; onChange: (patch: Partial<LabelSettings>) => void }) {
   return (
-    <Select value={settings.size} onChange={(event) => onChange({ size: event.target.value as LabelSettings['size'] })}>
+    <Select
+      value={settings.size}
+      onChange={(event) => {
+        const size = event.target.value as LabelSettings['size'];
+        // The numbers follow the chosen size, so «مقاس تاني» starts from what is on the roll now.
+        onChange(size === 'custom' ? { size, ...labelDimensions(settings) } : { size, width: labelPresets[size].width, height: labelPresets[size].height });
+      }}
+    >
       {Object.entries(labelPresets).map(([key, option]) => (
         <option key={key} value={key}>
           {option.label}
