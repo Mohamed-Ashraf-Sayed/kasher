@@ -63,10 +63,10 @@ export function TagLabel({ product, variant, settings }: { product: Pick<Product
             {product.modelCode ? <>{' '}<bdo dir="ltr">{product.modelCode}</bdo></> : null}
           </p>
         )}
-        <div className="min-h-0 flex-1" style={{ marginTop: '0.5mm' }}>
+        <div className="min-h-0 flex-1" style={{ marginTop: '0.5mm', paddingLeft: PRICE_INSET }}>
           <Barcode value={code} />
         </div>
-        <div className="flex items-start justify-between" style={{ marginTop: '0.5mm', gap: narrow ? '1mm' : '2mm' }}>
+        <div className="flex items-start justify-between" style={{ marginTop: '0.5mm', gap: narrow ? '1mm' : '2mm', paddingLeft: PRICE_INSET }}>
           <div className="min-w-0" style={{ fontSize: small }}>
             {settings.showColor && <p className="truncate">اللون: {variant.color}</p>}
             <p className="truncate">
@@ -94,7 +94,7 @@ export function TagLabel({ product, variant, settings }: { product: Pick<Product
   );
 }
 
-/** The price stands in from the sticker's left edge, clear of the strip a sticker printer tends to clip. */
+/** The bars, the code under them and the price stand in from the sticker's left edge, clear of the strip a sticker printer tends to clip. */
 const PRICE_INSET = '3mm';
 
 /** Send whatever is in the label sheet to the printer: one sticker per page. */

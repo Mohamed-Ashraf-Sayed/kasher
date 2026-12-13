@@ -87,9 +87,10 @@ function drawLabel({ product, variant }: LabelPiece, settings: LabelSettings) {
   context.font = `700 ${codeSize}px ${family}`;
   const boxWidth = Math.min(inner / 2, Math.ceil(context.measureText(code).width) + 4 * DOTS_PER_MM);
   const boxHeight = codeSize + 6;
-  context.fillRect(left, detailsTop, boxWidth, boxHeight);
+  const inset = 3 * DOTS_PER_MM;
+  context.fillRect(left + inset, detailsTop, boxWidth, boxHeight);
   context.fillStyle = '#fff';
-  text(code, left + boxWidth / 2, detailsTop + 3, 'center', codeSize, 700, 'ltr', boxWidth - 8);
+  text(code, left + inset + boxWidth / 2, detailsTop + 3, 'center', codeSize, 700, 'ltr', boxWidth - 8);
   context.fillStyle = '#000';
 
   // The bars take the room that is left, in whole dots per bar so a scanner reads them cleanly.
@@ -100,8 +101,9 @@ function drawLabel({ product, variant }: LabelPiece, settings: LabelSettings) {
   do {
     JsBarcode(bars, code, { format: 'CODE128', displayValue: false, margin: 0, width: module, height: barsHeight });
     module -= 1;
-  } while (bars.width > inner && module >= 1);
-  context.drawImage(bars, Math.round((width - Math.min(bars.width, inner)) / 2), barsTop, Math.min(bars.width, inner), barsHeight);
+  } while (bars.width > inner - inset && module >= 1);
+  const barsWidth = Math.min(bars.width, inner - inset);
+  context.drawImage(bars, left + inset + Math.round((inner - inset - barsWidth) / 2), barsTop, barsWidth, barsHeight);
 
   context.setTransform(1, 0, 0, 1, 0, 0);
   return toMono(context.getImageData(0, 0, width, height).data, width, height);
