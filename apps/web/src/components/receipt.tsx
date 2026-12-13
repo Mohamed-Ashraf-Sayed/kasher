@@ -90,6 +90,8 @@ export function Receipt({ sale, store }: { sale: ReceiptSale; store: StoreSettin
 
   return (
     <div id="receipt" className="mx-auto w-full max-w-[340px] bg-white px-5 pt-6 text-[13px] leading-snug text-black shadow-lift">
+      {/* On a roll the browser's own margins cost 2 cm of an 8 cm paper and cut the side off; none also drops its header and footer lines. */}
+      <style>{'@page { margin: 0; }'}</style>
       <p className="text-center text-[46px] leading-none font-black tracking-[0.04em]" dir="ltr">
         {(store?.name || 'VERO').toUpperCase()}
       </p>

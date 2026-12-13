@@ -155,8 +155,10 @@ input[type='number']::-webkit-inner-spin-button {
   body:not(.printing-labels) #receipt {
     position: fixed;
     inset: 0 auto auto 0;
-    width: 72mm;
-    padding: 0;
+    /* The whole width of whatever roll the driver is set to (80 or 58 mm), clear of the strip the head cannot reach. */
+    width: 100%;
+    max-width: 80mm;
+    padding: 0 4mm;
     box-shadow: none;
   }
 
