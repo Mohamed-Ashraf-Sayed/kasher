@@ -164,12 +164,13 @@ function HangTag() {
   return (
     <div className="pointer-events-none relative mx-auto flex flex-1 items-center justify-center select-none" aria-hidden>
       <p dir="ltr" className="absolute text-[15rem] leading-none font-bold tracking-[0.06em] text-white/[0.045]">
-        VERO
+        FERO
       </p>
       <div className="thread-in absolute top-0 left-1/2 h-[calc(50%-9.5rem)] w-px bg-camel-bright/80" />
       <div className="animate-settle relative w-[15.5rem] rotate-[-5deg] bg-[#f7f5ef] px-6 pt-12 pb-6 text-ink shadow-[0_30px_60px_-20px_rgb(0_0_0/0.7)]" style={{ clipPath: 'polygon(18% 0, 82% 0, 100% 9%, 100% 100%, 0 100%, 0 9%)' }}>
         <span className="absolute top-4 left-1/2 size-3.5 -translate-x-1/2 rounded-full border-2 border-camel bg-denim-deep" />
-        <p dir="ltr" className="text-center text-[28px] font-bold tracking-[0.2em]">VERO</p>
+        <p dir="ltr" className="text-center text-[23px] font-bold tracking-[0.12em] whitespace-nowrap">FERO STORE</p>
+        <p className="text-center text-[13px] font-semibold">فيرو ستور</p>
         <p className="mt-1 text-center text-[12px] text-body">
           بليزر كلاسيك <bdo dir="ltr" className="num">VR-1004</bdo>
         </p>

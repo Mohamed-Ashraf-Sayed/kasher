@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import JsBarcode from 'jsbarcode';
 import qrcode from 'qrcode-generator';
 import { Phone } from 'lucide-react';
-import { paymentLabels, saleNumber } from '@/lib/format';
+import { paymentLabels, saleNumber, shopNameParts } from '@/lib/format';
 import type { Sale, StoreSettings } from '@/lib/types';
 
 export type ReceiptSale = Pick<
@@ -86,15 +86,18 @@ export const MADAR_SIGNATURE = 'مدار للحلول البرمجية 010273530
  */
 export function Receipt({ sale, store }: { sale: ReceiptSale; store: StoreSettings | undefined }) {
   const totals = receiptTotals(sale, store);
+  const [shopName, shopNameAr] = shopNameParts(store?.name);
   const number = sale.seq ? saleNumber(sale.seq) : null;
 
   return (
     <div id="receipt" className="mx-auto w-full max-w-[340px] bg-white px-5 pt-6 text-[13px] leading-snug text-black shadow-lift">
       {/* On a roll the browser's own margins cost 2 cm of an 8 cm paper and cut the side off; none also drops its header and footer lines. */}
       <style>{'@page { margin: 0; }'}</style>
-      <p className="text-center text-[46px] leading-none font-black tracking-[0.04em]" dir="ltr">
-        {(store?.name || 'VERO').toUpperCase()}
+      {/* A long name is set smaller so it stays on one line of a 72 mm roll. */}
+      <p className={`text-center leading-none font-black tracking-[0.04em] whitespace-nowrap ${shopName.length > 6 ? 'text-[32px]' : 'text-[46px]'}`} dir="ltr">
+        {shopName.toUpperCase()}
       </p>
+      {shopNameAr && <p className="mt-1.5 text-center text-[17px] leading-none font-bold">{shopNameAr}</p>}
       {store?.address && <p className="mt-2 text-center text-[12px]">{store.address}</p>}
 
       {/* Who, when and how it was paid on one side; the invoice number as bars on the other. */}

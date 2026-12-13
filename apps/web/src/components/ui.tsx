@@ -341,9 +341,9 @@ export function useAction() {
   return { busy, run };
 }
 
-/** The VERO wordmark. One place, so the brand is drawn the same everywhere. */
+/** The shop's wordmark. One place, so the brand is drawn the same everywhere. */
 export function Wordmark({ className }: { className?: string }) {
-  return <span dir="ltr" className={cx('font-bold tracking-[0.22em]', className)}>VERO</span>;
+  return <span dir="ltr" className={cx('font-bold tracking-[0.14em] whitespace-nowrap', className)}>FERO STORE</span>;
 }
 
 /** The mark used beside the wordmark and as the app icon: the V cut like a collar, ink on white or white on ink. */

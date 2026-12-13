@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { Check, Maximize2, RotateCcw, Shirt, Shuffle, Sparkles, UserRound, X } from 'lucide-react';
 import { api, ApiError, fetcher } from '@/lib/api';
-import { egp, num, sum } from '@/lib/format';
+import { egp, num, sum, shopNameParts } from '@/lib/format';
 
 type Slot = 'top' | 'bottom' | 'layer' | 'suit' | 'shoes' | 'extra';
 
@@ -139,8 +139,8 @@ export default function ShowroomPage() {
   return (
     <main className="flex h-dvh flex-col overflow-hidden bg-canvas text-[17px] select-none">
       <header className="flex shrink-0 items-center gap-4 bg-denim-deep px-6 py-3 text-white">
-        <p className="font-display text-2xl font-bold tracking-[0.2em]" dir="ltr">
-          {data?.store.name ?? 'VERO'}
+        <p className="font-display text-2xl font-bold tracking-[0.14em] whitespace-nowrap" dir="ltr">
+          {shopNameParts(data?.store.name)[0]}
         </p>
         <nav className="mx-auto flex gap-1 rounded-card bg-white/10 p-1" aria-label="أقسام الشاشة">
           {(

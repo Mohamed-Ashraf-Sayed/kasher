@@ -34,7 +34,7 @@ export const labelDefaults: LabelSettings = {
   size: '50x25',
   width: 50,
   height: 25,
-  brand: 'VERO',
+  brand: 'FERO STORE',
   showBrand: true,
   showPrice: true,
   showName: true,
@@ -80,6 +80,8 @@ function write(key: string, value: unknown) {
 
 export function labelSettings(): LabelSettings {
   const saved = read(LABEL_KEY, labelDefaults);
+  // Stickers set up under the shop's earlier name follow the rename.
+  if (saved.brand === 'VERO') saved.brand = labelDefaults.brand;
   try {
     const old = window.localStorage.getItem(OLD_SIZE_KEY);
     if (!window.localStorage.getItem(LABEL_KEY) && old && old in labelPresets) saved.size = old as LabelPreset;

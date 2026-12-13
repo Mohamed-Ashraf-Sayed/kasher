@@ -1,6 +1,6 @@
 import { OPEN_DRAWER, concat, receiptJob, toMono } from './escpos';
 import JsBarcode from 'jsbarcode';
-import { num, saleNumber } from './format';
+import { num, saleNumber, shopNameParts } from './format';
 import type { StoreSettings } from './types';
 import { MADAR_SIGNATURE, qrMatrix, receiptMoney, receiptStamp, receiptTotals, type ReceiptSale } from '@/components/receipt';
 
@@ -129,8 +129,14 @@ function drawReceipt(sale: ReceiptSale, store: StoreSettings | undefined, paper:
   const money = receiptMoney;
 
   // Shop name, as large as the paper allows.
-  text((store?.name || 'VERO').toUpperCase(), width / 2, 'center', 84, 900);
-  y += px(96);
+  const [shopName, shopNameAr] = shopNameParts(store?.name);
+  const nameSize = shopName.length > 6 ? 62 : 84;
+  text(shopName.toUpperCase(), width / 2, 'center', nameSize, 900);
+  y += px(nameSize + 12);
+  if (shopNameAr) {
+    text(shopNameAr, width / 2, 'center', 30, 800);
+    y += px(42);
+  }
   if (store?.address) {
     text(store.address, width / 2, 'center', 20);
     y += px(30);

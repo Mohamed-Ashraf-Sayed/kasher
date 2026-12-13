@@ -74,3 +74,14 @@ export function newId(): string {
   const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
+
+/** The shop's name: Latin for the wordmark, Arabic under it. Settings hold both as "LATIN | عربي". */
+export const BRAND = 'FERO STORE';
+export const BRAND_AR = 'فيرو ستور';
+export const SHOP_NAME = `${BRAND} | ${BRAND_AR}`;
+
+/** Split a shop name written as "LATIN | عربي" into its headline and the line under it. */
+export function shopNameParts(name?: string | null): [string, string] {
+  const [main, ...rest] = (name?.trim() || SHOP_NAME).split('|').map((part) => part.trim());
+  return [main, rest.join(' ').trim()];
+}
