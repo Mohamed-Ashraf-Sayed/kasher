@@ -1,6 +1,14 @@
 import type { NextConfig } from "next";
+import { networkInterfaces } from "node:os";
+
+// This machine's own addresses on the network, so the dev server answers a till or tablet that opens it by IP.
+const lanAddresses = Object.values(networkInterfaces())
+  .flat()
+  .filter((address) => address && address.family === "IPv4" && !address.internal)
+  .map((address) => address!.address);
 
 const nextConfig: NextConfig = {
+  allowedDevOrigins: lanAddresses,
   // The browser tests build into their own folder so they never disturb a running dev server.
   distDir: process.env.NEXT_DIST_DIR ?? '.next',
   cacheComponents: true,

@@ -1,4 +1,7 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
+// With no address configured, the API is the same machine the page was opened from, on port 4000,
+// so the system works from localhost and from another device on the shop's network alike.
+export const API_URL =
+  process.env.NEXT_PUBLIC_API_URL ?? (typeof window === 'undefined' ? 'http://localhost:4000' : `${window.location.protocol}//${window.location.hostname}:4000`);
 const TOKEN_KEY = 'vero.token';
 const USER_KEY = 'vero.user';
 

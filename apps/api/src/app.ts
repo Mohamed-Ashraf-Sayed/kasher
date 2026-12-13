@@ -36,7 +36,23 @@ app.use('/api/public', publicRouter);
 // Fingerprint devices speak their own plain-text protocol at a fixed address.
 app.use('/iclock', express.text({ type: () => true, limit: '2mb' }), deviceRouter);
 
-app.use('/api', cors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:3000' }));
+// The web app's address, or several separated by commas. Outside production, a device on the shop's own network
+// (a private address) may open the system too, so a second till or a tablet can be tried without a deploy.
+const webOrigins = (process.env.WEB_ORIGIN ?? 'http://localhost:3000').split(',').map((origin) => origin.trim()).filter(Boolean);
+const privateOrigin = /^http:\/\/(10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/;
+const lanAllowed = process.env.NODE_ENV !== 'production';
+app.use('/api', cors({ origin: (origin, done) => done(null, !origin || webOrigins.includes(origin) || (lanAllowed && privateOrigin.test(origin))) }));
+// Pictures are saved with the address they were uploaded through. When the system is opened from another device
+// on the network, that address (localhost) means the other device itself, so answers point at this server instead.
+if (lanAllowed && !process.env.PUBLIC_API_URL) {
+  app.use('/api', (req, res, next) => {
+    const host = req.get('host');
+    if (!host || /^(localhost|127\.0\.0\.1)(:|$)/.test(host)) return next();
+    const json = res.json.bind(res);
+    res.json = (body) => json(JSON.parse(JSON.stringify(body ?? null).replace(/http:\/\/localhost:\d+\/uploads\//g, `${req.protocol}://${host}/uploads/`)));
+    next();
+  });
+}
 // First: the customer screen has no account, and the routers after it all ask for one.
 app.use('/api', showroomRouter);
 app.use('/api', authRouter, productsRouter, salesRouter, ordersRouter, carriersRouter, dashboardRouter, shiftsRouter, customersRouter, loyaltyRouter, reservationsRouter, sharedRouter);
