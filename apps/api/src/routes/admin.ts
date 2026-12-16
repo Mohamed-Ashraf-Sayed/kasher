@@ -115,6 +115,7 @@ const couponSchema = z.object({
   type: z.enum(['PERCENT', 'AMOUNT']),
   value: z.number().positive(),
   minTotal: z.number().min(0).default(0),
+  webAuto: z.boolean().default(false),
   maxUses: z.number().int().positive().nullish(),
   expiresAt: z.string().nullish(),
 });
@@ -132,6 +133,7 @@ adminRouter.post('/coupons', async (req, res) => {
       type: body.type,
       value: body.value,
       minTotal: body.minTotal,
+      webAuto: body.webAuto,
       maxUses: body.maxUses ?? null,
       // The coupon works through the whole of its last day.
       expiresAt: body.expiresAt ? new Date(`${body.expiresAt.slice(0, 10)}T23:59:59`) : null,

@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
+import type { OrderStatus } from '@prisma/client';
 import { prisma } from '../db.js';
 import { HttpError } from '../lib/http.js';
 import { getSetting, type WooSettings } from '../lib/settings.js';
-import { createVariant, moveStock } from '../lib/stock.js';
+import { createVariant, moveStock, enqueueSync } from '../lib/stock.js';
 import { cancelOnlineOrder, createOnlineOrder } from './orders.js';
 
 const COLOR_ATTRIBUTE = 'اللون';
@@ -18,12 +19,34 @@ async function activeSettings(): Promise<WooSettings> {
   return settings;
 }
 
+/** Woo requires OAuth over loopback HTTP. Remote shops always use TLS. */
+function authorization(url: URL, method: string, settings: WooSettings) {
+  if (url.protocol === 'https:') {
+    return 'Basic ' + Buffer.from(settings.consumerKey + ':' + settings.consumerSecret).toString('base64');
+  }
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || process.env.NODE_ENV === 'production') {
+    throw new HttpError(400, 'استخدم رابط HTTPS للمتجر');
+  }
+  const fields = {
+    oauth_consumer_key: settings.consumerKey,
+    oauth_nonce: crypto.randomBytes(16).toString('hex'),
+    oauth_signature_method: 'HMAC-SHA256',
+    oauth_timestamp: Math.floor(Date.now() / 1000).toString(),
+  };
+  const encode = (s:string) => encodeURIComponent(s).replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase());
+  const query = [...url.searchParams,...Object.entries(fields)].map(([k,v])=>encode(k)+'='+encode(v)).sort().join('&');
+  const base = [method,encode(url.origin+url.pathname),encode(query)].join('&');
+  const oauth_signature = crypto.createHmac('sha256',settings.consumerSecret+'&').update(base).digest('base64');
+  return 'OAuth '+Object.entries({...fields,oauth_signature}).map(([k,v])=>k+'="'+encode(v)+'"').join(', ');
+}
+
 async function wooFetch<T>(settings: WooSettings, method: string, path: string, body?: unknown): Promise<T> {
   const base = settings.url.replace(/\/+$/, '');
-  const auth = Buffer.from(`${settings.consumerKey}:${settings.consumerSecret}`).toString('base64');
-  const response = await fetch(`${base}/wp-json/wc/v3${path}`, {
+  const url = new URL(base+'/wp-json/wc/v3'+path);
+  const response = await fetch(url, {
     method,
-    headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json' },
+    redirect: 'error',
+    headers: { Authorization: authorization(url,method,settings), 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(30_000),
   });
@@ -66,12 +89,18 @@ const variationPayload = (
 /** Create or update the model on the website as a variable product with one variation per colour/size. */
 export async function pushProduct(productId: string, options: { withImages?: boolean } = {}) {
   const settings = await activeSettings();
-  const product = await prisma.product.findUnique({ where: { id: productId }, include: { variants: true } });
+  const product = await prisma.product.findUnique({ where: { id: productId }, include: { variants: true, category:{include:{parent:true}} } });
   if (!product) return;
 
   const payload: Record<string, unknown> = {
     name: product.name,
     type: 'variable',
+    meta_data: [
+      {key: '_vero_section',value:product.category?.parent?.name ?? product.category?.name ?? ''},
+      {key: '_vero_category',value:product.category?.name ?? ''},
+      {key: '_vero_season',value:product.season ?? ''},
+      {key: '_vero_colors',value:JSON.stringify(Object.fromEntries(product.variants.map(v=>[v.color,v.colorHex])))},
+    ],
     sku: product.modelCode,
     description: product.description ?? '',
     status: product.active ? 'publish' : 'draft',
@@ -110,10 +139,13 @@ export async function pushProduct(productId: string, options: { withImages?: boo
 
   for (let start = 0; start < product.variants.length; start += 50) {
     const chunk = product.variants.slice(start, start + 50);
-    const result = await wooFetch<{ create?: any[] }>(settings, 'POST', `/products/${wooId}/variations/batch`, {
+    const result = await wooFetch<{ create?: any[];update?: any[] }>(settings, 'POST', `/products/${wooId}/variations/batch`, {
       create: chunk.filter((v) => !v.wooId).map((v) => variationPayload(v, product.price, product.salePrice, product.webPrice)),
       update: chunk.filter((v) => v.wooId).map((v) => ({ id: v.wooId, ...variationPayload(v, product.price, product.salePrice, product.webPrice) })),
     });
+    for (const updated of result.update ?? []) {
+      if (updated.error) throw new Error('WooCommerce: '+updated.error.message);
+    }
     for (const created of result.create ?? []) {
       if (created.error) throw new Error(`WooCommerce: ${created.error.message}`);
       await prisma.variant.update({ where: { sku: created.sku }, data: { wooId: created.id } });
@@ -250,6 +282,7 @@ export async function handleOrderWebhook(remote: any) {
     }
     return;
   }
+  if (remote.meta_data?.some((m:{key:string}) => m.key==='_vero_exchange_key')) return;
   if (cancelled || !['processing', 'on-hold', 'pending', 'completed'].includes(remote.status)) return;
 
   const contact = remote.shipping?.address_1 ? { ...remote.billing, ...remote.shipping } : remote.billing ?? {};
@@ -283,32 +316,110 @@ export async function handleProductWebhook(remote: any) {
     where: { id: product.id },
     data: {
       name: remote.name ?? product.name,
+      ...(typeof remote.description==='string'?{description:remote.description.replace(/<[^>]+>/g,'').trim()||null}:{}),
       images: Array.isArray(remote.images) ? remote.images.map((image: { src: string }) => image.src) : product.images,
     },
   });
 }
 
-const wooStatus: Partial<Record<string, string>> = {
-  SHIPPED: 'completed',
-  DELIVERED: 'completed',
+// The VERO WooCommerce plugin registers the five intermediate/return statuses.
+// 'refunded' is reserved for an actual payment refund, not a parcel returned at the door.
+export const wooStatus: Record<OrderStatus, string> = {
+  NEW: 'processing',
+  PREPARING: 'vero-preparing',
+  SHIPPED: 'vero-shipped',
+  DELIVERED: 'vero-delivered',
+  PARTIALLY_RETURNED: 'vero-partial',
   CLOSED: 'completed',
-  PARTIALLY_RETURNED: 'completed',
-  RETURNED: 'refunded',
+  RETURNED: 'vero-returned',
   CANCELLED: 'cancelled',
 };
 
 /** Mirror the stage of a website order back to WooCommerce, with the tracking number as a customer note. */
 export async function pushOrderStatus(orderId: string) {
-  const order = await prisma.onlineOrder.findUnique({ where: { id: orderId }, include: { shipment: { include: { carrier: true } } } });
+  const order = await prisma.onlineOrder.findUnique({ where: { id: orderId }, include: { items: { select: { variantId: true } }, shipment: { include: { carrier: true } } } });
   const wooOrderId = order?.externalId?.startsWith('woo:') ? order.externalId.slice(4) : null;
   const status = order ? wooStatus[order.status] : undefined;
   if (!order || !wooOrderId || !status) return;
   const settings = await activeSettings();
-  await wooFetch(settings, 'PUT', `/orders/${wooOrderId}`, { status });
+  const shipment = order.shipment;
+  await wooFetch(settings, 'PUT', `/orders/${wooOrderId}`, {
+    status,
+    ...(order.status === 'CLOSED' ? {meta_data:[{key:'_vero_earned',value:order.pointsEarned}]} : {}),
+    ...(order.status === 'SHIPPED' && shipment ? { meta_data: [
+      { key: '_vero_carrier', value: shipment.carrier.name },
+      { key: '_vero_tracking', value: shipment.trackingNumber || '' },
+    ] } : {}),
+  });
+  // Woo restores its own stock as part of cancelling. A queued stock update
+  // may already have published the returned quantity before the status change.
+  if (order.status === 'CANCELLED' || order.status === 'RETURNED') {
+    for (const id of new Set(order.items.map(item => item.variantId))) {
+      if (id) await pushStock(id);
+    }
+  }
   if (order.status === 'SHIPPED' && order.shipment?.trackingNumber) {
     await wooFetch(settings, 'POST', `/orders/${wooOrderId}/notes`, {
       note: `طلبك خرج مع ${order.shipment.carrier.name}. رقم التتبع: ${order.shipment.trackingNumber}`,
       customer_note: true,
     });
   }
+}
+
+/** A single received return is the idempotency boundary, even when the HTTP response is lost. */
+export async function pushRefund(returnId: string) {
+  const entry = await prisma.onlineReturn.findUniqueOrThrow({
+    where: { id: returnId },
+    include: { order: { select: { source: true, externalId: true } } },
+  });
+  const orderId = entry.order.externalId?.match(/^woo:([1-9]\d*)$/)?.[1];
+  const amount = Math.round(Number(entry.refund) * 100);
+  if (!orderId || entry.order.source !== 'WOOCOMMERCE' || entry.status !== 'RECEIVED' ||
+      amount <= 0 || entry.refund.gt(entry.value)) throw new Error('راجع الطلب والمبلغ المسجل للمرتجع');
+  const items = (entry.items as { sku: string; quantity: number }[]).map(({ sku, quantity }) => ({ sku, quantity }));
+  const result = await wooFetch<{ refund_id: number; amount_cents: number; return_number: number }>(
+    await activeSettings(), 'POST', `/orders/${orderId}/vero-refunds/${entry.seq}`,
+    { amount_cents: amount, currency: 'EGP', items },
+  );
+  if (!(result?.refund_id > 0) || result.amount_cents !== amount || result.return_number !== entry.seq) {
+    throw new Error('ووردبريس لم يؤكد تسجيل الاسترداد المالي للمرتجع رقم ' + entry.seq);
+  }
+  return result.refund_id;
+}
+
+/** Sync return requests independently. No inventory, financial or fulfillment changes. */
+export async function pushReturnRequests(orderId: string) {
+  const order = await prisma.onlineOrder.findUnique({
+    where: { id: orderId },
+    select: {
+      externalId: true, source: true,
+      returnsLog: { where: { source: 'WEBSITE' }, orderBy: { seq: 'desc' } },
+    },
+  });
+  if (order?.source !== 'WOOCOMMERCE' || !order.externalId?.match(/^woo:\d+$/) || !order.returnsLog.length) return;
+  const requests = order.returnsLog.map(row => ({
+    number: row.seq, status: row.status, replacement: row.replacement, reason: row.reason, value: Number(row.value), refund: Number(row.refund),
+    items: (row.items as { name: string; color: string; size: string; quantity: number }[])
+      .map(l => `${l.name} (${l.color} / ${l.size}) × ${l.quantity}`).join('، '),
+  }));
+  await wooFetch(await activeSettings(), 'PUT', '/orders/' + order.externalId.slice(4), {
+    meta_data: [{ key: '_vero_returns', value: requests }],
+  });
+}
+
+export async function pushExchange(id: string) {
+  const entry = await prisma.onlineReturn.findUniqueOrThrow({where:{id},include:{order:true}});
+  const parent = entry.order.externalId?.match(/^woo:([1-9]\d*)$/)?.[1];
+  if (!parent || !entry.replacementOrderId || entry.status!=='RECEIVED') throw new Error('راجع مرجع الاستبدال');
+  const order = await prisma.onlineOrder.findUniqueOrThrow({where:{id:entry.replacementOrderId},include:{items:true}});
+  if (order.externalId) return;
+  const result = await wooFetch<{number:number;total:number}>(await activeSettings(),'POST',
+    `/orders/${parent}/vero-exchanges/${entry.seq}`, {sku:order.items[0].sku,price:Number(order.items[0].unitPrice),
+      credit:Number(order.exchangeCredit),shippingFee:Number(order.shippingFee)});
+  if (!Number.isSafeInteger(result.number) || result.number<=0 || result.total!==Number(order.total)) throw new Error('راجع رقم وإجمالي طلب الاستبدال');
+  await prisma.$transaction(async tx => {
+    await tx.onlineOrder.update({where:{id:order.id},data:{externalId:'woo:'+result.number,externalNumber:String(result.number)}});
+    await enqueueSync(tx,'PUSH_ORDER',order.id);
+    await enqueueSync(tx,'PUSH_RETURNS',entry.orderId);
+  });
 }

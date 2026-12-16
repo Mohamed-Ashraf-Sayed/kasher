@@ -139,6 +139,7 @@ function CustomerModal({ id, onClose, onSaved }: { id: string; onClose: () => vo
   const { busy, run } = useAction();
   const { data: customer, mutate } = useSWR<CustomerDetail>(`/customers/${id}`, fetcher);
   const manager = useCan('unlimited');
+  const [linkCode,setLinkCode] = useState('');
   const [form, setForm] = useState({ name: '', notes: '', creditLimit: '', openingBalance: '' });
   const [statement, setStatement] = useState(false);
   const [collecting, setCollecting] = useState(false);
@@ -204,6 +205,16 @@ function CustomerModal({ id, onClose, onSaved }: { id: string; onClose: () => vo
         </>
       }
     >
+      {manager && <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-tag border border-line p-3">
+        <div><p className="font-semibold">ربط نقاط العميل بالموقع</p>
+          <p className="text-sm text-muted">اتأكد من هوية العميل قبل تسليمه الكود. صالح مرة واحدة لمدة ١٠ دقايق.</p>
+          {linkCode && <strong className="num select-all text-xl tracking-widest" dir="ltr">{linkCode}</strong>}
+        </div>
+        <Button busy={busy} onClick={async()=>{
+          const issued=await run(()=>api<{code:string}>(`/customers/${id}/store-code`,{body:{}}),'تم إصدار كود الربط');
+          if(issued)setLinkCode(issued.code);
+        }}>{linkCode?'استبدال الكود':'إصدار كود الربط'}</Button>
+      </div>}
       <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-[10px] bg-subtle px-4 py-3">
         <div>
           <p className="text-[13px] text-muted">{customer.balance < 0 ? 'له رصيد عندك' : 'الباقي عليه'}</p>

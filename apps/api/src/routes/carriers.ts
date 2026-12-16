@@ -1,15 +1,17 @@
+import { demoShipping } from '../services/carriers.js';
 import { Router } from 'express';
 import { z } from 'zod';
-import { prisma } from '../db.js';
+import { prisma, Prisma } from '../db.js';
 import { can, requireAuth, requireCan } from '../lib/auth.js';
 import { HttpError, money, notFound } from '../lib/http.js';
+import { onlinePayment, onlineAmount, outstanding, postOnlineMoney } from '../services/online-money.js';
 import { audit } from '../lib/audit.js';
 
 /** Shipments a carrier has delivered and collected cash for, but not yet handed over. */
 const unsettledWhere = {
   settlementId: null,
   codAmount: { gt: 0 },
-  order: { status: { in: ['DELIVERED', 'PARTIALLY_RETURNED', 'CLOSED'] as ('DELIVERED' | 'PARTIALLY_RETURNED' | 'CLOSED')[] } },
+  order: { deliveredAt: { not: null }, status: { not: 'CANCELLED' as const } },
 };
 
 export const GOVERNORATES = [
@@ -48,20 +50,27 @@ const carrierSchema = z.object({
 carriersRouter.get('/carriers', async (req, res) => {
   const carriers = await prisma.carrier.findMany({
     orderBy: { createdAt: 'asc' },
-    include: { _count: { select: { shipments: true } }, shipments: { where: unsettledWhere, select: { codAmount: true, fee: true } } },
+    include: { _count: { select: { shipments: true } }, shipments: { where: unsettledWhere, select: { codAmount: true, fee: true, remitted: true, deducted: true } } },
   });
   // API credentials are only ever sent to admins.
   const isAdmin = can(req.user, 'shipping');
   res.json(
-    carriers.map(({ shipments, ...carrier }) => ({
-      ...(isAdmin ? carrier : { ...carrier, credentials: null, apiBaseUrl: null }),
-      // Cash the carrier is holding, and what is left after its own fees.
-      due: {
-        count: shipments.length,
-        collected: money(shipments.reduce((sum, shipment) => sum + Number(shipment.codAmount), 0)),
-        fees: money(shipments.reduce((sum, shipment) => sum + Number(shipment.fee), 0)),
-      },
-    })),
+    carriers.map(({ shipments: rows, ...carrier }) => {
+      const shipments = rows.filter(s => outstanding(s) > 0);
+      return {
+        ...(isAdmin ? carrier : { ...carrier, credentials: null, apiBaseUrl: null }),
+        demoShipping: Boolean(demoShipping(carrier.adapter)),
+        // Cash the carrier is holding, and what is left after its own fees.
+        due: {
+          count: shipments.length,
+          remaining: money(shipments.reduce((sum, s) => sum + outstanding(s), 0)),
+          deducted: money(shipments.reduce((sum, s) => sum + Number(s.deducted), 0)),
+          remitted: money(shipments.reduce((sum, s) => sum + Number(s.remitted), 0)),
+          collected: money(shipments.reduce((sum, shipment) => sum + Number(shipment.codAmount), 0)),
+          fees: money(shipments.reduce((sum, shipment) => sum + Number(shipment.fee), 0)),
+        },
+      };
+    }),
   );
 });
 
@@ -90,25 +99,51 @@ carriersRouter.get('/carriers/:id/unsettled', requireCan('shipping'), async (req
     include: { order: { select: { seq: true, customerName: true, deliveredAt: true } } },
     orderBy: { createdAt: 'asc' },
   });
-  res.json(shipments);
+  res.json(shipments.filter(s => outstanding(s) > 0).map(s => ({ ...s, remaining: outstanding(s) })));
 });
 
 /** The carrier handed over cash: mark the shipments it covers as settled. */
 carriersRouter.post('/carriers/:id/settle', requireCan('shipping'), async (req, res) => {
-  const body = z
-    .object({ shipmentIds: z.array(z.string()).min(1), amount: z.number().min(0), note: z.string().trim().max(200).optional() })
-    .parse(req.body);
+  const body = z.object({
+    shipmentIds: z.array(z.string().min(1)).min(1),
+    amount: onlineAmount.refine(n => n > 0),
+    note: z.string().trim().max(200).optional(),
+    payment: onlinePayment,
+    expected: onlineAmount.optional(),
+  }).parse(req.body);
   const carrier = await prisma.carrier.findUnique({ where: { id: String(req.params.id) } });
   if (!carrier) throw notFound('شركة الشحن');
-
   const settlement = await prisma.$transaction(async (tx) => {
-    const created = await tx.carrierSettlement.create({ data: { carrierId: carrier.id, amount: body.amount, note: body.note || null } });
-    const updated = await tx.shipment.updateMany({
+    // Use the same row locks as carrier-funded returns. Allocate partial cash oldest first.
+    await tx.$queryRaw`SELECT id FROM "Shipment" WHERE "carrierId" = ${carrier.id}
+      AND id IN (${Prisma.join(body.shipmentIds)}) ORDER BY id FOR UPDATE`;
+    const rows = await tx.shipment.findMany({
       where: { ...unsettledWhere, carrierId: carrier.id, id: { in: body.shipmentIds } },
-      data: { settlementId: created.id },
+      include: { order: { select: { seq: true } } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
-    if (updated.count !== body.shipmentIds.length) throw new HttpError(409, 'فيه شحنات اتسوّت قبل كده — حدّث الصفحة');
-    await audit(tx, req.user, 'carrier.settle', `توريد ${body.amount} ج.م من ${carrier.name} عن ${updated.count} شحنة`);
+    if (rows.length !== body.shipmentIds.length || rows.some(s => outstanding(s) <= 0))
+      throw new HttpError(409, 'فيه شحنات اتسوّت قبل كده — حدّث الصفحة');
+    const total = money(rows.reduce((sum, s) => sum + outstanding(s), 0));
+    if (body.expected !== undefined && body.expected !== total)
+      throw new HttpError(409, 'اتغير الرصيد المستحق. حدّث الصفحة وراجع التوريدات قبل التأكيد');
+    if (body.amount > total)
+      throw new HttpError(409, 'المبلغ أكبر من صافي المستحق عند الشركة');
+    const created = await tx.carrierSettlement.create({ data: { carrierId: carrier.id, amount: body.amount, note: body.note || null } });
+    const allocations: string[] = [];
+    let left = body.amount;
+    for (const row of rows) {
+      if (!left) break;
+      const due = outstanding(row);
+      const amount = Math.min(left, due);
+      await tx.shipment.update({ where: { id: row.id }, data: {
+        remitted: { increment: amount }, settlementId: amount === due ? created.id : null,
+      } });
+      allocations.push(`W-${String(row.order.seq).padStart(5, '0')} (${amount})`);
+      left = money(left - amount);
+    }
+    await postOnlineMoney(tx, req.user!, body.payment, created, body.amount,
+      [`توريد من ${carrier.name}`, allocations.join('، '), body.note].filter(Boolean).join(' · '));
     return created;
   });
   res.status(201).json(settlement);

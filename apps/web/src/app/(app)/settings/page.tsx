@@ -671,6 +671,7 @@ interface Coupon {
   type: 'PERCENT' | 'AMOUNT';
   value: string;
   minTotal: string;
+  webAuto: boolean;
   maxUses: number | null;
   usedCount: number;
   expiresAt: string | null;
@@ -680,7 +681,7 @@ interface Coupon {
 function CouponsSection() {
   const { busy, run } = useAction();
   const { data: coupons, mutate } = useSWR<Coupon[]>('/coupons', fetcher);
-  const [form, setForm] = useState({ code: '', type: 'PERCENT', value: '', minTotal: '', maxUses: '', expiresAt: '' });
+  const [form, setForm] = useState({ code: '', type: 'PERCENT', value: '', minTotal: '', maxUses: '', expiresAt: '', webAuto: false });
 
   async function create() {
     const created = await run(
@@ -691,6 +692,7 @@ function CouponsSection() {
             type: form.type,
             value: Number(form.value),
             minTotal: Number(form.minTotal) || 0,
+            webAuto: form.webAuto,
             maxUses: form.maxUses ? Number(form.maxUses) : null,
             expiresAt: form.expiresAt || null,
           },
@@ -698,7 +700,7 @@ function CouponsSection() {
       'اتعمل الكوبون',
     );
     if (created) {
-      setForm({ code: '', type: 'PERCENT', value: '', minTotal: '', maxUses: '', expiresAt: '' });
+      setForm({ code: '', type: 'PERCENT', value: '', minTotal: '', maxUses: '', expiresAt: '', webAuto: false });
       mutate();
     }
   }
@@ -715,6 +717,7 @@ function CouponsSection() {
             <li key={coupon.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
               <code dir="ltr" className="font-display font-semibold">{coupon.code}</code>
               <span className="flex-1 text-sm text-muted">
+                {coupon.webAuto && <strong>عرض تلقائي للموقع · </strong>}
                 خصم <span className="num text-ink">{coupon.type === 'PERCENT' ? `${Number(coupon.value)}%` : `${num(coupon.value)} ج.م`}</span>
                 {Number(coupon.minTotal) > 0 && <> على فاتورة <span className="num">{num(coupon.minTotal)}</span> أو أكتر</>}
                 {coupon.expiresAt && <> — لحد <span className="num">{formatDateTime(coupon.expiresAt)}</span></>}
@@ -753,6 +756,9 @@ function CouponsSection() {
           <Input type="date" dir="ltr" value={form.expiresAt} onChange={(event) => setForm({ ...form, expiresAt: event.target.value })} />
         </Field>
       </div>
+      <label className="mt-4 flex gap-2 text-sm"><input type="checkbox" checked={form.webAuto} onChange={e=>setForm({...form,webAuto:e.target.checked})} />
+        تطبيق العرض تلقائيًا على الموقع عند بلوغ الحد الأدنى. الموقع يختار أكبر خصم بدون جمع كوبونين.
+      </label>
       <Button busy={busy} className="mt-4" disabled={form.code.trim().length < 3 || !(Number(form.value) > 0)} onClick={create}>
         أنشئ الكوبون
       </Button>
@@ -771,7 +777,7 @@ function MessagesSection() {
   const box = 'w-full rounded-tag border border-line bg-surface px-3 py-2 focus:border-denim focus:outline-none focus:ring-2 focus:ring-denim/20';
 
   return (
-    <Section title="رسائل واتساب للعملاء" description="من صفحة الطلب بتفتح واتساب والرسالة مكتوبة جاهزة، والموظف بيدوس إرسال. مفيش إرسال تلقائي.">
+    <Section title="رسائل واتساب للعملاء" description="القوالب دي للرسائل اليدوية من صفحة الطلب. محاكاة الإشعارات التلقائية لطلبات الموقع بتظهر في ملاحظات طلب WooCommerce بعد موافقة العميل.">
       <div className="space-y-4">
         <Field label="لما الطلب يخرج للشحن">
           <textarea rows={3} className={box} value={form.shipped} onChange={(event) => setForm({ ...form, shipped: event.target.value })} />

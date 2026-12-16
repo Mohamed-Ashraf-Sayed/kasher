@@ -8,6 +8,7 @@ export const priceOf = (variant: Priced) => Number(variant.price ?? variant.prod
 
 /** Work out what a coupon takes off. Throws with the reason when it cannot be used. */
 export async function couponDiscount(tx: Tx, code: string, subtotal: number) {
+  await tx.$queryRaw`SELECT id FROM "Coupon" WHERE code = ${code.trim().toUpperCase()} FOR UPDATE`;
   const coupon = await tx.coupon.findUnique({ where: { code: code.trim().toUpperCase() } });
   if (!coupon || !coupon.active) throw new HttpError(400, 'الكوبون ده مش موجود');
   if (coupon.expiresAt && coupon.expiresAt < new Date()) throw new HttpError(400, 'الكوبون ده انتهى');

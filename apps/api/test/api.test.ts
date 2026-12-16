@@ -19,6 +19,8 @@ if (!process.env.DATABASE_URL?.includes('_test')) throw new Error('Refusing to r
 let base = '';
 let admin = '';
 let cashier = '';
+let onlineSafe = '';
+const paymentFor = (source = onlineSafe, reference?: string) => ({ source, operationId: crypto.randomUUID(), reference });
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 async function call(token: string | null, path: string, body?: unknown, method?: string, headers: Record<string, string> = {}) {
@@ -74,6 +76,8 @@ before(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   admin = await login('admin@test.local');
   cashier = await login('cashier@test.local');
+  onlineSafe = (await prisma.account.create({ data: { name: 'خزنة الأونلاين', type: 'SAFE', openingBalance: 5000 } })).id;
+  await setSetting('accounts', {safe:onlineSafe, CARD:null, INSTAPAY:null, WALLET:null});
 });
 
 describe('الدخول والصلاحيات', () => {
@@ -303,7 +307,7 @@ describe('طلبات الأونلاين', () => {
     assert.equal(windowDays, 14);
     assert.equal((await call(cashier, '/api/orders/counts')).data.window, 1);
 
-    const returned = await call(cashier, `/api/orders/${id}/return`, { items: [{ itemId: created.data.items[0].id, quantity: 1 }], returnShippingCost: 40 });
+    const returned = await call(cashier, `/api/orders/${id}/return`, { items: [{ itemId: created.data.items[0].id, quantity: 1 }], returnShippingCost: 40, payment: paymentFor() });
     assert.equal(returned.data.status, 'PARTIALLY_RETURNED');
     assert.deepEqual([Number(returned.data.refunds[0].amount), Number(returned.data.refunds[0].shippingCost)], [500, 40]);
     assert.equal(await stockOf(model.M.id), 10);
@@ -337,9 +341,106 @@ describe('طلبات الأونلاين', () => {
     const due = (await call(admin, '/api/carriers')).data.find((carrier: any) => carrier.id === carrierId).due;
     assert.ok(due.count > 0);
     const unsettled = (await call(admin, `/api/carriers/${carrierId}/unsettled`)).data;
-    await call(admin, `/api/carriers/${carrierId}/settle`, { shipmentIds: unsettled.map((shipment: any) => shipment.id), amount: due.collected - due.fees });
+    await call(admin, `/api/carriers/${carrierId}/settle`, { shipmentIds: unsettled.map((shipment: any) => shipment.id), amount: due.collected - due.fees, payment: paymentFor() });
     assert.equal((await call(admin, '/api/carriers')).data.find((carrier: any) => carrier.id === carrierId).due.count, 0);
   });
+
+  it('خصم مرتجع من الشركة وتوريد جزئي ثم كامل بدون تكرار أو قيد معلق', async () => {
+    const { buildJournal } = await import('../src/services/accounting.js');
+    const { accountBalance } = await import('../src/lib/accounts.js');
+    const bank = await prisma.account.create({ data: { name: 'تحصيل إنستاباي', type: 'BANK' } });
+    const wallet = await prisma.account.create({ data: { name: 'محفظة الرد', type: 'WALLET', openingBalance: 800 } });
+    await setSetting('accounts', { safe: onlineSafe, INSTAPAY: bank.id, CARD: bank.id, WALLET: wallet.id });
+    const made = (await order([{ variantId: model.M.id, quantity: 2 }])).data;
+    const path = '/api/orders/' + made.id;
+    const shipment = (await call(admin, path + '/ship', { carrierId })).data.shipment;
+    assert.equal((await call(admin, path + '/deliver', {})).status, 200);
+    const items = [{ itemId: made.items[0].id, quantity: 1 }];
+    const back = (payment?: ReturnType<typeof paymentFor>) => call(admin, path + '/return', { items, payment });
+    const first = paymentFor('CARRIER');
+    const initial = await stockOf(model.M.id);
+    assert.equal((await back()).status, 400);
+    assert.deepEqual((await Promise.all([back(first), back(first)])).map(r => r.status).sort(), [200,409]);
+    assert.equal(await stockOf(model.M.id), initial + 1);
+    const receipt = await prisma.onlinePosting.findUniqueOrThrow({ where: { operationId: first.operationId } });
+    assert.equal(await prisma.accountEntry.count({ where: { refId: receipt.refId } }), 0);
+    const base = '/api/carriers/' + carrierId;
+    const due = async () => (await call(admin, base + '/unsettled')).data.find((s: any) => s.id === shipment.id)?.remaining;
+    assert.equal(await due(), 515);
+    const collect = (amount: number, payment: ReturnType<typeof paymentFor>) =>
+      call(admin, base + '/settle', { amount, payment, shipmentIds: [shipment.id] });
+    const part = paymentFor('INSTAPAY', 'TX-567');
+    assert.deepEqual((await Promise.all([collect(200, part), collect(200, part)])).map(r => r.status).sort(), [201,409]);
+    assert.equal(await due(), 315);
+    assert.equal((await call(admin, base + '/settle', {
+      amount: 200, payment: paymentFor(bank.id), shipmentIds: [shipment.id], expected: 515,
+    })).status, 409);
+    assert.equal((await collect(200, paymentFor('INSTAPAY', 'tx-567'))).status, 409);
+    assert.equal((await collect(316, paymentFor(bank.id))).status, 409);
+    assert.equal((await back(paymentFor('CARRIER'))).status, 409);
+    assert.equal((await back(paymentFor(wallet.id))).status, 200);
+    assert.equal(await stockOf(model.M.id), initial + 2);
+    assert.equal(await accountBalance(prisma, wallet.id), 300);
+    assert.equal(await due(), 315, 'الطلب اتسلّم قبل ما يرجع، فالشركة لسه عليها الباقي');
+    assert.equal((await collect(315, paymentFor(bank.id))).status, 201);
+    assert.equal((await collect(315, paymentFor(bank.id))).status, 409);
+    assert.equal(await due(), undefined);
+    assert.equal(await accountBalance(prisma, bank.id), 515);
+    const journal = await buildJournal();
+    const docs = await prisma.onlinePosting.findMany({ where: { OR: [{ refId: receipt.refId }, { accountId: { in: [wallet.id,bank.id] } }] } });
+    assert.equal(docs.length, 4);
+    for (const doc of docs) {
+      const prefix = doc.kind === 'ORDER_REFUND' ? 'order-refund-' : 'settlement-';
+      const posted = journal.filter(e => e.id === prefix + doc.refId);
+      assert.equal(posted.length, 1);
+      assert.equal(posted[0].lines.some(l => l.key === 'SUSPENSE'), false);
+      assert.equal(posted[0].lines.reduce((n,l) => n+l.debit-l.credit,0), 0);
+      const key = doc.accountId ? 'TREASURY:' + doc.accountId : 'CARRIERS';
+      assert.ok(posted[0].lines.some(l => l.key === key && l.debit-l.credit === Number(doc.amount)));
+      const entries = await prisma.accountEntry.findMany({where:{refId:doc.refId}});
+      for (const entry of entries) assert.ok(!journal.some(e => e.id === 'treasury-' + entry.id));
+    }
+    assert.equal((await call(cashier,'/api/online-postings')).status,403);
+    assert.ok((await call(admin,'/api/online-postings')).data.some((row: any) => row.reference==='TX-567' && row.userName==='مدير'));
+  });
+
+  it('فرق الاستبدال وشحن المرتجع يخرجوا مرة واحدة من نفس الحساب', async () => {
+    const cheap = await makeModel('T-REF-EX', 325, 3);
+    const made = (await order([{ variantId: model.L.id, quantity: 2 }])).data;
+    const path = '/api/orders/' + made.id;
+    await call(admin, path + '/ship', { carrierId });
+    await call(admin, path + '/deliver', {});
+    const payment = paymentFor();
+    const exchange = () => call(admin, path + '/exchange', {
+      returns: [{ itemId: made.items[0].id, quantity: 1 }], items: [{ variantId: cheap.M.id, quantity: 1 }],
+      payment, returnShippingCost: 20, shippingFee: 35,
+    });
+    assert.equal((await exchange()).status,201);
+    assert.equal((await exchange()).status,409);
+    const doc = await prisma.onlinePosting.findUniqueOrThrow({ where: { operationId: payment.operationId } });
+    assert.equal(Number(doc.amount),-195);
+    assert.equal(await prisma.accountEntry.count({where:{refId:doc.refId,amount:-195}}),1);
+    assert.equal(await prisma.onlineOrder.count({where:{exchangeOfId:made.id}}),1);
+    assert.equal(await stockOf(cheap.M.id),2);
+  });
+
+  it('ردان متزامنان من محفظة رصيدها يكفي عملية واحدة فقط', async () => {
+    const wallet = await prisma.account.create({ data: { name: 'محفظة', type: 'WALLET', openingBalance: 500 } });
+    const refund = async () => {
+      const made = (await order([{ variantId: model.M.id, quantity: 1 }])).data;
+      const path = '/api/orders/' + made.id;
+      await call(admin, path + '/ship', { carrierId });
+      await call(admin, path + '/deliver', {});
+      const body = { items: [{ itemId: made.items[0].id, quantity: 1 }], payment: paymentFor(wallet.id) };
+      assert.equal((await call(cashier, path + '/return', body)).status, 403);
+      return () => call(admin, path + '/return', body);
+    };
+    const a = await refund(), b = await refund();
+    assert.deepEqual((await Promise.all([a(),b()])).map(r=>r.status).sort(), [200,409]);
+    assert.equal(await prisma.accountEntry.count({where:{accountId:wallet.id}}),1);
+    assert.equal(await prisma.onlinePosting.count({where:{accountId:wallet.id}}),1);
+  });
+
 });
 
 describe('المشتريات والجرد و Excel', () => {
@@ -428,6 +529,198 @@ describe('الـ API العام والـ webhooks', () => {
     assert.equal(first.status, 201);
     assert.equal(first.data.id, second.data.id);
     assert.equal(await stockOf(model.M.id), 4);
+  });
+
+  it('المتجر يراجع السعر والشحن، يمنع البيع فوق المخزون ويقبل إعادة الإرسال مرة واحدة', async () => {
+    const model = await makeModel('STORE-1', 220, 1);
+    await prisma.product.update({ where: { id: model.id }, data: { webPrice: 200 } });
+    const rate = await prisma.shippingRate.create({ data: { governorate: 'دمياط', fee: 60 } });
+    const key = (await call(admin, '/api/api-keys', { name: 'store' })).data.key;
+    const body = { reference: crypto.randomUUID(), customerName: 'عميل', phone: '01009998877', address: 'عنوان تجريبي', city: 'دمياط', shippingFee: 60, items: [{ sku: model.M.sku, quantity: 1, price: 200 }] };
+    const submit = (data: unknown) => call(null, '/api/public/v1/checkout', data, 'POST', { 'x-api-key': key });
+    assert.equal((await submit({ ...body, shippingFee: 0 })).status, 409);
+    assert.equal((await submit({ ...body, items: [{ ...body.items[0], price: 1 }] })).status, 409);
+    assert.equal((await submit({ ...body, items: [{ ...body.items[0], quantity: 2 }] })).status, 409);
+    assert.equal(await stockOf(model.M.id), 1);
+    const copies = await Promise.all([submit(body), submit(body)]);
+    assert.deepEqual(copies.map(x => x.status).sort(), [200, 201]);
+    assert.equal(copies[0].data.total, 260);
+    assert.equal(copies[0].data.number, copies[1].data.number);
+    assert.equal((await submit({ ...body, reference: crypto.randomUUID() })).status, 409);
+    assert.equal(await stockOf(model.M.id), 0);
+    await prisma.shippingRate.delete({ where: { id: rate.id } });
+  });
+
+  it('متابعة طلب المتجر برمز خاص ومرتجع لا يكرر حجز الكمية', async () => {
+    const model = await makeModel('STORE-TRACK', 370, 3);
+    const rate = await prisma.shippingRate.create({ data: { governorate:'أسوان',fee:90 } });
+    const headers = { 'x-api-key':(await call(admin,'/api/api-keys',{name:'track'})).data.key };
+    const reference = crypto.randomUUID();
+    const sku = model.M.sku;
+    const order = await call(null,'/api/public/v1/checkout',{reference,customerName:'اختبار',phone:'01000000000',address:'عنوان تجريبي',city:'أسوان',shippingFee:90,items:[{sku,quantity:2,price:370}]},'POST',headers);
+    assert.equal(order.status,201);
+    const track = (data:unknown)=>call(null,'/api/public/v1/store/order',data,'POST',headers);
+    assert.equal((await track({reference:crypto.randomUUID()})).status,404);
+    assert.equal((await track({reference:String(order.data.number)})).status,400);
+    const receipt=(await track({reference})).data;
+    assert.equal(receipt.status,'NEW');
+    assert.equal(receipt.phone,undefined);
+    assert.equal(receipt.address,undefined);
+    assert.equal(receipt.total,830);
+    const request={id:crypto.randomUUID(),reason:'مقاس',items:[{sku,quantity:1}]};
+    assert.equal((await track({reference,request})).status,409);
+    const where={externalId:'api:WEB-'+reference};
+    await prisma.onlineOrder.update({where,data:{status:'DELIVERED',returnDeadline:new Date(Date.now()+86400000)}});
+    assert.equal((await track({reference,request:{...request,items:[...request.items,...request.items]}})).status,400);
+    const [one,two]=await Promise.all([track({reference,request}),track({reference,request})]);
+    assert.equal(one.data.returns.length,1);
+    assert.equal(one.data.items[0].returnable,1);
+    assert.equal(one.data.returns[0].number,two.data.returns[0].number);
+    assert.equal((await track({reference,request:{...request,id:crypto.randomUUID(),items:[{sku,quantity:2}]}})).status,409);
+    await prisma.onlineOrder.update({where,data:{returnDeadline:new Date(0)}});
+    assert.equal((await track({reference,request:{...request,id:crypto.randomUUID()}})).status,409);
+    assert.equal(await stockOf(model.M.id),1);
+    await prisma.onlineOrder.delete({where});
+    await prisma.shippingRate.delete({where:{id:rate.id}});
+  });
+
+  it('محاكاة الشحن محلية فقط ورقم البوليصة التجريبي ما بيتبعتش لشركة الشحن', async () => {
+    const { createShipment, trackingLink, demoShipping } = await import('../src/services/carriers.js');
+    const demo = process.env.VERO_DEMO_SHIPPING;
+    const mode = process.env.NODE_ENV;
+    const order = await prisma.onlineOrder.findFirstOrThrow();
+    const carrier = await prisma.carrier.create({ data: { name: 'Demo', code: 'wb-demo', adapter: 'JNT' } });
+    try {
+      process.env.VERO_DEMO_SHIPPING = '1';
+      process.env.NODE_ENV = 'test';
+      const waybill = await createShipment({ order, carrier });
+      assert.match(waybill.trackingNumber!, /^DEMO-JNT-/);
+      assert.equal((await createShipment({ order, carrier })).trackingNumber, waybill.trackingNumber);
+      const urgent = await createShipment({ order, carrier: { ...carrier, adapter: 'URGENT' } });
+      assert.match(urgent.trackingNumber!, /^DEMO-URG-/);
+      assert.equal((await createShipment({ order, carrier, trackingNumber: 'custom' })).trackingNumber, 'custom');
+      assert.equal(trackingLink('https://example.test/{tracking}', waybill.trackingNumber), null);
+      assert.equal(trackingLink('https://example.test/{tracking}', 'A/B'), 'https://example.test/A%2FB');
+      assert.equal(trackingLink('http://example.test/{tracking}', 'A'), null);
+      assert.equal(demoShipping('MANUAL'), false);
+      process.env.NODE_ENV = 'production';
+      assert.equal(demoShipping('JNT'), false);
+      assert.equal((await createShipment({ order, carrier })).trackingNumber, null);
+    } finally {
+      if (demo === undefined) delete process.env.VERO_DEMO_SHIPPING; else process.env.VERO_DEMO_SHIPPING = demo;
+      if (mode === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = mode;
+    }
+  });
+
+  it('كل مرحلة لها حالة مستقلة في ووكومرس والتجهيز والإقفال بيتزامنوا تلقائيًا', async () => {
+    const { handleOrderWebhook, wooStatus } = await import('../src/services/woo.js');
+    assert.deepEqual(wooStatus, {
+      NEW: 'processing', PREPARING: 'vero-preparing', SHIPPED: 'vero-shipped',
+      DELIVERED: 'vero-delivered', PARTIALLY_RETURNED: 'vero-partial',
+      CLOSED: 'completed', RETURNED: 'vero-returned', CANCELLED: 'cancelled',
+    });
+    const model = await makeModel('T-STAGES', 200, 5);
+    const carrier = await prisma.carrier.create({ data: { name: 'Local test', code: 'stages-test' } });
+    for (const remoteId of [77801, 77802]) {
+      await handleOrderWebhook({
+        id: remoteId, status: 'processing', billing: { phone: '01002200221' },
+        line_items: [{ sku: model.M.sku, price: 200, quantity: 1 }],
+      });
+      const where = { externalId: 'woo:' + remoteId };
+      const { id } = await prisma.onlineOrder.findUniqueOrThrow({ where });
+      const stage = async (action: string, status: string, body = {}) => {
+        const jobs = { type: 'PUSH_ORDER' as const, targetId: id, status: 'PENDING' as const };
+        assert.equal(await prisma.syncJob.count({ where: jobs }), 0);
+        if (action === 'expire') {
+          await prisma.onlineOrder.update({ where, data: { returnDeadline: new Date(0) } });
+          await closeExpiredOrders();
+        } else {
+          const response = await call(admin, '/api/orders/' + id + '/' + action, body);
+          assert.equal(response.status, 200, action);
+        }
+        assert.equal((await prisma.onlineOrder.findUniqueOrThrow({ where })).status, status);
+        const queued = await prisma.syncJob.updateMany({ where: jobs, data: { status: 'DONE' } });
+        assert.equal(queued.count, 1, action);
+      };
+      await stage('prepare', 'PREPARING');
+      await stage('ship', 'SHIPPED', { carrierId: carrier.id });
+      await stage('deliver', 'DELIVERED');
+      await stage(remoteId === 77801 ? 'close' : 'expire', 'CLOSED');
+    }
+  });
+
+  it('استرداد ووكومرس يتزامن مرة لكل مرتجع وقت الاستلام أو بعده بنفس المرجع عند إعادة المحاولة', async () => {
+    const { handleOrderWebhook, pushRefund } = await import('../src/services/woo.js');
+    const model = await makeModel('T-REFUND', 250, 6);
+    await handleOrderWebhook({ id: 77804, status: 'processing', billing: { phone: '01002200222' },
+      line_items: [{ sku: model.M.sku, price: 250, quantity: 2 }] });
+    const order = await prisma.onlineOrder.findUniqueOrThrow({ where: { externalId: 'woo:77804' }, include: { items: true } });
+    const carrier = await prisma.carrier.create({ data: { name: 'Local refund', code: 'refund-test' } });
+    const path = '/api/orders/' + order.id;
+    assert.equal((await call(admin, path + '/ship', { carrierId: carrier.id })).status, 200);
+    assert.equal((await call(admin, path + '/deliver', {})).status, 200);
+    const items = [{ itemId: order.items[0].id, quantity: 1 }];
+    const entry = await prisma.onlineReturn.create({ data: { orderId: order.id, source: 'WEBSITE', items } });
+    const receive = () => call(admin, path + '/return', { items, requestId: entry.id, refundAmount: 0 });
+    assert.deepEqual((await Promise.all([receive(), receive()])).map(r => r.status).sort(), [200,409]);
+    const jobs = (targetId: string) => prisma.syncJob.count({ where: { type: 'PUSH_REFUND', targetId } });
+    assert.equal(await jobs(entry.id), 0);
+    const refund = () => call(admin, '/api/online-returns/' + entry.id + '/refund', { amount: 250, payment: paymentFor() });
+    assert.equal((await refund()).status, 200);
+    assert.equal((await refund()).status, 409);
+    assert.equal(await jobs(entry.id), 1);
+    assert.equal((await call(admin, path + '/return', { items, refundAmount: 125.5, payment: paymentFor() })).status, 200);
+    const other = await prisma.onlineReturn.findFirstOrThrow({ where: { orderId: order.id, source: 'STAFF' } });
+    assert.equal(await jobs(other.id), 1);
+    assert.equal(await stockOf(model.M.id), 6);
+    const savedFetch = globalThis.fetch;
+    await setSetting('woo', { enabled:false, url:'https://example.test', consumerKey:'test', consumerSecret:'test', webhookSecret:'test' });
+    try {
+      const urls: string[] = [];
+      globalThis.fetch = async (url, options) => {
+        urls.push(String(url));
+        const row = urls.length <= 2 ? entry : other;
+        const amount = row === entry ? 25000 : 12550;
+        assert.equal(String(url), 'https://example.test/wp-json/wc/v3/orders/77804/vero-refunds/' + row.seq);
+        assert.deepEqual(JSON.parse(String(options?.body)), { currency:'EGP', amount_cents:amount, items:[{sku:model.M.sku,quantity:1}] });
+        if (urls.length === 1) throw new Error('lost response');
+        return Response.json({ refund_id: 99, amount_cents: amount, return_number: row.seq });
+      };
+      await assert.rejects(pushRefund(entry.id), /lost response/);
+      assert.equal(await pushRefund(entry.id), 99);
+      assert.equal(await pushRefund(other.id), 99);
+      assert.equal(urls[0], urls[1]);
+      assert.notEqual(urls[0], urls[2]);
+    } finally {
+      globalThis.fetch = savedFetch;
+      await setSetting('woo', { enabled:false,url:'',consumerKey:'',consumerSecret:'',webhookSecret:'' });
+    }
+  });
+
+  it('بعد إلغاء طلب ووكومرس يثبت المخزون النهائي حتى لو الموقع رجّع القطع تلقائيًا', async () => {
+    const model = await makeModel('T-WOO-CANCEL', 300, 6);
+    await prisma.product.update({where:{id:model.id},data:{wooId:445}});
+    await prisma.variant.update({where:{id:model.M.id},data:{wooId:446}});
+    const {handleOrderWebhook,pushOrderStatus} = await import('../src/services/woo.js');
+    await handleOrderWebhook({id:4451,status:'processing',billing:{phone:'01002200220'},line_items:[{sku:model.M.sku,price:300,quantity:1}]});
+    const order=await prisma.onlineOrder.findUniqueOrThrow({where:{externalId:'woo:4451'}});
+    assert.equal(await stockOf(model.M.id),5);
+    await call(admin,'/api/orders/'+order.id+'/cancel', {});
+    assert.equal(await stockOf(model.M.id),6);
+    const savedFetch=globalThis.fetch;
+    const remote:unknown[]=[];
+    await setSetting('woo',{enabled:false,url:'https://example.test',consumerKey:'test',consumerSecret:'test',webhookSecret:'test'});
+    try {
+      globalThis.fetch=async (_url,options)=>{
+        remote.push(JSON.parse(String(options?.body)));
+        return Response.json({});
+      };
+      await pushOrderStatus(order.id);
+      assert.deepEqual(remote,[{status:'cancelled'},{manage_stock:true,stock_quantity:6}]);
+    } finally {
+      globalThis.fetch=savedFetch;
+      await setSetting('woo',{enabled:false,url:'',consumerKey:'',consumerSecret:'',webhookSecret:''});
+    }
   });
 
   it('webhook ووكومرس: التوقيع الغلط بيترفض، والصح بيسجّل الطلب ويخصم المخزون', async () => {
@@ -1255,8 +1548,15 @@ describe('مرتجعات الموقع وتنبيه السحب', () => {
     assert.equal(alerts.webReturns.some((entry: { id: string }) => entry.id === asked.data.id), true);
     assert.equal(await stockOf(model.M.id), 8, 'الطلب لسه ماترجعش للمخزون');
 
-    const received = await call(cashier, `/api/orders/${id}/return`, { items: [{ itemId: placed.data.id && (await prisma.onlineOrderItem.findFirstOrThrow({ where: { orderId: id, sku: model.M.sku } })).id, quantity: 1 }], requestId: asked.data.id });
+    const refundPath = `/api/online-returns/${asked.data.id}/refund`;
+    assert.equal((await call(admin, refundPath, { amount: 400, payment: paymentFor() })).status, 409);
+    const received = await call(cashier, `/api/orders/${id}/return`, { items: [{ itemId: placed.data.id && (await prisma.onlineOrderItem.findFirstOrThrow({ where: { orderId: id, sku: model.M.sku } })).id, quantity: 1 }], requestId: asked.data.id, refundAmount: 0 });
     assert.equal(received.status, 200);
+    assert.equal((await call(cashier, refundPath, { amount: 400 })).status, 403);
+    assert.equal((await call(admin, refundPath, { amount: 401 })).status, 409);
+    const attempts = await Promise.all([call(admin, refundPath, { amount: 400, payment: paymentFor() }), call(admin, refundPath, { amount: 400, payment: paymentFor() })]);
+    assert.deepEqual(attempts.map(r => r.status).sort(), [200, 409]);
+    assert.equal(await prisma.orderRefund.count({ where: { orderId: id, amount: 400, shippingCost: 0 } }), 1);
     assert.equal(await stockOf(model.M.id), 9);
 
     const second = await call(null, '/api/public/v1/orders/WEB-RET-1/returns', { reference: 'RET-2', reason: 'عيب في القطعة', items: [{ sku: model.L.sku, quantity: 1 }] }, 'POST', headers);
@@ -1408,4 +1708,126 @@ describe('برنامج الطباعة', () => {
     const launcher = await fetch(`${base}/api/print-agent/helper.cmd?key=${key}`);
     assert.match(launcher.headers.get('content-disposition') ?? '', /fero-print\.cmd/);
   });
+});
+
+describe('حساب الموقع والخصومات الموحدة', () => {
+  let headers: Record<string,string>;
+  const subject = crypto.randomBytes(32).toString('hex');
+  const post = (path:string,body:unknown) => call(null, '/api/public/v1/store/'+path, body, 'POST', headers);
+  let item: Awaited<ReturnType<typeof makeModel>>;
+  let customerId = '';
+  let carrierId = '';
+  const balance = async () => (await post('loyalty',{subject})).data.points;
+  const cart = (coupon='',points=0) => ({subject,coupon,points,items:[{sku:item.M.sku,price:500,quantity:1}]});
+  const place = async (wooOrderId:number,coupon='',points=0) => {
+    const quote = await post('quote',cart(coupon,points));
+    assert.equal(quote.status,200,JSON.stringify(quote.data));
+    return {...cart(coupon,points),stamp:quote.data.stamp,wooOrderId,phone:'01056781234',customerName:'عميل التجربة',address:'عنوان الاختبار',city:'قاهرة اختبار',shippingFee:55};
+  };
+  const find = async (id:number)=>prisma.onlineOrder.findUniqueOrThrow({where:{externalId:'woo:'+id},include:{items:true}});
+  const track = (wooOrderId:number, data={})=>post('order',{wooOrderId,reference:crypto.randomUUID(),...data});
+  before(async()=>{
+    item=await makeModel('SITE-FOUR',500,12);
+    headers={'x-api-key':(await call(admin,'/api/api-keys',{name:'store-checkout'})).data.key};
+    customerId=(await prisma.customer.create({data:{name:'عميل الموقع',phone:'01056781234',points:100,lifetimePoints:100}})).id;
+    carrierId=(await prisma.carrier.create({data:{code:'site-cod',name:'شركة اختبار'}})).id;
+    await prisma.shippingRate.create({data:{governorate:'قاهرة اختبار',fee:55}});
+    await call(admin,'/api/settings/loyalty',{enabled:true,pointValue:1,spendPerPoint:100,minRedeem:20,maxRedeemPercent:50,welcomePoints:0,tiers:[{name:'برونزي',minPoints:0,multiplier:1}]},'PUT');
+  });
+  it('كود ربط من المدير لمرة واحدة والرصيد مش متاح بمجرد رقم الموبايل',async()=>{
+    const url='/api/customers/'+customerId+'/store-code';
+    assert.equal((await call(cashier,url,{})).status,403);
+    const {code}=(await call(admin,url,{})).data;
+    assert.equal((await post('loyalty',{subject})).data.linked,false);
+    assert.equal((await post('quote',cart('',20))).status,409);
+    assert.equal((await post('loyalty',{subject,code})).data.points,100);
+    assert.equal((await post('loyalty',{subject:'a'.repeat(64),code})).status,409);
+    assert.equal((await call(admin,url,{})).status,409);
+  });
+  it('الكوبون والرصيد يتخصموا مرة ويرجعوا مرة بعد إلغاء التجهيز',async()=>{
+    const coupon=(await call(admin,'/api/coupons',{code:'CUSTOMER20',type:'PERCENT',value:20,minTotal:490,maxUses:1})).data;
+    const body=await place(99601,'CUSTOMER20',30);
+    const results=await Promise.all([post('commit',body),post('commit',body)]);
+    assert.deepEqual(results.map(r=>r.data.total),[425,425]);
+    assert.equal(await balance(),70);
+    assert.equal(await stockOf(item.M.id),11);
+    assert.equal((await post('quote',cart('CUSTOMER20'))).status,400);
+    const original=await find(99601);
+    assert.equal((await call(admin,'/api/orders/'+original.id+'/prepare',{})).status,200);
+    for (const r of await Promise.all([track(99601,{cancel:true}),track(99601,{cancel:true})])) assert.equal(r.data.status,'CANCELLED');
+    assert.equal(await balance(),100);
+    assert.equal(await stockOf(item.M.id),12);
+    assert.equal((await prisma.coupon.findUniqueOrThrow({where:{id:coupon.id}})).usedCount,0);
+  });
+  it('العرض الأفضل يطبق بدون تكديس، كسب النقاط بعد الإقفال مرة واحدة',async()=>{
+    await call(admin,'/api/coupons',{code:'AUTO15',webAuto:true,type:'AMOUNT',value:15,minTotal:400});
+    assert.equal((await post('quote',cart())).data.discount,15);
+    assert.equal((await post('quote',cart('CUSTOMER20'))).data.discount,100);
+    const body=await place(99602,'',20);
+    assert.equal((await post('commit',body)).data.total,520);
+    const order=await find(99602);
+    const path='/api/orders/'+order.id;
+    await call(admin,path+'/ship',{carrierId});
+    assert.equal((await track(99602,{cancel:true})).status,409);
+    await call(admin,path+'/deliver',{});
+    assert.equal(await balance(),80);
+    assert.equal((await call(admin,path+'/close',{})).status,200);
+    assert.equal((await call(admin,path+'/close',{})).status,409);
+    assert.equal(await balance(),84);
+  });
+  it('تبديل مقاس وحساب فرق السعر والشحن والمخزون والنقاط بدون تكرار',async()=>{
+    const body=await place(99603,'',20);
+    await post('commit',body);
+    const original=await find(99603);
+    const path='/api/orders/'+original.id;
+    await call(admin,path+'/ship',{carrierId});
+    await call(admin,path+'/deliver',{});
+    const request={id:crypto.randomUUID(),reason:'تغيير المقاس',items:[{sku:item.M.sku,quantity:1}],replacementSku:item.L.sku,replacementPrice:500};
+    assert.equal((await track(99603,{request:{...request,replacementSku:item.M.sku}})).status,409);
+    const response=await track(99603,{request});
+    assert.equal(response.status,200,JSON.stringify(response.data));
+    assert.equal(response.data.returns[0].replacement.size,'L');
+    await track(99603,{request});
+    const entry=await prisma.onlineReturn.findFirstOrThrow({where:{orderId:original.id}});
+    assert.equal((await call(admin,path+'/close',{})).status,409);
+    assert.equal((await call(admin,path+'/return',{items:[{itemId:original.items[0].id,quantity:1}],requestId:entry.id})).status,409);
+    const accept=()=>call(admin,'/api/online-returns/'+entry.id+'/exchange',{});
+    const attempts=await Promise.all([accept(),accept()]);
+    assert.deepEqual(attempts.map(a=>a.status).sort(),[201,409]);
+    assert.equal(attempts.find(a=>a.status===201)?.data.total,90);
+    assert.equal(await prisma.onlineOrder.count({where:{exchangeOfId:original.id}}),1);
+    assert.equal(await balance(),84);
+    assert.equal(await stockOf(item.M.id),11);
+    assert.equal(await stockOf(item.L.id),11);
+    assert.equal(await prisma.syncJob.count({where:{type:'PUSH_EXCHANGE',targetId:entry.id}}),1);
+    assert.equal((await call(admin,'/api/online-returns/'+entry.id+'/refund',{amount:465,payment:paymentFor()})).status,409);
+  });
+  it('رفض عرض منتهي أو سعر متغير وحفظ القروش ونقاط المرتجع الجزئي',async()=>{
+    const body=await place(99604,'',21);
+    const basket={...body,items:[{sku:item.M.sku,quantity:3,price:500}]};
+    assert.equal((await post('commit',basket)).status,409,'تغيير كمية بعد المعاينة');
+    const quote=await post('quote',basket);
+    const paid=await post('commit',{...basket,stamp:quote.data.stamp});
+    assert.equal(paid.data.total,1519);
+    const saved=await find(99604);
+    const path='/api/orders/'+saved.id;
+    await call(admin,path+'/ship',{carrierId});
+    await call(admin,path+'/deliver',{});
+    const start=await balance();
+    const partial=await call(admin,path+'/return',{items:[{itemId:saved.items[0].id,quantity:1}],payment:paymentFor('CARRIER')});
+    assert.equal(partial.status,200);
+    assert.equal(Number(partial.data.refunds[0].amount),488);
+    assert.equal(await balance(),start+7);
+    await prisma.onlineOrder.update({where:{id:saved.id},data:{returnDeadline:new Date(0)}});
+    await closeExpiredOrders();
+    await closeExpiredOrders();
+    assert.equal(await balance(),start+7+9);
+    await prisma.coupon.create({data:{code:'RND-TEST',type:'AMOUNT',value:20,expiresAt:new Date(0)}});
+    assert.equal((await post('quote',cart('RND-TEST'))).status,400);
+    await prisma.coupon.update({where:{code:'RND-TEST'},data:{expiresAt:null}});
+    const priced=await post('quote',{...basket,coupon:'RND-TEST'});
+    assert.equal(priced.data.items[0].extraCents,1);
+    assert.equal(priced.data.items[0].total,1459);
+  });
+
 });

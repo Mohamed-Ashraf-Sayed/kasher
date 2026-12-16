@@ -1,6 +1,6 @@
 import { prisma } from '../db.js';
 import { getSetting } from '../lib/settings.js';
-import { pushCoupon, pushOrderStatus, pushProduct, pushStock } from './woo.js';
+import { pushCoupon, pushOrderStatus, pushRefund, pushExchange, pushReturnRequests, pushProduct, pushStock } from './woo.js';
 import { closeExpiredOrders } from './orders.js';
 import { backupIfDue } from './backup.js';
 
@@ -21,11 +21,19 @@ export async function runSyncQueue() {
     });
     for (const job of jobs) {
       // Mark done first so a change made while we are pushing queues a fresh job.
-      await prisma.syncJob.update({ where: { id: job.id }, data: { status: 'DONE', doneAt: new Date() } });
+      const done = () => prisma.syncJob.update({ where: { id: job.id }, data: { status: 'DONE', doneAt: new Date(), lastError: null } });
+      // Refunds are immutable. Keep pending until Woo acknowledges the actual record.
+      if (job.type !== 'PUSH_REFUND' && job.type !== 'PUSH_EXCHANGE') await done();
       try {
-        if (job.type === 'PUSH_PRODUCT') await pushProduct(job.targetId);
+        if (job.type === 'PUSH_REFUND' || job.type === 'PUSH_EXCHANGE') {
+          if (job.type === 'PUSH_EXCHANGE') await pushExchange(job.targetId);
+          else await pushRefund(job.targetId);
+          await done();
+        }
+        else if (job.type === 'PUSH_PRODUCT') await pushProduct(job.targetId);
         else if (job.type === 'PUSH_IMAGES') await pushProduct(job.targetId, { withImages: true });
         else if (job.type === 'PUSH_ORDER') await pushOrderStatus(job.targetId);
+        else if (job.type === 'PUSH_RETURNS') await pushReturnRequests(job.targetId);
         else if (job.type === 'PUSH_COUPON') await pushCoupon(job.targetId);
         else await pushStock(job.targetId);
       } catch (error) {

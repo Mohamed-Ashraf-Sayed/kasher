@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.js';
@@ -14,6 +15,22 @@ import { tierOf } from '../services/loyalty.js';
 export const customersRouter = Router();
 customersRouter.use(requireAuth);
 customersRouter.use('/customers', requireCan('sell'));
+
+customersRouter.post('/customers/:id/store-code', requireCan('unlimited'), async (req,res) => {
+  const customerId = String(req.params.id);
+  const code = crypto.randomBytes(6).toString('hex').toUpperCase();
+  const validUntil = new Date(Date.now()+10*60_000);
+  const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+  await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Customer" WHERE id = ${customerId} FOR UPDATE`;
+    const customer = await tx.customer.findUnique({where:{id:customerId}});
+    if (!customer) throw notFound('العميل');
+    const link = await tx.storeLink.upsert({where:{customerId},create:{customerId,codeHash,validUntil},update:{codeHash,validUntil}});
+    if (link.subject) throw new HttpError(409,'العميل مرتبط بحساب موقع بالفعل');
+    await audit(tx,req.user,'customer.link.code',`إصدار كود ربط مؤقت للعميل ${customer.name}`);
+  });
+  res.set('Cache-Control','no-store').json({code});
+});
 
 customersRouter.get('/customers', async (req, res) => {
   const q = String(req.query.q ?? '').trim();

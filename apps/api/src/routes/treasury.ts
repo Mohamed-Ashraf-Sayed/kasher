@@ -11,6 +11,12 @@ import { getSetting, setSetting } from '../lib/settings.js';
 export const treasuryRouter = Router();
 treasuryRouter.use(requireAuth);
 
+treasuryRouter.get('/online-postings', requireCan('treasury'), async (req, res) => {
+  const rows = await prisma.onlinePosting.findMany({ orderBy: { seq: 'desc' }, take: 100 });
+  res.json(rows.map(({ seq, kind, method, accountName, amount, note, reference, userName, createdAt }) =>
+    ({ seq, kind, method, accountName, amount: Number(amount), note, reference, userName, createdAt })));
+});
+
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 /**
