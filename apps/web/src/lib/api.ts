@@ -2,6 +2,7 @@
 // so the system works from localhost and from another device on the shop's network alike.
 export const API_URL =
   process.env.NEXT_PUBLIC_API_URL ?? (typeof window === 'undefined' ? 'http://localhost:4000' : `${window.location.protocol}//${window.location.hostname}:4000`);
+export const appUrl = (path: string) => `${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}${path.startsWith('/') ? path : `/${path}`}`;
 const TOKEN_KEY = 'vero.token';
 const USER_KEY = 'vero.user';
 
