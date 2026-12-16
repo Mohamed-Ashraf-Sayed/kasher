@@ -17,6 +17,8 @@ export interface StoreSettings {
   socialLabel?: string;
   /** Return policy line printed on the receipt; empty uses the return days. */
   receiptNote?: string;
+  /** The name in large letters at the top of the receipt; empty uses the shop's name. */
+  receiptTitle?: string;
   /** Alerts: a model selling this many pieces in one day is in demand. */
   fastSellPieces?: number;
   /** Alerts: a model with this many pieces left, all sizes together, is running out. */

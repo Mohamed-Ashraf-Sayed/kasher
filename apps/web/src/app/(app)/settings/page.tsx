@@ -127,6 +127,9 @@ function StoreSection() {
       </div>
       <h3 className="mt-6 mb-3 text-[15px] font-semibold text-ink">الرسيد</h3>
       <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="الاسم أعلى الرسيد" hint="بيتطبع بخط كبير لوحده. لو فاضي بيتكتب اسم المحل.">
+          <Input dir="ltr" placeholder="VERO" value={form.receiptTitle ?? ''} onChange={(event) => setForm({ ...form, receiptTitle: event.target.value })} />
+        </Field>
         <Field label="لينك صفحة المحل" hint="بيتطبع على الرسيد كرمز QR العميل يصوّره بموبايله. سيبه فاضي لو مش عايزه.">
           <Input dir="ltr" placeholder="https://facebook.com/..." value={form.socialUrl ?? ''} onChange={(event) => setForm({ ...form, socialUrl: event.target.value })} />
         </Field>

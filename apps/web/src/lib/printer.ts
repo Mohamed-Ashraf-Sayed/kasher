@@ -1,9 +1,9 @@
 import { OPEN_DRAWER, concat, receiptJob, toMono } from './escpos';
 import JsBarcode from 'jsbarcode';
 import { agentPrint } from './agent';
-import { num, saleNumber, shopNameParts } from './format';
+import { num, saleNumber } from './format';
 import type { StoreSettings } from './types';
-import { MADAR_SIGNATURE, qrMatrix, receiptMoney, receiptStamp, receiptTotals, type ReceiptSale } from '@/components/receipt';
+import { MADAR_SIGNATURE, lineMoney, qrMatrix, receiptHeading, receiptMoney, receiptStamp, receiptTotals, type ReceiptSale } from '@/components/receipt';
 
 /**
  * Direct printing to a thermal receipt printer over Web Serial (Chrome and Edge on a computer).
@@ -136,7 +136,7 @@ function drawReceipt(sale: ReceiptSale, store: StoreSettings | undefined, paper:
   const money = receiptMoney;
 
   // Shop name, as large as the paper allows.
-  const [shopName, shopNameAr] = shopNameParts(store?.name);
+  const [shopName, shopNameAr] = receiptHeading(store);
   const nameSize = shopName.length > 6 ? 62 : 84;
   text(shopName.toUpperCase(), width / 2, 'center', nameSize, 900);
   y += px(nameSize + 12);
@@ -158,43 +158,51 @@ function drawReceipt(sale: ReceiptSale, store: StoreSettings | undefined, paper:
     y += px(32);
   };
   // Kept left-to-right, so the date comes before the time as it does on screen.
-  metaRow('التاريخ', `\u202A${receiptStamp(sale.createdAt)}\u202C`);
+  const when = receiptStamp(sale.createdAt);
+  metaRow('التاريخ', `${when.half} \u202A${when.stamp}\u202C`);
   metaRow('العميل', totals.customer);
   if (sale.customerPhone) metaRow('الموبايل', sale.customerPhone);
   metaRow('الكاشير', sale.cashier.name);
-  metaRow('الدفع', totals.payment);
+  if (totals.showPayment) metaRow('الدفع', totals.payment);
   if (sale.seq) {
     const barcode = document.createElement('canvas');
     JsBarcode(barcode, saleNumber(sale.seq), { format: 'CODE128', displayValue: false, margin: 0, width: 1, height: px(46) });
     const barcodeWidth = px(150);
     context.imageSmoothingEnabled = false;
-    context.drawImage(barcode, left, metaTop + px(4), barcodeWidth, px(46));
     const keep = y;
-    y = metaTop + px(56);
+    y = metaTop;
     text(saleNumber(sale.seq), left + barcodeWidth / 2, 'center', 18, 600);
     y = keep;
+    context.drawImage(barcode, left, metaTop + px(26), barcodeWidth, px(46));
+    y = Math.max(y, metaTop + px(80));
   }
 
-  // Lines under a black header band.
+  // Lines under a dotted grey header band, as the shop's printed invoices have it.
   y += px(10);
   const qtyX = left + px(262);
   const priceX = left + px(170);
   const headHeight = px(38);
-  context.fillRect(left, y, inner, headHeight);
+  for (let dotY = y; dotY < y + headHeight; dotY += 2) for (let dotX = left + ((dotY / 2) % 2) * 2; dotX < right; dotX += 4) context.fillRect(dotX, dotY, 2, 1);
   context.fillStyle = '#fff';
-  y += px(8);
-  text('الصنف', right - px(10), 'right', 20, 700);
-  text('الكمية', qtyX, 'center', 20, 700);
-  text('السعر', priceX, 'center', 20, 700);
-  text('الإجمالي', left + px(10), 'left', 20, 700);
+  for (const [label, x, align] of [['الصنف', right - px(10), 'right'], ['الكمية', qtyX, 'center'], ['السعر', priceX, 'center'], ['الاجمالي', left + px(10), 'left']] as const) {
+    context.font = `800 ${px(20)}px ${family}`;
+    const half = context.measureText(label).width;
+    const from = align === 'right' ? x - half : align === 'left' ? x : x - half / 2;
+    context.fillRect(from - 3, y + px(6), half + 6, headHeight - px(12));
+  }
   context.fillStyle = '#000';
+  y += px(8);
+  text('الصنف', right - px(10), 'right', 20, 800);
+  text('الكمية', qtyX, 'center', 20, 800);
+  text('السعر', priceX, 'center', 20, 800);
+  text('الاجمالي', left + px(10), 'left', 20, 800);
   y += headHeight - px(8) + px(10);
   for (const item of sale.items) {
     const unit = Number(item.listPrice ?? item.unitPrice);
     text(item.name, right - px(10), 'right', 21, 600, inner - px(320));
     text(String(item.quantity), qtyX, 'center', 21);
-    text(money(unit), priceX, 'center', 21);
-    text(money(unit * item.quantity), left + px(10), 'left', 21, 600);
+    text(lineMoney(unit), priceX, 'center', 21);
+    text(lineMoney(unit * item.quantity), left + px(10), 'left', 21, 600);
     y += px(30);
     text(`${item.color} / ${item.size}`, right - px(10), 'right', 17, 400, inner - px(320));
     y += px(28);
@@ -233,7 +241,7 @@ function drawReceipt(sale: ReceiptSale, store: StoreSettings | undefined, paper:
     ...(totals.usedCredit > 0 ? ([['رصيد المرتجع', -totals.usedCredit]] as const) : []),
     ['صافي المبلغ', totals.net],
   ] as const) {
-    text(`${label}: ${value < 0 ? '− ' : ''}${money(Math.abs(value))}`, width / 2, 'center', 30, 800);
+    text(`${label} : ${value < 0 ? '− ' : ''}${label === 'الخصم' ? lineMoney(Math.abs(value)) : money(Math.abs(value))}`, width / 2, 'center', 30, 800);
     y += px(44);
   }
   if (totals.change > 0) {
@@ -266,7 +274,7 @@ function drawReceipt(sale: ReceiptSale, store: StoreSettings | undefined, paper:
     text(totals.socialLabel, width / 2, 'center', 28, 800);
     y += px(42);
     const cells = qrMatrix(totals.socialUrl);
-    const cell = Math.max(3, Math.floor(px(220) / cells.length));
+    const cell = Math.max(3, Math.floor(px(270) / cells.length));
     const side = cell * cells.length;
     const startX = Math.round((width - side) / 2);
     cells.forEach((cellRow, rowIndex) => cellRow.forEach((dark, columnIndex) => dark && context.fillRect(startX + columnIndex * cell, y + rowIndex * cell, cell, cell)));

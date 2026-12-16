@@ -205,6 +205,8 @@ export interface StoreSettings {
   socialLabel?: string;
   /** Return and exchange policy printed at the bottom of the receipt; empty uses the return days. */
   receiptNote?: string;
+  /** The name in large letters at the top of the receipt; empty uses the shop's name. */
+  receiptTitle?: string;
 }
 
 export interface Customer {

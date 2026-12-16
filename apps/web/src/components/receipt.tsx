@@ -3,7 +3,6 @@
 import { useEffect, useRef } from 'react';
 import JsBarcode from 'jsbarcode';
 import qrcode from 'qrcode-generator';
-import { Phone } from 'lucide-react';
 import { paymentLabels, saleNumber, shopNameParts } from '@/lib/format';
 import type { Sale, StoreSettings } from '@/lib/types';
 
@@ -20,11 +19,21 @@ export const receiptTime = (iso: string) => timeFormat.format(new Date(iso));
 /** Money on the receipt: always two decimals, like the shop's printed invoices. */
 export const receiptMoney = (value: number | string) => Number(value).toFixed(2);
 
-/** Date and time on one line, day first: 19/11/2026 01:09. */
+/** Date and time on one line, day first, on the twelve-hour clock: 12/12/2026 04:28, and ص or م beside it. */
 export function receiptStamp(iso: string) {
   const date = new Date(iso);
   const two = (value: number) => String(value).padStart(2, '0');
-  return `${two(date.getDate())}/${two(date.getMonth() + 1)}/${date.getFullYear()} ${two(date.getHours())}:${two(date.getMinutes())}`;
+  const hour = date.getHours() % 12 || 12;
+  return { stamp: `${two(date.getDate())}/${two(date.getMonth() + 1)}/${date.getFullYear()} ${two(hour)}:${two(date.getMinutes())}`, half: date.getHours() < 12 ? 'ص' : 'م' };
+}
+
+/** A line's price: whole pounds as they are (800), anything else with its piastres. */
+export const lineMoney = (value: number | string) => (Number.isInteger(Number(value)) ? String(Number(value)) : Number(value).toFixed(2));
+
+/** The name at the top of the receipt: the receipt's own title when the shop set one, otherwise its name. */
+export function receiptHeading(store?: StoreSettings): [string, string] {
+  const title = store?.receiptTitle?.trim();
+  return title ? [title, ''] : shopNameParts(store?.name);
 }
 
 /** Everything the receipt says, worked out once so the screen and the thermal printer agree. */
@@ -36,6 +45,8 @@ export function receiptTotals(sale: ReceiptSale, store?: StoreSettings) {
   const parts = sale.payments?.length ? sale.payments : [{ method: sale.paymentMethod, amount: sale.total }];
   // One way of paying is just named; several are listed with what each carried.
   const payment = parts.length === 1 ? paymentLabels[parts[0].method] : parts.map((part) => `${paymentLabels[part.method]} ${receiptMoney(part.amount)}`).join(' + ');
+  // Cash is what a receipt means by default; only another way of paying gets its own line.
+  const showPayment = parts.length > 1 || parts[0].method !== 'CASH';
   const change = Number(sale.paid) - net;
   const returnDays = store?.returnDays ?? 14;
   const usedCredit = Number(sale.exchangeCredit) || 0;
@@ -61,6 +72,7 @@ export function receiptTotals(sale: ReceiptSale, store?: StoreSettings) {
     /** Value of returned pieces that paid for part of this invoice. */
     usedCredit,
     payment,
+    showPayment,
     change: change > 0.009 ? change : 0,
     customer: sale.customerName || 'عميل نقدي',
     policy: store?.receiptNote?.trim() || (returnDays > 0 ? `الاستبدال والاسترجاع خلال ${returnDays} يوم بالفاتورة` : 'لا يوجد استبدال أو استرجاع'),
@@ -86,7 +98,7 @@ export const MADAR_SIGNATURE = 'مدار للحلول البرمجية 010273530
  */
 export function Receipt({ sale, store }: { sale: ReceiptSale; store: StoreSettings | undefined }) {
   const totals = receiptTotals(sale, store);
-  const [shopName, shopNameAr] = shopNameParts(store?.name);
+  const [shopName, shopNameAr] = receiptHeading(store);
   const number = sale.seq ? saleNumber(sale.seq) : null;
 
   return (
@@ -103,19 +115,24 @@ export function Receipt({ sale, store }: { sale: ReceiptSale; store: StoreSettin
       {/* Who, when and how it was paid on one side; the invoice number as bars on the other. */}
       <div className="mt-4 flex items-start gap-3">
         <dl className="min-w-0 flex-1 space-y-1">
-          <Meta label="التاريخ" value={receiptStamp(sale.createdAt)} ltr />
+          <div className="flex gap-2">
+            <dt className="w-14 shrink-0 font-semibold">التاريخ</dt>
+            <dd className="num min-w-0 whitespace-nowrap">
+              {receiptStamp(sale.createdAt).half} <bdo dir="ltr">{receiptStamp(sale.createdAt).stamp}</bdo>
+            </dd>
+          </div>
           <Meta label="العميل" value={totals.customer} />
           {sale.customerPhone && <Meta label="الموبايل" value={sale.customerPhone} ltr />}
           <Meta label="الكاشير" value={sale.cashier.name} />
-          <Meta label="الدفع" value={totals.payment} />
+          {totals.showPayment && <Meta label="الدفع" value={totals.payment} />}
         </dl>
         <div className="w-[92px] shrink-0 text-center">
           {number ? (
             <>
-              <ReceiptBarcode value={number} />
-              <p className="num mt-0.5 text-[11px] font-semibold" dir="ltr">
+              <p className="num mb-0.5 text-[11px] font-semibold" dir="ltr">
                 {number}
               </p>
+              <ReceiptBarcode value={number} />
             </>
           ) : (
             <p className="text-[11px] font-semibold">فاتورة مؤقتة — الرقم بعد الاتصال</p>
@@ -125,11 +142,12 @@ export function Receipt({ sale, store }: { sale: ReceiptSale; store: StoreSettin
 
       <table className="mt-4 w-full border-collapse">
         <thead>
-          <tr className="bg-black text-[12px] font-semibold text-white">
+          {/* Grey, as the shop's printed invoices have it: the thermal printer turns it into a dotted band. */}
+          <tr className="bg-[#c4c4c4] text-[12.5px] font-bold text-black print:[-webkit-print-color-adjust:exact] print:[print-color-adjust:exact]">
             <th className="px-2 py-1.5 text-start">الصنف</th>
             <th className="w-10 py-1.5 text-center">الكمية</th>
             <th className="w-14 py-1.5 text-center">السعر</th>
-            <th className="w-16 px-2 py-1.5 text-end">الإجمالي</th>
+            <th className="w-16 px-2 py-1.5 text-end">الاجمالي</th>
           </tr>
         </thead>
         <tbody>
@@ -142,8 +160,8 @@ export function Receipt({ sale, store }: { sale: ReceiptSale; store: StoreSettin
                 </p>
               </td>
               <td className="num py-2 text-center">{item.quantity}</td>
-              <td className="num py-2 text-center">{receiptMoney(item.listPrice ?? item.unitPrice)}</td>
-              <td className="num px-2 py-2 text-end font-semibold">{receiptMoney(Number(item.listPrice ?? item.unitPrice) * item.quantity)}</td>
+              <td className="num py-2 text-center">{lineMoney(item.listPrice ?? item.unitPrice)}</td>
+              <td className="num px-2 py-2 text-end font-semibold">{lineMoney(Number(item.listPrice ?? item.unitPrice) * item.quantity)}</td>
             </tr>
           ))}
         </tbody>
@@ -172,7 +190,7 @@ export function Receipt({ sale, store }: { sale: ReceiptSale; store: StoreSettin
 
       <dl className="mt-4 space-y-1 text-center text-[17px] font-bold">
         <Total label="إجمالي الفاتورة" value={receiptMoney(totals.listTotal)} />
-        <Total label="الخصم" value={receiptMoney(totals.discount)} />
+        <Total label="الخصم" value={lineMoney(totals.discount)} />
         {totals.usedCredit > 0 && <Total label="رصيد المرتجع" value={`− ${receiptMoney(totals.usedCredit)}`} />}
         <Total label="صافي المبلغ" value={receiptMoney(totals.net)} />
       </dl>
@@ -201,12 +219,15 @@ export function Receipt({ sale, store }: { sale: ReceiptSale; store: StoreSettin
       {store?.phone && (
         <p className="mt-4 flex items-center justify-center gap-2 text-[17px] font-bold">
           <span dir="ltr" className="num">{store.phone}</span>
-          <Phone className="size-4" aria-hidden />
+          <WhatsAppMark />
         </p>
       )}
       {totals.socialUrl && (
         <div className="mt-2 flex flex-col items-center">
-          <p className="text-[16px] font-bold">{totals.socialLabel}</p>
+          <p className="flex items-center gap-2 text-[17px] font-bold">
+            {totals.socialLabel}
+            <FacebookMark />
+          </p>
           <QrCode value={totals.socialUrl} />
         </div>
       )}
@@ -232,7 +253,7 @@ function Meta({ label, value, ltr }: { label: string; value: string; ltr?: boole
 function Total({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-baseline justify-center gap-2">
-      <dt>{label}:</dt>
+      <dt>{label} :</dt>
       <dd className="num">{value}</dd>
     </div>
   );
@@ -253,8 +274,27 @@ function QrCode({ value }: { value: string }) {
   const cells = qrMatrix(value);
   const size = cells.length;
   return (
-    <svg viewBox={`0 0 ${size} ${size}`} className="mt-1.5 size-[120px]" shapeRendering="crispEdges" role="img" aria-label="رمز QR">
+    <svg viewBox={`0 0 ${size} ${size}`} className="mt-2 size-[156px]" shapeRendering="crispEdges" role="img" aria-label="رمز QR">
       {cells.flatMap((row, y) => row.map((dark, x) => (dark ? <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} /> : null)))}
+    </svg>
+  );
+}
+
+/** The WhatsApp mark in black, as the receipt prints it beside the numbers. */
+function WhatsAppMark() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-5 shrink-0" aria-hidden>
+      <path d="M12 2.2A9.8 9.8 0 0 0 3.6 17l-1.4 4.8 5-1.3A9.8 9.8 0 1 0 12 2.2Zm0 1.8a8 8 0 1 1-4.1 14.9l-.3-.2-2.9.8.8-2.8-.2-.3A8 8 0 0 1 12 4Z" />
+      <path d="M8.6 7.3c-.2 0-.5 0-.7.3-.3.3-1 .9-1 2.3s1 2.7 1.2 2.9c.1.2 2 3.1 4.9 4.3 2.4 1 2.9.8 3.4.7.5 0 1.7-.7 1.9-1.4.2-.7.2-1.2.2-1.4l-.5-.3-1.9-.9c-.3-.1-.5-.1-.7.1l-.9 1.1c-.2.2-.3.2-.6.1-.3-.1-1.2-.5-2.3-1.4-.9-.8-1.4-1.7-1.6-2-.2-.3 0-.4.1-.6l.5-.6.3-.5v-.5l-.9-2.1c-.2-.5-.4-.5-.6-.5h-.5Z" />
+    </svg>
+  );
+}
+
+/** The Facebook mark: a square with the f cut out of it. */
+function FacebookMark() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-6 shrink-0" aria-hidden>
+      <path d="M3 3h18v18h-5.6v-7h2.4l.4-2.8h-2.8V9.4c0-.8.2-1.4 1.4-1.4h1.5V5.5a19 19 0 0 0-2.2-.1c-2.2 0-3.7 1.3-3.7 3.8v2H10V14h2.4v7H3V3Z" />
     </svg>
   );
 }
