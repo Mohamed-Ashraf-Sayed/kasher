@@ -232,7 +232,7 @@ export function Receipt({ sale, store }: { sale: ReceiptSale; store: StoreSettin
         <div className="mt-2 flex flex-col items-center">
           <p className="flex items-center gap-2 text-[17px] font-bold">
             {totals.socialLabel}
-            <FacebookMark />
+            {/facebook\.com|fb\.com/i.test(totals.socialUrl) ? <FacebookMark /> : <WebsiteMark />}
           </p>
           <QrCode value={totals.socialUrl} />
         </div>
@@ -297,6 +297,16 @@ function WhatsAppMark() {
 }
 
 /** The Facebook mark: a square with the f cut out of it. */
+/** A globe, for a QR that opens the shop's own website. */
+function WebsiteMark() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-6 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z" />
+    </svg>
+  );
+}
+
 function FacebookMark() {
   return (
     <svg viewBox="0 0 24 24" className="size-6 shrink-0" aria-hidden>
