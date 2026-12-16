@@ -29,6 +29,12 @@ services:
       WEB_ORIGIN: https://${DOMAIN}
       PUBLIC_API_URL: https://${DOMAIN}
       UPLOADS_DIR: /data/uploads
+      VERO_ADMIN_EMAIL: ${VERO_ADMIN_EMAIL}
+      VERO_ADMIN_PASSWORD: ${VERO_ADMIN_PASSWORD}
+      VERO_CASHIER_EMAIL: ${VERO_CASHIER_EMAIL}
+      VERO_CASHIER_PASSWORD: ${VERO_CASHIER_PASSWORD}
+      VERO_STOCK_EMAIL: ${VERO_STOCK_EMAIL}
+      VERO_STOCK_PASSWORD: ${VERO_STOCK_PASSWORD}
     volumes:
       - posdata:/data
     depends_on:
