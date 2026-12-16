@@ -119,6 +119,7 @@ export type OrderStatus =
   | 'CANCELLED';
 
 export interface OrderItem {
+  extraCents?: number;
   id: string;
   name: string;
   sku: string;
@@ -130,6 +131,11 @@ export interface OrderItem {
 }
 
 export interface OnlineOrder {
+  couponCode?: string | null;
+  couponDiscount?: string;
+  pointsRedeemed?: number;
+  pointsDiscount?: string;
+  pointsEarned?: number;
   id: string;
   seq: number;
   source: 'WOOCOMMERCE' | 'API' | 'MANUAL';
@@ -157,11 +163,15 @@ export interface OnlineOrder {
     trackingNumber: string | null;
     fee: string;
     codAmount: string;
+    settlementId: string | null;
+    remitted: string;
+    deducted: string;
     carrier: { id: string; name: string; trackingUrlTemplate: string | null };
   } | null;
 }
 
 export interface Carrier {
+  demoShipping?: boolean;
   id: string;
   name: string;
   code: string;
@@ -174,7 +184,7 @@ export interface Carrier {
   credentials: Record<string, string> | null;
   notes: string | null;
   _count: { shipments: number };
-  due: { count: number; collected: number; fees: number };
+  due: { count: number; collected: number; fees: number; remaining: number; deducted: number; remitted: number };
 }
 
 export interface StoreSettings {

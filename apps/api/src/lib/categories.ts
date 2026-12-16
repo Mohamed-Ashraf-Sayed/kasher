@@ -48,3 +48,13 @@ export async function resolveCategory(tx: Tx, input: { categoryId?: string | nul
 /** Section and the level under it: what reports and filters group by, however deep the model sits. */
 export const categoryLabel = (category: { name: string; path: string } | null | undefined) =>
   category ? category.path.split(PATH_SEP).slice(0, 2).join(PATH_SEP) || category.name : null;
+
+/**
+ * Where a model sits, for the online store: the section (top level), the kind under it, and the full path.
+ * A model filed deep in the tree (shirts / cotton / slim / … / two pockets) still shows under "shirts" and "cotton".
+ */
+export function storeCategory(category: { name: string; path?: string | null; parent?: { name: string } | null } | null | undefined) {
+  if (!category) return { section: null, category: null, path: null };
+  const parts = (category.path || (category.parent ? `${category.parent.name}${PATH_SEP}${category.name}` : category.name)).split(PATH_SEP);
+  return { section: parts[0], category: parts[1] ?? parts[0], path: parts.join(PATH_SEP) };
+}

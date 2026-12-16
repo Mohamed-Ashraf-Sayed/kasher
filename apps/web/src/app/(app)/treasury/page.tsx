@@ -6,7 +6,7 @@ import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Landmark, Plus, Smart
 import { api, fetcher } from '@/lib/api';
 import { accountTypeLabels, daysAgoIso, egp, formatDateTime, num, paymentLabels, todayIso } from '@/lib/format';
 import type { Account } from '@/lib/types';
-import { Badge, Button, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Select, cx, table, useAction } from '@/components/ui';
+import { Badge, Button, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Panel, PanelHeader, Select, cx, table, useAction } from '@/components/ui';
 import { useAccounts } from '@/components/accounts';
 import { useCan, useUser } from '@/components/shell';
 
@@ -21,6 +21,8 @@ const icons = { SAFE: Vault, BANK: Landmark, WALLET: Smartphone } as const;
 const kinds: Record<string, string> = {
   SALE: 'بيع',
   SALE_REFUND: 'مرتجع بيع',
+  ORDER_REFUND: 'مرتجع أونلاين',
+  CARRIER_SETTLEMENT: 'توريد شركة شحن',
   SUPPLIER_PAYMENT: 'سداد مورد',
   PURCHASE: 'فاتورة شراء',
   EXPENSE: 'مصروف',
@@ -211,6 +213,7 @@ export default function TreasuryPage() {
         </section>
       </div>
 
+      {allowed && <OnlinePostings />}
       {adding && <AccountModal onClose={() => setAdding(false)} onDone={() => (setAdding(false), refresh())} />}
       {transferring && <TransferModal accounts={all.filter((entry) => entry.active)} from={account?.id} onClose={() => setTransferring(false)} onDone={() => (setTransferring(false), refresh())} />}
       {moving && account && <MoveModal account={account} direction={moving} onClose={() => setMoving(null)} onDone={() => (setMoving(null), refresh())} />}
@@ -358,5 +361,45 @@ function TransferModal({ accounts, from, onClose, onDone }: { accounts: Account[
         {over && <ErrorNote message="المبلغ أكبر من رصيد الحساب اللي بتحوّل منه." />}
       </div>
     </Modal>
+  );
+}
+
+
+interface Posting {
+  seq: number;
+  method: string;
+  accountName: string;
+  amount: number;
+  note: string;
+  userName: string;
+  reference: string | null;
+  createdAt: string;
+}
+
+function OnlinePostings() {
+  const { data, error } = useSWR<Posting[]>('/online-postings', fetcher, { refreshInterval: 30000 });
+  const [query, setQuery] = useState('');
+  const rows = data?.filter(r => [r.note, r.reference, r.userName, r.accountName, '#' + r.seq].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  return (
+    <Panel className="mt-4">
+      <PanelHeader title="مرتجعات الأونلاين وتحصيل الشحن" hint="آخر ١٠٠ عملية · الخصم من شركة الشحن يقلّل مستحقاتها فقط"
+        action={<Input aria-label="بحث في عمليات الأونلاين" placeholder="رقم الطلب أو المرجع" value={query} onChange={e => setQuery(e.target.value)} />} />
+      {error ? <ErrorNote message="تعذّر تحميل سجل العمليات" /> : !rows ? <Loading /> : rows.length === 0 ?
+        <Empty title={query ? 'مفيش عمليات مطابقة' : 'مفيش حركات مرتبطة لسه'} hint="أي رد مبلغ أو توريد جديد هيظهر هنا برقم العملية واسم الموظف." /> :
+        <div className="max-h-96 overflow-auto">
+          <table className={cx(table.table, 'min-w-[740px]')}>
+            <thead className="sticky top-0"><tr className={table.headRow}>
+              {['العملية','التفاصيل','الحساب','الموظف','المبلغ'].map(label => <th key={label} scope="col" className={table.th}>{label}</th>)}
+            </tr></thead>
+            <tbody>{rows.map(r => <tr key={r.seq}>
+              <td className={cx(table.td, 'whitespace-nowrap')}>#{r.seq}<div className="num text-xs text-muted">{formatDateTime(r.createdAt)}</div></td>
+              <td className={table.td}>{r.note}{r.reference && <div className="text-xs text-muted">مرجع التحويل {r.reference}</div>}</td>
+              <td className={table.td}>{r.method === 'CARRIER' ? 'مستحقات الشحن · ' : r.method === 'INSTAPAY' ? 'إنستاباي · ' : ''}{r.accountName}</td>
+              <td className={table.td}>{r.userName}</td>
+              <td className={cx(table.td,'num whitespace-nowrap font-bold',r.amount > 0 ? 'text-ok' : 'text-selvedge')}>{r.amount > 0 ? '+' : '−'}{egp(Math.abs(r.amount))}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>}
+    </Panel>
   );
 }

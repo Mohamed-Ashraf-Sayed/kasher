@@ -28,6 +28,7 @@ export async function movePoints(
   input: { customerId: string; points: number; kind: PointsKind; saleId?: string | null; note?: string | null; userId?: string | null },
 ) {
   if (!input.points) return 0;
+  await tx.$queryRaw`SELECT id FROM "Customer" WHERE id = ${input.customerId} FOR UPDATE`;
   const customer = await tx.customer.findUniqueOrThrow({ where: { id: input.customerId }, select: { points: true } });
   const moved = Math.max(input.points, -customer.points);
   if (!moved) return 0;

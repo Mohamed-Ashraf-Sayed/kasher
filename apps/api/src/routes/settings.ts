@@ -54,7 +54,7 @@ settingsRouter.put('/settings/woo', async (req, res) => {
   const body = z
     .object({
       enabled: z.boolean(),
-      url: z.string().trim().refine((value) => value === '' || value.startsWith('https://'), 'الرابط لازم يبدأ بـ https://'),
+      url: z.string().trim().refine((value) => value === '' || value.startsWith('https://') || (process.env.NODE_ENV !== 'production' && /^http:\/\/127\.0\.0\.1:\d+\/?$/.test(value)), 'الرابط لازم يبدأ بـ https://'),
       consumerKey: z.string().trim(),
       // Empty means "keep the saved secret".
       consumerSecret: z.string().trim().optional(),

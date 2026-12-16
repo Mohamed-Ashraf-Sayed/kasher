@@ -1,5 +1,7 @@
 'use client';
 
+import { useOnlinePayment, type OnlinePayment } from '@/components/online-payment';
+
 import { useState } from 'react';
 import { Minus, Plus, Trash2 } from 'lucide-react';
 import { egp, num, paymentLabels, priceNow, sum } from '@/lib/format';
@@ -21,7 +23,9 @@ interface Props {
   defaultMethod?: PaymentMethod;
   /** Online exchange: the difference is collected on delivery, so there is a shipping fee and no payment method. */
   online?: boolean;
-  submit: (items: { variantId: string; quantity: number }[], method: PaymentMethod, shippingFee: number, refundMethod: PaymentMethod) => Promise<unknown>;
+  carrierDue?: number;
+  returnCost?: number;
+  submit: (items: { variantId: string; quantity: number }[], method: PaymentMethod, shippingFee: number, refundMethod: PaymentMethod, payment?: OnlinePayment) => Promise<unknown>;
   /** Ways the leftover value may go back to the customer (store exchanges). */
   refundMethods?: PaymentMethod[];
   onClose: () => void;
@@ -31,7 +35,7 @@ interface Props {
 const methods: PaymentMethod[] = ['CASH', 'CARD', 'INSTAPAY', 'WALLET'];
 
 /** Swap returned pieces for other pieces. The returned value is credit on the new invoice. */
-export function ExchangeModal({ credit, defaultMethod = 'CASH', online, submit, refundMethods = methods, onClose, onDone }: Props) {
+export function ExchangeModal({ credit, defaultMethod = 'CASH', online, carrierDue = 0, returnCost = 0, submit, refundMethods = methods, onClose, onDone }: Props) {
   const notify = useToast();
   const { busy, run } = useAction();
   const [lines, setLines] = useState<NewLine[]>([]);
@@ -46,6 +50,8 @@ export function ExchangeModal({ credit, defaultMethod = 'CASH', online, submit, 
   const subtotal = sum(lines, (line) => priceOf(line) * line.quantity);
   const toPay = Math.max(0, Math.round((subtotal - credit) * 100) / 100) + shippingFee;
   const toRefund = Math.max(0, Math.round((credit - subtotal) * 100) / 100);
+
+  const payment = useOnlinePayment(online && lines.length ? toRefund + returnCost : 0, carrierDue);
 
   function add(product: Product, variant: Variant) {
     setLines((current) => {
@@ -72,7 +78,7 @@ export function ExchangeModal({ credit, defaultMethod = 'CASH', online, submit, 
 
   async function confirm() {
     const done = await run(
-      () => submit(lines.map((line) => ({ variantId: line.variant.id, quantity: line.quantity })), method, shippingFee, refundMethod),
+      () => submit(lines.map((line) => ({ variantId: line.variant.id, quantity: line.quantity })), method, shippingFee, refundMethod, payment.payment),
       online ? 'اتسجّل طلب الاستبدال' : 'اتسجّل الاستبدال',
     );
     if (done) onDone(done);
@@ -102,7 +108,7 @@ export function ExchangeModal({ credit, defaultMethod = 'CASH', online, submit, 
       footer={
         <>
           <Button onClick={onClose}>إلغاء</Button>
-          <Button variant="primary" busy={busy} disabled={lines.length === 0} onClick={confirm}>
+          <Button variant="primary" busy={busy} disabled={lines.length === 0 || payment.missing} onClick={confirm}>
             {toPay > 0 ? `استبدل — ${online ? 'يتحصّل' : 'العميل يدفع'} ${egp(toPay)}` : toRefund > 0 ? `استبدل — ردّ ${egp(toRefund)}${online ? '' : ` ${paymentLabels[refundMethod]}`}` : 'استبدل'}
           </Button>
         </>
@@ -163,6 +169,7 @@ export function ExchangeModal({ credit, defaultMethod = 'CASH', online, submit, 
               <input type="number" min={0} dir="ltr" placeholder="0" value={shipping} onChange={(event) => setShipping(event.target.value)} className="num h-9 w-24 rounded-tag border border-line bg-surface px-2 text-center focus:border-denim focus:outline-none" />
             </label>
           )}
+          {online && payment.fields}
           {toRefund > 0 && toPay === 0 && !online && (
             <div className="mt-3">
               <p className="mb-1.5 text-sm font-medium">طريقة رد الفرق للعميل</p>

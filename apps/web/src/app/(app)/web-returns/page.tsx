@@ -1,9 +1,12 @@
 'use client';
 
+import { useOnlinePayment } from '@/components/online-payment';
+
 import { useState } from 'react';
 import useSWR from 'swr';
 import { Ban, Clock3, HandCoins, PackageOpen } from 'lucide-react';
 import { api, fetcher } from '@/lib/api';
+import { useCan } from '@/components/shell';
 import { egp, formatDateTime, num, orderNumber } from '@/lib/format';
 import { Badge, Button, Empty, Field, Input, Loading, Modal, PageHeader, Panel, PanelHeader, StatCard, StatGrid, cx, useAction } from '@/components/ui';
 import { Donut, seriesColor } from '@/components/charts';
@@ -29,6 +32,8 @@ interface WebReturn {
   pieces: number;
   value: number;
   refund: number;
+  carrierDue: number;
+  replacement?: {sku:string;size:string;color:string;price:number;shippingFee:number};
   createdAt: string;
   decidedAt: string | null;
   order: { id: string; seq: number; externalNumber: string | null; customerName: string; phone: string; status: string; prepaid: boolean };
@@ -62,9 +67,11 @@ export default function WebReturnsPage() {
   const [filter, setFilter] = useState<(typeof filters)[number][0]>('ALL');
   const [receiving, setReceiving] = useState<WebReturn | null>(null);
   const [rejecting, setRejecting] = useState<WebReturn | null>(null);
+  const [refunding, setRefunding] = useState<WebReturn | null>(null);
+  const canRefund = useCan('treasury');
   if (!data) return <Loading />;
   const shown = data.list.filter((entry) => filter === 'ALL' || entry.status === filter);
-  const done = () => (setReceiving(null), setRejecting(null), mutate());
+  const done = () => (setReceiving(null), setRejecting(null), setRefunding(null), mutate());
   const pieces = data.reasons.reduce((sum, entry) => sum + entry.pieces, 0);
 
   return (
@@ -103,12 +110,15 @@ export default function WebReturnsPage() {
                       <span className="num text-[13px] font-medium text-muted" dir="ltr">
                         {orderNumber(entry.order.seq)}
                       </span>
+                      {entry.order.externalNumber && <span className="text-[13px] text-muted">موقع #{entry.order.externalNumber}</span>}
+                      <span className="text-[13px] text-muted">{entry.replacement?'استبدال':'مرتجع'} رقم {entry.seq}</span>
                       <Badge tone={statuses[entry.status].tone}>{statuses[entry.status].label}</Badge>
                       <Badge tone={entry.source === 'WEBSITE' ? 'denim' : 'neutral'}>{entry.source === 'WEBSITE' ? 'من الموقع' : 'سُجّل في المحل'}</Badge>
                     </p>
                     <p className="mt-0.5 truncate text-[13.5px] text-body">
                       {entry.items.map((line) => `${line.name} (${line.color} / ${line.size}) × ${line.quantity}`).join('، ')}
                     </p>
+                    {entry.replacement && <p className="font-semibold text-denim-strong">البديل · {entry.replacement.color} / {entry.replacement.size} · {egp(entry.replacement.price)}</p>}
                     <p className="mt-0.5 text-[13px] text-muted">
                       {entry.reason ?? 'بدون سبب'}
                       {entry.note ? `، ${entry.note}` : ''} <span className="num">{formatDateTime(entry.createdAt)}</span>
@@ -116,15 +126,18 @@ export default function WebReturnsPage() {
                   </div>
                   <div className="text-end">
                     <p className="num text-[15px] font-bold">{num(entry.pieces)} قطعة</p>
-                    <p className="num text-[13px] text-muted">{egp(entry.status === 'RECEIVED' ? entry.refund : entry.value)}</p>
+                    <p className="num text-[13px] text-muted">{entry.status === 'RECEIVED' && entry.refund > 0 ? `تم تسجيل رد ${egp(entry.refund)}` : egp(entry.value)}</p>
                   </div>
+                  {canRefund && !entry.replacement && entry.source === 'WEBSITE' && entry.status === 'RECEIVED' && entry.refund === 0 && entry.value > 0 && (
+                    <Button size="sm" onClick={() => setRefunding(entry)}>تسجيل رد المبلغ</Button>
+                  )}
                   {entry.status === 'PENDING' && (
                     <div className="flex gap-2">
                       <Button size="sm" onClick={() => setRejecting(entry)}>
                         رفض
                       </Button>
                       <Button size="sm" variant="primary" onClick={() => setReceiving(entry)}>
-                        استلام القطع
+                        {entry.replacement?'استلام واستبدال':'استلام القطع'}
                       </Button>
                     </div>
                   )}
@@ -176,9 +189,31 @@ export default function WebReturnsPage() {
           </div>
         </Panel>
       </div>
-      {receiving && <ReceiveModal entry={receiving} onClose={() => setReceiving(null)} onDone={done} />}
+      {receiving && !receiving.replacement && <ReceiveModal entry={receiving} onClose={() => setReceiving(null)} onDone={done} />}
+      {receiving?.replacement && <SwapModal entry={receiving} onClose={()=>setReceiving(null)} onDone={done} />}
       {rejecting && <RejectModal entry={rejecting} onClose={() => setRejecting(null)} onDone={done} />}
+      {refunding && <RefundModal entry={refunding} onClose={() => setRefunding(null)} onDone={done} />}
     </div>
+  );
+}
+
+function RefundModal({ entry, onClose, onDone }: { entry: WebReturn; onClose: () => void; onDone: () => void }) {
+  const { busy, run } = useAction();
+  const payment = useOnlinePayment(entry.value, entry.carrierDue);
+  return (
+    <Modal title={`تسجيل رد مبلغ المرتجع رقم ${entry.seq}`} onClose={onClose} footer={
+      <>
+        <Button onClick={onClose}>إلغاء</Button>
+        <Button variant="primary" busy={busy} disabled={payment.missing} onClick={async () => (await run(
+          () => api(`/online-returns/${entry.id}/refund`, { body: { amount: entry.value, payment: payment.payment } }),
+          'تم تسجيل رد المبلغ',
+        )) && onDone()}>تأكيد التسجيل</Button>
+      </>
+    }>
+      <p className="mb-2 font-semibold">{egp(entry.value)} · {entry.order.customerName} · {orderNumber(entry.order.seq)}</p>
+      <p>تسجيل قيمة القطع فقط بدون الشحن. التأكيد يسجّل المبلغ في الحسابات من غير تحويل فلوس أو تعديل المخزون.</p>
+      {payment.fields}
+    </Modal>
   );
 }
 
@@ -189,6 +224,7 @@ function ReceiveModal({ entry, onClose, onDone }: { entry: WebReturn; onClose: (
   const [refund, setRefund] = useState(String(wasPaid ? entry.value : 0));
   const [shipping, setShipping] = useState('');
   const amount = Number(refund) || 0;
+  const payment = useOnlinePayment(amount + (Number(shipping) || 0), entry.carrierDue);
   return (
     <Modal
       title={`استلام مرتجع ${entry.order.customerName}`}
@@ -199,10 +235,10 @@ function ReceiveModal({ entry, onClose, onDone }: { entry: WebReturn; onClose: (
           <Button
             variant="primary"
             busy={busy}
-            disabled={amount < 0 || amount > entry.value}
+            disabled={amount < 0 || amount > entry.value || Number(shipping) < 0 || payment.missing}
             onClick={async () =>
               (await run(
-                () => api(`/orders/${entry.order.id}/return`, { body: { items: entry.items.map((line) => ({ itemId: line.itemId, quantity: line.quantity })), refundAmount: amount, returnShippingCost: Number(shipping) || 0, requestId: entry.id } }),
+                () => api(`/orders/${entry.order.id}/return`, { body: { items: entry.items.map((line) => ({ itemId: line.itemId, quantity: line.quantity })), refundAmount: amount, returnShippingCost: Number(shipping) || 0, requestId: entry.id, payment: payment.payment } }),
                 'عادت القطع إلى المخزون',
               )) && onDone()
             }
@@ -231,6 +267,7 @@ function ReceiveModal({ entry, onClose, onDone }: { entry: WebReturn; onClose: (
           <Input type="number" min={0} dir="ltr" placeholder="0" value={shipping} onChange={(event) => setShipping(event.target.value)} />
         </Field>
       </div>
+      {payment.fields}
     </Modal>
   );
 }
@@ -256,4 +293,23 @@ function RejectModal({ entry, onClose, onDone }: { entry: WebReturn; onClose: ()
       </Field>
     </Modal>
   );
+}
+
+function SwapModal({entry,onClose,onDone}:{entry:WebReturn;onClose:()=>void;onDone:()=>void}){
+  const choice=entry.replacement!;
+  const {busy,run}=useAction();
+  const refund=Math.max(0,Math.round((entry.value-choice.price)*100)/100);
+  const payment=useOnlinePayment(refund,entry.carrierDue);
+  const charge=Math.max(0,choice.price-entry.value)+choice.shippingFee;
+  return <Modal title={`استبدال رقم ${entry.seq} · ${entry.order.customerName}`} onClose={onClose} footer={<>
+    <Button onClick={onClose}>إلغاء</Button>
+    <Button busy={busy} variant="primary" disabled={payment.missing} onClick={async()=>{
+      if(await run(()=>api(`/online-returns/${entry.id}/exchange`,{body:{payment:payment.payment}}),'تم استلام القطعة وإنشاء طلب البديل'))onDone();
+    }}>استلام وإنشاء طلب البديل</Button></>}>
+    <p>القطعة المستلمة · {entry.items[0].name} · {entry.items[0].color} / {entry.items[0].size}</p>
+    <p className="my-3 rounded-tag bg-subtle p-3 font-semibold">البديل · {choice.color} / {choice.size} · {choice.sku}</p>
+    <p>الرصيد {egp(entry.value)} · البديل {egp(choice.price)} · الشحن {egp(choice.shippingFee)}</p>
+    <p>تحصيل عند التسليم {egp(charge)} · رد للعميل {egp(refund)}</p>
+    {payment.fields}
+  </Modal>;
 }

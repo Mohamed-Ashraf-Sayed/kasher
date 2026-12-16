@@ -110,6 +110,8 @@ async function main() {
     prisma.purchase.deleteMany(),
     prisma.supplier.deleteMany(),
     prisma.coupon.deleteMany(),
+    prisma.onlinePosting.deleteMany(),
+    prisma.accountEntry.deleteMany({ where: { kind: { in: ['CARRIER_SETTLEMENT', 'ORDER_REFUND'] } } }),
     prisma.carrierSettlement.deleteMany(),
     prisma.shipment.deleteMany(),
     prisma.onlineOrder.deleteMany(),

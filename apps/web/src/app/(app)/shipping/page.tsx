@@ -1,5 +1,7 @@
 'use client';
 
+import { useOnlinePayment } from '@/components/online-payment';
+
 import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { Plus, Trash2 } from 'lucide-react';
@@ -49,7 +51,7 @@ export default function ShippingPage() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 className="text-xl font-semibold">{carrier.name}</h2>
-                  <p className="mt-0.5 text-sm text-muted">{adapterLabels[carrier.adapter]}</p>
+                  <p className="mt-0.5 text-sm text-muted">{carrier.demoShipping ? "محاكاة محلية · إصدار بوليصة تجريبية" : adapterLabels[carrier.adapter]}</p>
                 </div>
                 <Badge tone={carrier.active ? 'ok' : 'neutral'}>{carrier.active ? 'مفعّلة' : 'متوقفة'}</Badge>
               </div>
@@ -68,11 +70,13 @@ export default function ShippingPage() {
               {carrier.due.count > 0 && (
                 <div className="mt-4 rounded-tag bg-warn-soft px-3 py-2.5 text-sm">
                   <p className="text-warn">
-                    محصّل عند الشركة من <span className="num">{num(carrier.due.count)}</span> شحنة
+                    صافي المستحق عن <span className="num">{num(carrier.due.count)}</span> شحنة
                   </p>
-                  <p className="num mt-0.5 text-xl font-semibold text-ink">{egp(carrier.due.collected)}</p>
+                  <p className="num mt-0.5 text-xl font-semibold text-ink">{egp(carrier.due.remaining)}</p>
                   <p className="text-muted">
-                    بعد خصم شحنها (<span className="num">{egp(carrier.due.fees)}</span>): <span className="num font-medium text-ink">{egp(carrier.due.collected - carrier.due.fees)}</span>
+                    تحصيل {egp(carrier.due.collected)} · شحن {egp(carrier.due.fees)}
+                    {!!carrier.due.deducted && ` · مرتجعات ${egp(carrier.due.deducted)}`}
+                    {!!carrier.due.remitted && ` · تم توريد ${egp(carrier.due.remitted)}`}
                   </p>
                 </div>
               )}
@@ -212,6 +216,7 @@ interface Unsettled {
   id: string;
   trackingNumber: string | null;
   codAmount: string;
+  remaining: number;
   fee: string;
   order: { seq: number; customerName: string };
 }
@@ -225,12 +230,14 @@ function SettleModal({ carrier, onClose, onDone }: { carrier: Carrier; onClose: 
   const [note, setNote] = useState('');
 
   const chosen = (shipments ?? []).filter((shipment) => !skipped.has(shipment.id));
-  const expected = chosen.reduce((total, shipment) => total + Number(shipment.codAmount) - Number(shipment.fee), 0);
+  const expected = Math.round(chosen.reduce((total, shipment) => total + shipment.remaining, 0) * 100) / 100;
   const received = amount === '' ? expected : Number(amount);
+
+  const payment = useOnlinePayment(received, 0, true);
 
   async function settle() {
     const done = await run(
-      () => api(`/carriers/${carrier.id}/settle`, { body: { shipmentIds: chosen.map((shipment) => shipment.id), amount: received, note: note || undefined } }),
+      () => api(`/carriers/${carrier.id}/settle`, { body: { shipmentIds: chosen.map((shipment) => shipment.id), amount: received, expected, payment: payment.payment, note: note || undefined } }),
       'اتسجّل التوريد',
     );
     if (done) onDone();
@@ -243,7 +250,7 @@ function SettleModal({ carrier, onClose, onDone }: { carrier: Carrier; onClose: 
       footer={
         <>
           <Button onClick={onClose}>إلغاء</Button>
-          <Button variant="primary" busy={busy} disabled={chosen.length === 0} onClick={settle}>
+          <Button variant="primary" busy={busy} disabled={chosen.length === 0 || received <= 0 || received > expected || payment.missing} onClick={settle}>
             سجّل توريد {egp(received)}
           </Button>
         </>
@@ -273,15 +280,18 @@ function SettleModal({ carrier, onClose, onDone }: { carrier: Carrier; onClose: 
                     <span className="block truncate">{shipment.order.customerName}</span>
                     <span dir="ltr" className="num block text-end text-sm text-muted">{shipment.trackingNumber ?? `W-${String(shipment.order.seq).padStart(5, '0')}`}</span>
                   </span>
-                  <span className="num font-semibold">{egp(shipment.codAmount)}</span>
+                  <span className="num font-semibold">{egp(shipment.remaining)}</span>
                 </label>
               </li>
             ))}
           </ul>
           <div className="mt-4 space-y-3 border-t border-line pt-4">
-            <Field label="المبلغ اللي استلمته" hint={`المتوقع بعد خصم شحن الشركة: ${egp(expected)}`}>
+            <Field label="المبلغ اللي استلمته" hint={`صافي المستحق بعد الشحن والمرتجعات والتوريدات السابقة ${egp(expected)}`}>
               <Input type="number" min={0} dir="ltr" placeholder={String(expected)} value={amount} onChange={(event) => setAmount(event.target.value)} />
             </Field>
+            {received > 0 && received < expected && <p className="text-sm text-muted">يتوزع التوريد على أقدم الشحنات المختارة أولًا. المتبقي {egp(expected - received)}</p>}
+            {received > expected && <p className="text-sm text-alert">المبلغ أكبر من المستحق</p>}
+            {payment.fields}
             <Field label="ملاحظة (اختياري)">
               <Input value={note} onChange={(event) => setNote(event.target.value)} />
             </Field>

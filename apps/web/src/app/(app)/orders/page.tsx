@@ -1,5 +1,8 @@
 'use client';
 
+import { carrierBalance, useOnlinePayment } from '@/components/online-payment';
+
+import { DemoWaybill } from '@/components/demo-waybill';
 import { Suspense, useState } from 'react';
 import type { ComponentType } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -149,7 +152,9 @@ function OrderCard({ order, onShip, onReturn, onChanged }: { order: OnlineOrder;
     if (await run(() => api(`/orders/${order.id}/${path}`, { method: 'POST' }), message)) onChanged();
   };
   const tracking = order.shipment?.trackingNumber;
-  const trackingUrl = tracking && order.shipment?.carrier.trackingUrlTemplate?.replace('{tracking}', encodeURIComponent(tracking));
+  const templateUrl = order.shipment?.carrier.trackingUrlTemplate;
+  const simulated = tracking?.startsWith('DEMO-');
+  const trackingUrl = tracking && !simulated && templateUrl?.startsWith('https://') && templateUrl.replace('{tracking}', encodeURIComponent(tracking));
   const inWindow = order.status === 'DELIVERED' || order.status === 'PARTIALLY_RETURNED';
   // A ready-written WhatsApp message for the stage the order is in. It opens in WhatsApp; staff press send.
   const { data: messages } = useSWR<{ shipped: string; delivered: string }>('/settings/messages', fetcher);
@@ -169,6 +174,7 @@ function OrderCard({ order, onShip, onReturn, onChanged }: { order: OnlineOrder;
             <span className="text-[16px] font-semibold text-ink">{order.customerName}</span>
             <span className="num text-sm text-muted">{orderNumber(order.seq)}</span>
             {order.externalNumber && order.source === 'WOOCOMMERCE' && <span className="num text-sm text-muted">موقع #{order.externalNumber}</span>}
+            {['NEW', 'SHIPPED', 'DELIVERED', 'CLOSED'].includes(order.status) && <Badge>{statusLabels[order.status]}</Badge>}
             {order.status === 'PREPARING' && <Badge tone="denim">{statusLabels.PREPARING}</Badge>}
             {order.status === 'PARTIALLY_RETURNED' && <Badge tone="warn">{statusLabels.PARTIALLY_RETURNED}</Badge>}
             {(order.status === 'RETURNED' || order.status === 'CANCELLED') && <Badge tone="alert">{statusLabels[order.status]}</Badge>}
@@ -206,6 +212,14 @@ function OrderCard({ order, onShip, onReturn, onChanged }: { order: OnlineOrder;
         )}
       </div>
 
+      {(order.couponCode || !!order.pointsRedeemed || !!order.pointsEarned || order.exchangeOfId) && (
+        <div className="mt-3 flex flex-wrap gap-2 px-6 text-sm">
+          {order.couponCode && <Badge tone="denim">{order.couponCode} · خصم {egp(order.couponDiscount ?? 0)}</Badge>}
+          {!!order.pointsRedeemed && <Badge>{num(order.pointsRedeemed)} نقطة عند الشراء · {egp(order.pointsDiscount ?? 0)}</Badge>}
+          {!!order.pointsEarned && <Badge tone="ok">اتضاف {num(order.pointsEarned)} نقطة</Badge>}
+          {order.exchangeOfId && <Badge tone="denim">طلب بديل · رصيد {egp(order.exchangeCredit)}</Badge>}
+        </div>
+      )}
       <ul className="mt-3 flex flex-wrap gap-2 px-6">
         {order.items.map((item) => {
           const back = item.returnedQty >= item.quantity;
@@ -242,6 +256,7 @@ function OrderCard({ order, onShip, onReturn, onChanged }: { order: OnlineOrder;
           )}
         </p>
         <div className="flex flex-wrap gap-2">
+          {simulated && <DemoWaybill order={order}/>}
           {order.status === 'NEW' && (
             <Button size="sm" variant="quiet" busy={busy} onClick={() => act('prepare', 'الطلب بيتجهّز')}>
               ابدأ التجهيز
@@ -292,6 +307,7 @@ function ShipModal({ order, onClose, onDone }: { order: OnlineOrder; onClose: ()
   const [fee, setFee] = useState('');
   const selected = active.find((carrier) => carrier.id === carrierId) ?? active[0];
 
+  const generate = selected?.demoShipping && !trackingNumber.trim();
   async function ship() {
     if (!selected) return;
     const done = await run(
@@ -299,7 +315,7 @@ function ShipModal({ order, onClose, onDone }: { order: OnlineOrder; onClose: ()
         api(`/orders/${order.id}/ship`, {
           body: { carrierId: selected.id, trackingNumber: trackingNumber.trim() || undefined, fee: fee === '' ? undefined : Number(fee) },
         }),
-      `اتسلّم الطلب لـ ${selected.name}`,
+      generate ? `اتعملت بوليصة تجريبية لـ ${selected.name}` : `اتسلّم الطلب لـ ${selected.name}`,
     );
     if (done) onDone();
   }
@@ -312,7 +328,7 @@ function ShipModal({ order, onClose, onDone }: { order: OnlineOrder; onClose: ()
         <>
           <Button onClick={onClose}>إلغاء</Button>
           <Button variant="primary" busy={busy} disabled={!selected} onClick={ship}>
-            سلّم لشركة الشحن
+            {generate ? 'إنشاء بوليصة تجريبية' : 'سلّم لشركة الشحن'}
           </Button>
         </>
       }
@@ -332,9 +348,10 @@ function ShipModal({ order, onClose, onDone }: { order: OnlineOrder; onClose: ()
               ))}
             </Select>
           </Field>
-          <Field label="رقم التتبع (البوليصة)" hint="اكتبه من بوليصة الشركة. ممكن تسيبه فاضي وتضيفه بعدين.">
+          <Field label="رقم التتبع (البوليصة)" hint={selected?.demoShipping ? "سيبه فاضي لإنشاء رقم تجريبي تلقائيًا، أو اكتب رقم البوليصة يدويًا." : "اكتبه من بوليصة الشركة."}>
             <Input dir="ltr" value={trackingNumber} onChange={(event) => setTrackingNumber(event.target.value)} />
           </Field>
+          {selected?.demoShipping && <p className="rounded-tag bg-warn-soft px-3 py-2 text-sm text-ink">محاكاة محلية فقط. الطلب هينتقل إلى «مع شركة الشحن» من غير حجز أو إرسال بيانات للشركة.</p>}
           <Field label="تكلفة الشحن عليك" hint="سيبها فاضية ياخد سعر المحافظة من جدول الأسعار، ولو مش موجود ياخد سعر الشركة.">
             <Input type="number" min={0} dir="ltr" placeholder="حسب جدول الأسعار" value={fee} onChange={(event) => setFee(event.target.value)} />
           </Field>
@@ -355,7 +372,11 @@ function ReturnModal({ order, onClose, onDone }: { order: OnlineOrder; onClose: 
   );
   const items = Object.entries(quantities).filter(([, quantity]) => quantity > 0).map(([itemId, quantity]) => ({ itemId, quantity }));
   const pieces = items.reduce((total, item) => total + item.quantity, 0);
-  const value = items.reduce((total, entry) => total + entry.quantity * Number(order.items.find((item) => item.id === entry.itemId)?.unitPrice ?? 0), 0);
+  const value = items.reduce((total, entry) => {
+    const item = order.items.find(line => line.id === entry.itemId)!;
+    const extra = Math.min(entry.quantity, Math.max(0, (item.extraCents ?? 0) - item.returnedQty));
+    return total + entry.quantity * Math.round(Number(item.unitPrice) * 100) + extra;
+  }, 0) / 100;
   // A parcel refused at the door was never paid for, so by default nothing is handed back.
   const wasPaid = order.prepaid || order.status !== 'SHIPPED';
   const [refund, setRefund] = useState('');
@@ -364,9 +385,11 @@ function ReturnModal({ order, onClose, onDone }: { order: OnlineOrder; onClose: 
   const [exchanging, setExchanging] = useState(false);
   const refundAmount = refund === '' ? (wasPaid ? value : 0) : Number(refund);
   const returnShippingCost = Number(returnShipping) || 0;
+  const carrierDue = order.deliveredAt ? carrierBalance(order.shipment) : 0;
+  const payment = useOnlinePayment(refundAmount + returnShippingCost, carrierDue);
 
   async function confirm() {
-    const done = await run(() => api(`/orders/${order.id}/return`, { body: { items, refundAmount, returnShippingCost, reason: reason || undefined } }), 'رجعت القطع للمخزون');
+    const done = await run(() => api(`/orders/${order.id}/return`, { body: { items, refundAmount, returnShippingCost, payment: payment.payment, reason: reason || undefined } }), 'رجعت القطع للمخزون');
     if (done) onDone();
   }
 
@@ -375,7 +398,8 @@ function ReturnModal({ order, onClose, onDone }: { order: OnlineOrder; onClose: 
       <ExchangeModal
         online
         credit={wasPaid ? value : 0}
-        submit={(newItems, _method, shippingFee) => api(`/orders/${order.id}/exchange`, { body: { returns: items, items: newItems, shippingFee, returnShippingCost } })}
+        carrierDue={carrierDue} returnCost={returnShippingCost}
+        submit={(newItems, _method, shippingFee, _refundMethod, exchangePayment) => api(`/orders/${order.id}/exchange`, { body: { returns: items, items: newItems, shippingFee, returnShippingCost, payment: exchangePayment } })}
         onClose={() => setExchanging(false)}
         onDone={onDone}
       />
@@ -392,7 +416,7 @@ function ReturnModal({ order, onClose, onDone }: { order: OnlineOrder; onClose: 
           <Button disabled={pieces === 0} onClick={() => setExchanging(true)}>
             استبدال بقطعة تانية
           </Button>
-          <Button variant="primary" busy={busy} disabled={pieces === 0 || refundAmount > value} onClick={confirm}>
+          <Button variant="primary" busy={busy} disabled={pieces === 0 || refundAmount < 0 || returnShippingCost < 0 || refundAmount > value || payment.missing} onClick={confirm}>
             {pieces === 0 ? 'رجّع للمخزون' : `رجّع ${pieces} للمخزون`}
           </Button>
         </>
@@ -451,6 +475,7 @@ function ReturnModal({ order, onClose, onDone }: { order: OnlineOrder; onClose: 
           <Field label="تكلفة شحن المرتجع عليك">
             <Input type="number" min={0} dir="ltr" placeholder="0" value={returnShipping} onChange={(event) => setReturnShipping(event.target.value)} />
           </Field>
+          <div className="col-span-2">{payment.fields}</div>
         </div>
       )}
     </Modal>

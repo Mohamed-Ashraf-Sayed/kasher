@@ -140,6 +140,7 @@ export async function buildJournal(): Promise<Entry[]> {
     cashMovements,
     orders,
     settlements,
+    onlinePostings,
     refunds,
     manual,
     variants,
@@ -163,6 +164,7 @@ export async function buildJournal(): Promise<Entry[]> {
     prisma.cashMovement.findMany(),
     prisma.onlineOrder.findMany({ where: { deliveredAt: { not: null }, status: { not: 'CANCELLED' } }, include: { shipment: true } }),
     prisma.carrierSettlement.findMany({ include: { carrier: { select: { name: true } } } }),
+    prisma.onlinePosting.findMany(),
     prisma.orderRefund.findMany({ include: { order: { select: { seq: true } } } }),
     prisma.journalEntry.findMany({ include: { lines: true } }),
     prisma.variant.findMany({ where: { quantity: { not: 0 } }, select: { quantity: true, product: { select: { costPrice: true } } } }),
@@ -339,12 +341,21 @@ export async function buildJournal(): Promise<Entry[]> {
       ['CARRIERS', -fee],
     ]);
   }
+  const online = new Map(onlinePostings.map(p => [p.refId, p]));
   for (const settlement of settlements) {
-    post(`settlement-${settlement.id}`, settlement.createdAt, 'توريد شركة شحن', `توريد من ${settlement.carrier.name}${settlement.note ? ` — ${settlement.note}` : ''}`, [['SUSPENSE', Number(settlement.amount)], ['CARRIERS', -Number(settlement.amount)]]);
+    const doc = online.get(settlement.id);
+    const incoming = take(settlement.id, 'CARRIER_SETTLEMENT');
+    const memo = doc ? `#${doc.seq} · ${doc.note} · ${doc.accountName} · ${doc.userName}${doc.reference ? ' · ' + doc.reference : ''}` : `توريد من ${settlement.carrier.name} ${settlement.note ?? ''}`;
+    post(`settlement-${settlement.id}`, settlement.createdAt, 'توريد شركة شحن', memo,
+      [...incoming, ['CARRIERS', -Number(settlement.amount)]]);
   }
   for (const refund of refunds) {
-    const number = `W-${String(refund.order.seq).padStart(5, '0')}`;
-    post(`order-refund-${refund.id}`, refund.createdAt, 'مرتجع أونلاين', `مرتجع من الطلب ${number}`, [['SALES_RETURNS', Number(refund.amount)], ['SHIPPING_COST', Number(refund.shippingCost)], ['SUSPENSE', -money(Number(refund.amount) + Number(refund.shippingCost))]]);
+    const doc = online.get(refund.id);
+    const outgoing = take(refund.id, 'ORDER_REFUND');
+    if (doc?.method === 'CARRIER') outgoing.push(['CARRIERS', Number(doc.amount)]);
+    const memo = doc ? `#${doc.seq} · ${doc.note} · ${doc.accountName} · ${doc.userName}${doc.reference ? ' · ' + doc.reference : ''}` : `مرتجع من الطلب W-${String(refund.order.seq).padStart(5, '0')}`;
+    post(`order-refund-${refund.id}`, refund.createdAt, 'مرتجع أونلاين', memo,
+      [['SALES_RETURNS', Number(refund.amount)], ['SHIPPING_COST', Number(refund.shippingCost)], ...outgoing]);
   }
 
   // Whatever moved in a safe or a bank that no document claimed.

@@ -36,4 +36,26 @@ const adapters: Record<CarrierAdapter, Adapter> = {
   JNT: awaitingApi('J&T'),
 };
 
-export const createShipment = (request: ShipmentRequest) => adapters[request.carrier.adapter](request);
+// Never infer a simulated shipment just from missing merchant credentials.
+export function demoShipping(adapter: CarrierAdapter) {
+  return process.env.VERO_DEMO_SHIPPING === '1' && process.env.NODE_ENV !== 'production' &&
+    (process.env.DATABASE_URL?.endsWith('/vero_shop_demo') || process.env.DATABASE_URL?.includes('_test')) &&
+    ['URGENT','JNT'].includes(adapter);
+}
+
+export async function createShipment(request: ShipmentRequest): Promise<ShipmentResult> {
+  const { carrier, order, trackingNumber } = request;
+  if (demoShipping(carrier.adapter) && !trackingNumber?.trim()) {
+    const prefix = carrier.adapter === 'JNT' ? 'JNT' : 'URG';
+    return { trackingNumber: 'DEMO-' + prefix + '-' + String(order.seq).padStart(7,'0') };
+  }
+  return adapters[carrier.adapter](request);
+}
+
+export function trackingLink(template?: string | null, tracking?: string | null) {
+  if (!template?.includes('{tracking}') || !tracking || tracking.startsWith('DEMO-')) return null;
+  try {
+    const url = new URL(template.replace('{tracking}',encodeURIComponent(tracking)));
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}

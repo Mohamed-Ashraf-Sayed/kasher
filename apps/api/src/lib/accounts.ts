@@ -35,17 +35,20 @@ interface EntryInput {
   userId?: string | null;
   /** Money that already left for another reason (a refund on a card) is recorded even if the account goes negative. */
   allowOverdraw?: boolean;
+  hideBalance?: boolean;
   createdAt?: Date;
 }
 
 /** The only place account balances change. Paying out more than an account holds is refused. */
 export async function postEntry(tx: Tx, input: EntryInput) {
   if (input.amount === 0) return;
+  // Concurrent withdrawals must see the previous commit before checking available funds.
+  if (input.amount < 0) await tx.$queryRaw`SELECT id FROM "Account" WHERE id = ${input.accountId} FOR UPDATE`;
   const account = await tx.account.findUnique({ where: { id: input.accountId } });
   if (!account || !account.active) throw new HttpError(400, 'الحساب ده مش موجود أو موقوف');
   if (input.amount < 0 && !input.allowOverdraw) {
     const balance = await accountBalance(tx, account.id);
-    if (balance + input.amount < 0) throw new HttpError(409, `رصيد «${account.name}» مش كفاية — المتاح ${balance} ج.م`);
+    if (money(balance + input.amount) < 0) throw new HttpError(409, input.hideBalance ? 'رصيد الخزنة غير كافٍ. راجع المدير.' : `رصيد «${account.name}» مش كفاية — المتاح ${balance} ج.م`);
   }
   await tx.accountEntry.create({
     data: {

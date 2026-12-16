@@ -24,7 +24,8 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     return;
   }
   if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-    res.status(409).json({ error: 'القيمة دي مستخدمة قبل كده (كود أو باركود مكرر)' });
+    const duplicate = err.meta?.modelName === 'OnlinePosting';
+    res.status(409).json({ error: duplicate ? 'العملية أو مرجع التحويل اتسجل قبل كده. راجع سجل الخزنة.' : 'القيمة دي مستخدمة قبل كده (كود أو باركود مكرر)' });
     return;
   }
   console.error(err);
