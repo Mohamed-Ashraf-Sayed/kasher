@@ -1,0 +1,91 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: vero_pos
+      POSTGRES_USER: vero
+      POSTGRES_PASSWORD: ${POS_DB_PASSWORD:?set POS_DB_PASSWORD}
+    volumes:
+      - posdb:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vero -d vero_pos"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:4108:4000
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://vero:${POS_DB_PASSWORD}@postgres:5432/vero_pos
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      PORT: 4000
+      WEB_ORIGIN: https://${DOMAIN}
+      PUBLIC_API_URL: https://${DOMAIN}
+      UPLOADS_DIR: /data/uploads
+      BACKUP_DIR: /data/backups
+    volumes:
+      - posdata:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  cashier:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:3108:3000
+
+  mysql:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: ${WP_DB_PASSWORD:?set WP_DB_PASSWORD}
+      MARIADB_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD}
+    volumes:
+      - wpdb:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  wordpress:
+    image: wordpress:php8.3-apache
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:8188:80
+    environment:
+      WORDPRESS_DB_HOST: mysql
+      WORDPRESS_DB_NAME: wordpress
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: ${WP_DB_PASSWORD}
+      WORDPRESS_CONFIG_EXTRA: |
+        define('WP_HOME', 'https://${DOMAIN}');
+        define('WP_SITEURL', 'https://${DOMAIN}');
+        define('FORCE_SSL_ADMIN', true);
+        if (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https') { $_SERVER['HTTPS'] = 'on'; }
+        define('WP_ENVIRONMENT_TYPE', 'staging');
+    volumes:
+      - wpfiles:/var/www/html
+      - ../wordpress/vero:/var/www/html/wp-content/themes/vero:ro
+      - ../wordpress/vero-pos:/var/www/html/wp-content/plugins/vero-pos:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+volumes:
+  posdb:
+  posdata:
+  wpdb:
+  wpfiles:
