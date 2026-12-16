@@ -177,25 +177,19 @@ function drawReceipt(sale: ReceiptSale, store: StoreSettings | undefined, paper:
     y = Math.max(y, metaTop + px(80));
   }
 
-  // Lines under a dotted grey header band, as the shop's printed invoices have it.
+  // Lines under a solid black header band with white labels.
   y += px(10);
   const qtyX = left + px(262);
   const priceX = left + px(170);
   const headHeight = px(38);
-  for (let dotY = y; dotY < y + headHeight; dotY += 2) for (let dotX = left + ((dotY / 2) % 2) * 2; dotX < right; dotX += 4) context.fillRect(dotX, dotY, 2, 1);
+  context.fillRect(left, y, inner, headHeight);
   context.fillStyle = '#fff';
-  for (const [label, x, align] of [['الصنف', right - px(10), 'right'], ['الكمية', qtyX, 'center'], ['السعر', priceX, 'center'], ['الاجمالي', left + px(10), 'left']] as const) {
-    context.font = `800 ${px(20)}px ${family}`;
-    const half = context.measureText(label).width;
-    const from = align === 'right' ? x - half : align === 'left' ? x : x - half / 2;
-    context.fillRect(from - 3, y + px(6), half + 6, headHeight - px(12));
-  }
-  context.fillStyle = '#000';
   y += px(8);
   text('الصنف', right - px(10), 'right', 20, 800);
   text('الكمية', qtyX, 'center', 20, 800);
   text('السعر', priceX, 'center', 20, 800);
   text('الاجمالي', left + px(10), 'left', 20, 800);
+  context.fillStyle = '#000';
   y += headHeight - px(8) + px(10);
   for (const item of sale.items) {
     const unit = Number(item.listPrice ?? item.unitPrice);
@@ -267,7 +261,7 @@ function drawReceipt(sale: ReceiptSale, store: StoreSettings | undefined, paper:
 
   if (store?.phone) {
     y += px(12);
-    text(store.phone, width / 2, 'center', 30, 800);
+    text(store.phone, width / 2, 'center', 27, 800);
     y += px(44);
   }
   if (totals.socialUrl) {

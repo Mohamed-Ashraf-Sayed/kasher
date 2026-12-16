@@ -117,8 +117,14 @@ export function Receipt({ sale, store }: { sale: ReceiptSale; store: StoreSettin
         <dl className="min-w-0 flex-1 space-y-1">
           <div className="flex gap-2">
             <dt className="w-14 shrink-0 font-semibold">التاريخ</dt>
-            <dd className="num min-w-0 whitespace-nowrap">
-              {receiptStamp(sale.createdAt).half} <bdo dir="ltr">{receiptStamp(sale.createdAt).stamp}</bdo>
+            {/* Time and date wrap as two pieces on a narrow roll instead of running into the invoice number. */}
+            <dd className="num flex min-w-0 flex-wrap gap-x-1.5">
+              <span className="whitespace-nowrap">
+                {receiptStamp(sale.createdAt).half} <bdo dir="ltr">{receiptStamp(sale.createdAt).stamp.split(' ')[1]}</bdo>
+              </span>
+              <bdo dir="ltr" className="whitespace-nowrap">
+                {receiptStamp(sale.createdAt).stamp.split(' ')[0]}
+              </bdo>
             </dd>
           </div>
           <Meta label="العميل" value={totals.customer} />
@@ -142,8 +148,8 @@ export function Receipt({ sale, store }: { sale: ReceiptSale; store: StoreSettin
 
       <table className="mt-4 w-full border-collapse">
         <thead>
-          {/* Grey, as the shop's printed invoices have it: the thermal printer turns it into a dotted band. */}
-          <tr className="bg-[#c4c4c4] text-[12.5px] font-bold text-black print:[-webkit-print-color-adjust:exact] print:[print-color-adjust:exact]">
+          {/* Solid black with white labels: a grey band comes out of the shop's printer as black blotches round each word. */}
+          <tr className="bg-black text-[12.5px] font-bold text-white print:[-webkit-print-color-adjust:exact] print:[print-color-adjust:exact]">
             <th className="px-2 py-1.5 text-start">الصنف</th>
             <th className="w-10 py-1.5 text-center">الكمية</th>
             <th className="w-14 py-1.5 text-center">السعر</th>
@@ -217,8 +223,8 @@ export function Receipt({ sale, store }: { sale: ReceiptSale; store: StoreSettin
       )}
 
       {store?.phone && (
-        <p className="mt-4 flex items-center justify-center gap-2 text-[17px] font-bold">
-          <span dir="ltr" className="num">{store.phone}</span>
+        <p className="mt-4 flex items-center justify-center gap-1.5 text-[15px] font-bold">
+          <span dir="ltr" className="num whitespace-nowrap">{store.phone}</span>
           <WhatsAppMark />
         </p>
       )}
