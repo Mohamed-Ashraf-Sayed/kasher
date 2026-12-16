@@ -50,7 +50,9 @@ if (lanAllowed && !process.env.PUBLIC_API_URL) {
     const host = req.get('host');
     if (!host || /^(localhost|127\.0\.0\.1)(:|$)/.test(host)) return next();
     const json = res.json.bind(res);
-    res.json = (body) => json(JSON.parse(JSON.stringify(body ?? null).replace(/http:\/\/localhost:\d+\/uploads\//g, `${req.protocol}://${host}/uploads/`)));
+    // The same goes for the local trial store's pictures (127.0.0.1:8188): same machine, its own port.
+    const machine = host.replace(/:\d+$/, '');
+    res.json = (body) => json(JSON.parse(JSON.stringify(body ?? null).replace(/http:\/\/(?:localhost|127\.0\.0\.1):(\d+)\/(uploads|wp-content)\//g, (_, port, folder) => `${req.protocol}://${machine}:${port}/${folder}/`)));
     next();
   });
 }
