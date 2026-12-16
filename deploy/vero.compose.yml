@@ -79,6 +79,8 @@ services:
         define('WP_HOME', 'https://${DOMAIN}');
         define('WP_SITEURL', 'https://${DOMAIN}');
         define('FORCE_SSL_ADMIN', true);
+        define('VERO_API_URL', 'https://${DOMAIN}');
+        define('VERO_API_KEY', '${VERO_API_KEY}');
         if (!empty($$_SERVER['HTTP_X_FORWARDED_PROTO']) && $$_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https') { $$_SERVER['HTTPS'] = 'on'; }
         define('WP_ENVIRONMENT_TYPE', 'staging');
     volumes:
@@ -97,10 +99,15 @@ services:
       WORDPRESS_DB_NAME: wordpress
       WORDPRESS_DB_USER: wordpress
       WORDPRESS_DB_PASSWORD: ${WP_DB_PASSWORD}
+      VERO_API_KEY: ${VERO_API_KEY}
+      WOO_CONSUMER_KEY: ${WOO_CONSUMER_KEY}
+      WOO_CONSUMER_SECRET: ${WOO_CONSUMER_SECRET}
       WORDPRESS_CONFIG_EXTRA: |
         define('WP_HOME', 'https://${DOMAIN}');
         define('WP_SITEURL', 'https://${DOMAIN}');
         define('FORCE_SSL_ADMIN', true);
+        define('VERO_API_URL', 'https://${DOMAIN}');
+        define('VERO_API_KEY', '${VERO_API_KEY}');
         if (!empty($$_SERVER['HTTP_X_FORWARDED_PROTO']) && $$_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https') { $$_SERVER['HTTPS'] = 'on'; }
     volumes:
       - wpfiles:/var/www/html
