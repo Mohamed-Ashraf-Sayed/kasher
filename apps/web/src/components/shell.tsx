@@ -2,7 +2,7 @@
 
 import { rememberInvoice } from '@/lib/invoice-links';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import useSWR from 'swr';
@@ -36,7 +36,7 @@ import {
   Users,
   Wallet,
   type LucideIcon, BookmarkCheck, Landmark, Award, Coins, Undo2 } from 'lucide-react';
-import { api, fetcher, session } from '@/lib/api';
+import { api, appUrl, fetcher, session } from '@/lib/api';
 import { roleLabels, type Capability, type User } from '@/lib/types';
 import { BrandMark, ToastProvider, Wordmark, cx } from './ui';
 import { OfflineSupport } from './offline';
@@ -131,7 +131,6 @@ export const navGroups: { title: string | null; items: NavItem[] }[] = [
 
 
 export function Shell({ children }: { children: ReactNode }) {
-  const router = useRouter();
   const pathname = usePathname();
   const [user, setUser] = useState<User>(guest);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -141,7 +140,7 @@ export function Shell({ children }: { children: ReactNode }) {
     const saved = session.user();
     if (!saved || !session.token()) {
       rememberInvoice();
-      router.replace('/login');
+      window.location.replace(appUrl('/login'));
       return;
     }
     setUser({ ...saved, capabilities: saved.capabilities ?? [] });
@@ -152,7 +151,7 @@ export function Shell({ children }: { children: ReactNode }) {
         setUser(current);
       })
       .catch(() => {});
-  }, [router]);
+  }, []);
 
   // Ctrl/⌘ + K opens search from anywhere.
   useEffect(() => {
@@ -179,7 +178,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const signOut = () => {
     session.clear();
-    router.replace('/login');
+    window.location.replace(appUrl('/login'));
   };
 
   const current = items.find((item) => isActive(item.href));

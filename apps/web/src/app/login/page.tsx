@@ -1,17 +1,15 @@
 'use client';
 
 import { readInvoiceLink } from '@/lib/invoice-links';
-import { useRouter } from 'next/navigation';
 import useSWR from 'swr';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Eye, EyeOff, PackageCheck, ScanBarcode, Shirt } from 'lucide-react';
-import { api, fetcher, session } from '@/lib/api';
+import { api, appUrl, fetcher, session } from '@/lib/api';
 import { roleLabels, type Role, type User } from '@/lib/types';
 import { BrandMark, Button, ErrorNote, Field, Input, Wordmark } from '@/components/ui';
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -36,11 +34,12 @@ export default function LoginPage() {
       const pending = sessionStorage.getItem('vero.invoice');
       sessionStorage.removeItem('vero.invoice');
       if (pending && /^\/sales\?invoice=\d+(&return=[\w-]+)?$/.test(pending) && readInvoiceLink(window.location.origin + pending) && user.capabilities.includes('sell')) {
-        router.replace(pending);
+        window.location.replace(appUrl(pending));
         return;
       }
       // Land each role where its day starts.
-      router.replace(user.capabilities.includes('reports') ? '/' : user.capabilities.includes('sell') ? '/pos' : '/products');
+      const destination = user.capabilities.includes('reports') ? '/' : user.capabilities.includes('sell') ? '/pos' : '/products';
+      window.location.replace(appUrl(destination));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'تعذّر تسجيل الدخول');
       setBusy(false);

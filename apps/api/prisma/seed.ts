@@ -10,10 +10,10 @@ import { addDemoLoyalty } from './demo-loyalty.js';
 
 // Demo accounts for local development only. Change them before going live.
 const DEMO_USERS = [
-  { name: 'شريف', email: 'admin@vero.test', password: 'vero-admin-2026', role: 'ADMIN' as const },
-  { name: 'منة', email: 'cashier@vero.test', password: 'vero-cashier-2026', role: 'CASHIER' as const },
+  { name: 'شريف', email: process.env.VERO_ADMIN_EMAIL ?? 'admin@vero.test', password: process.env.VERO_ADMIN_PASSWORD ?? 'vero-admin-2026', role: 'ADMIN' as const },
+  { name: 'منة', email: process.env.VERO_CASHIER_EMAIL ?? 'cashier@vero.test', password: process.env.VERO_CASHIER_PASSWORD ?? 'vero-cashier-2026', role: 'CASHIER' as const },
   // Stocktake account: counts and edits stock, never sees cost prices.
-  { name: 'مسؤول الجرد', email: 'stock@vero.test', password: 'Gard-b878a1', role: 'STOCK' as const },
+  { name: 'مسؤول الجرد', email: process.env.VERO_STOCK_EMAIL ?? 'stock@vero.test', password: process.env.VERO_STOCK_PASSWORD ?? 'Gard-b878a1', role: 'STOCK' as const },
 ];
 
 const COLORS: Record<string, string> = {

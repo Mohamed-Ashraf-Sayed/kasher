@@ -8,6 +8,7 @@ const lanAddresses = Object.values(networkInterfaces())
   .map((address) => address!.address);
 
 const nextConfig: NextConfig = {
+  ...(process.env.NEXT_BASE_PATH ? { basePath: process.env.NEXT_BASE_PATH } : {}),
   allowedDevOrigins: lanAddresses,
   // The browser tests build into their own folder so they never disturb a running dev server.
   distDir: process.env.NEXT_DIST_DIR ?? '.next',

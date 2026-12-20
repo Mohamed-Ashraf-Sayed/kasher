@@ -4,9 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { kindOf, sectionOf } from '@/lib/categories';
 import useSWR from 'swr';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { ArrowRight, Award, CloudOff, Delete, FilePlus2, LayoutDashboard, Layers, LogOut, Minus, Percent, Plus, Printer, RefreshCw, ScanBarcode, ShoppingBag, Split, Store, Trash2, Truck, Undo2, BadgeCheck, Ticket, UserRound } from 'lucide-react';
-import { ApiError, api, fetcher, session } from '@/lib/api';
+import { ApiError, api, appUrl, fetcher, session } from '@/lib/api';
 import { QUEUE_EVENT, flushQueue, offlineQueue, type QueuedSale } from '@/lib/offline';
 import { printReceipt, printerSettings, printRoll } from '@/lib/printer';
 import { cleanScan, isScanEnd, scannerSettings } from '@/lib/devices';
@@ -1098,7 +1097,6 @@ function ReturnFinder({ onClose, onChanged }: { onClose: () => void; onChanged: 
 /** The section a model sits in: its classification's parent, or the classification itself when it has none. */
 
 function PosBar({ cashier, shiftOpen, openCount, canPark, onNew, onOpenList, onReturn }: { cashier: string; shiftOpen: boolean | null; openCount: number; canPark: boolean; onNew: () => void; onOpenList: () => void; onReturn: () => void }) {
-  const router = useRouter();
   const [clock, setClock] = useState('');
   useEffect(() => {
     const tick = () => setClock(new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' }).format(new Date()));
@@ -1146,7 +1144,7 @@ function PosBar({ cashier, shiftOpen, openCount, canPark, onNew, onOpenList, onR
           title="تسجيل الخروج"
           onClick={() => {
             session.clear();
-            router.replace('/login');
+            window.location.replace(appUrl('/login'));
           }}
           className="flex size-9 shrink-0 items-center justify-center rounded-tag text-white/70 hover:bg-white/10 hover:text-white"
         >

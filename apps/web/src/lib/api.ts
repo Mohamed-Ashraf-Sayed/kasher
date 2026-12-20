@@ -3,6 +3,7 @@ import { rememberInvoice } from '@/lib/invoice-links';
 // so the system works from localhost and from another device on the shop's network alike.
 export const API_URL =
   process.env.NEXT_PUBLIC_API_URL ?? (typeof window === 'undefined' ? 'http://localhost:4000' : `${window.location.protocol}//${window.location.hostname}:4000`);
+export const appUrl = (path: string) => `${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}${path.startsWith('/') ? path : `/${path}`}`;
 const TOKEN_KEY = 'vero.token';
 const USER_KEY = 'vero.user';
 
@@ -50,7 +51,7 @@ export async function api<T>(path: string, options: { method?: string; body?: un
   if (response.status === 401 && !path.startsWith('/auth/login')) {
     session.clear();
     rememberInvoice();
-    window.location.assign('/login');
+    window.location.assign(appUrl('/login'));
   }
   if (response.status === 204) return undefined as T;
   const data = await response.json().catch(() => ({}));
