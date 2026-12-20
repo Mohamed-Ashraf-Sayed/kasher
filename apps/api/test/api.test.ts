@@ -238,8 +238,10 @@ describe('البيع والوردية', () => {
   });
 
   it('تحديث تليفون وسياسة الإيصال القديم مع الاحتفاظ بباقي الإعدادات', async () => {
-    await setSetting('store', { name: 'VERO', phone: 'old', receiptNote: 'سياسة قديمة', address: 'عنوان المحل', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0, monthlyTarget: 100000 });
+    await setSetting('store', { name: 'FERO STORE | فيرو ستور', receiptTitle: 'FERO STORE', phone: 'old', receiptNote: 'سياسة قديمة', address: 'عنوان المحل', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0, monthlyTarget: 100000 });
     const store = (await call(admin, '/api/settings/store')).data;
+    assert.equal(store.name, 'VERO');
+    assert.equal(store.receiptTitle, 'VERO');
     assert.equal(store.phone, '01006000675');
     assert.equal(store.receiptNote, 'الاستبدال والاسترجاع خلال 14 يومًا');
     assert.equal(store.address, 'عنوان المحل');

@@ -7,8 +7,8 @@ import './globals.css';
 const plex = IBM_Plex_Sans_Arabic({ variable: '--font-ui', subsets: ['arabic', 'latin'], weight: ['400', '500', '600', '700'] });
 
 export const metadata: Metadata = {
-  title: 'FERO STORE | فيرو ستور',
-  description: 'نظام الكاشير والمخزون وطلبات الأونلاين لمحل فيرو ستور',
+  title: 'VERO',
+  description: 'نظام الكاشير والمخزون وطلبات الأونلاين لمحل VERO',
 };
 
 // In development there must be no service worker: one left behind by an earlier production run on this

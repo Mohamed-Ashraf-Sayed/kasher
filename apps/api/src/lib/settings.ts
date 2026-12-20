@@ -110,12 +110,12 @@ export interface TryOnSettings {
 }
 
 const defaults = {
-  store: { name: 'FERO STORE | فيرو ستور', phone: '01006000675', receiptNote: 'الاستبدال والاسترجاع خلال 14 يومًا', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0, monthlyTarget: 100000, fastSellPieces: 5, lowModelPieces: 5, staleDays: 15 } as StoreSettings,
+  store: { name: 'VERO', phone: '01006000675', receiptNote: 'الاستبدال والاسترجاع خلال 14 يومًا', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0, monthlyTarget: 100000, fastSellPieces: 5, lowModelPieces: 5, staleDays: 15 } as StoreSettings,
   permissions: { cashierMaxDiscountPercent: 10, cashierCanRefund: true, cashierCanCancelOrders: false } as PermissionSettings,
   returns: { exchangeDays: 14, refundAllowed: true, refundDays: 14, discountedReturnable: true } as ReturnSettings,
   messages: {
-    shipped: 'أهلاً {name}، طلبك رقم {number} من فيرو ستور خرج مع {carrier}. رقم التتبع: {tracking}. الإجمالي {total} ج.م.',
-    delivered: 'أهلاً {name}، نتمنى طلبك من فيرو ستور يكون عجبك. لو محتاج استبدال أو استرجاع كلّمنا خلال فترة المرتجع.',
+    shipped: 'أهلاً {name}، طلبك رقم {number} من VERO خرج مع {carrier}. رقم التتبع: {tracking}. الإجمالي {total} ج.م.',
+    delivered: 'أهلاً {name}، نتمنى طلبك من VERO يكون عجبك. لو محتاج استبدال أو استرجاع كلّمنا خلال فترة المرتجع.',
   } as MessageSettings,
   loyalty: {
     enabled: false,
@@ -145,7 +145,20 @@ export async function getSetting<K extends SettingKey>(key: K): Promise<(typeof 
   const updated = key === 'store' && !saved.receiptRevision
     ? { phone: defaults.store.phone, receiptNote: defaults.store.receiptNote }
     : {};
-  return { ...defaults[key], ...saved, ...updated };
+  const result = { ...defaults[key], ...saved, ...updated };
+  if (key === 'store') {
+    const store = result as StoreSettings;
+    const oldBrand = /^(?:[FV]ERO(?: STORE)?(?: *\| *فيرو ستور)?|فيرو ستور)$/i;
+    if (oldBrand.test(store.name?.trim())) store.name = 'VERO';
+    if (store.receiptTitle && oldBrand.test(store.receiptTitle.trim())) store.receiptTitle = 'VERO';
+  }
+  if (key === 'messages') {
+    const messages = result as typeof defaults.messages;
+    for (const field of ['shipped', 'delivered'] as const) {
+      messages[field] = messages[field].replace(/FERO STORE|فيرو ستور/gi, 'VERO');
+    }
+  }
+  return result;
 }
 
 export async function setSetting<K extends SettingKey>(key: K, value: (typeof defaults)[K]) {

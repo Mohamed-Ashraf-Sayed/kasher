@@ -50,7 +50,7 @@ export const labelDefaults: LabelSettings = {
   size: '50x25',
   width: 50,
   height: 25,
-  brand: 'FERO STORE',
+  brand: 'VERO',
   showBrand: true,
   showPrice: true,
   showName: true,
@@ -103,7 +103,7 @@ function write(key: string, value: unknown) {
 export function labelSettings(): LabelSettings {
   const saved = read(LABEL_KEY, labelDefaults);
   // Stickers set up under the shop's earlier name follow the rename.
-  if (saved.brand === 'VERO') saved.brand = labelDefaults.brand;
+  if (/^FERO(?: STORE)?$/i.test(saved.brand)) saved.brand = labelDefaults.brand;
   // The first version of this setting called a quarter turn «tall».
   if ((saved.turn as string) === 'tall') saved.turn = 'right';
   try {

@@ -1,5 +1,9 @@
 <?php
 defined('ABSPATH') || exit;
+// Older installs still use the original name in their WordPress options.
+add_filter('option_blogname', static function($name){
+    return preg_match('/^(?:[FV]ERO(?: STORE)?(?: *\| *فيرو ستور)?|فيرو ستور)$/iu',trim($name)) ? 'VERO' : $name;
+});
 add_action('after_setup_theme',static function(){
     add_theme_support('title-tag');
     add_theme_support('post-thumbnails');

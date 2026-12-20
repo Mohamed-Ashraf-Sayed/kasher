@@ -111,8 +111,7 @@ export function ShiftReportModal({ shift, onClose }: { shift: ShiftSummary; onCl
       <div id="receipt" className="mx-auto max-w-xs bg-canvas px-5 pt-5 text-sm shadow-lift">
       {/* On a roll the browser's own margins cost 2 cm of an 8 cm paper and cut the side off; none also drops its header and footer lines. */}
       <style>{'@page { margin: 0; }'}</style>
-        <p dir="ltr" className="text-center font-display text-2xl font-bold tracking-[0.1em]">FERO STORE</p>
-        <p className="text-center font-semibold">فيرو ستور</p>
+        <p dir="ltr" className="text-center font-display text-2xl font-bold tracking-[0.1em]">VERO</p>
         <p className="mt-1 text-center text-muted">
           تقفيل وردية <span dir="ltr" className="num">{shiftNumber(shift.seq)}</span> — {shift.cashier}
         </p>

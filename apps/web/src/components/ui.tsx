@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, ComponentType, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
+import { BRAND } from '@/lib/format';
 import { Check, LoaderCircle, Search, TriangleAlert, X } from 'lucide-react';
 
 const cx = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(' ');
@@ -348,7 +349,7 @@ export function useAction() {
 
 /** The shop's wordmark. One place, so the brand is drawn the same everywhere. */
 export function Wordmark({ className }: { className?: string }) {
-  return <span dir="ltr" className={cx('font-bold tracking-[0.14em] whitespace-nowrap', className)}>FERO STORE</span>;
+  return <span dir="ltr" className={cx('font-black tracking-[0.08em] whitespace-nowrap', className)}>{BRAND}</span>;
 }
 
 /** The mark used beside the wordmark and as the app icon: the V cut like a collar, ink on white or white on ink. */

@@ -48,8 +48,8 @@ printAgentHelperRouter.get('/print-agent/helper.cmd', (req, res) => {
   // Fetches the helper from the server each time it starts, so it is always the current one; retries until the server answers.
   const launcher = [
     '@echo off',
-    'if not "%~1"=="min" (start "FERO STORE Print" /min "%~f0" min & exit /b)',
-    'title FERO STORE Print',
+    'if not "%~1"=="min" (start "VERO Print" /min "%~f0" min & exit /b)',
+    'title VERO Print',
     ':again',
     `powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol='Tls12'; iex ((New-Object Net.WebClient).DownloadString('${url}'))"`,
     'timeout /t 15 /nobreak >nul',
@@ -150,7 +150,7 @@ if (-not $created) { Write-Host 'The print helper is already running on this com
 if (-not $env:FERO_TEST_PRINTERS) {
   try {
     $startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'fero-print.cmd'
-    $lines = @('@echo off', 'if not "%~1"=="min" (start "FERO STORE Print" /min "%~f0" min & exit /b)', 'title FERO STORE Print', ':again',
+    $lines = @('@echo off', 'if not "%~1"=="min" (start "VERO Print" /min "%~f0" min & exit /b)', 'title VERO Print', ':again',
       ('powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=''Tls12''; iex ((New-Object Net.WebClient).DownloadString(''' + $Api + '/helper.ps1?key=' + $Key + '''))"'),
       'timeout /t 15 /nobreak >nul', 'goto again')
     [IO.File]::WriteAllLines($startup, $lines, [Text.Encoding]::ASCII)
@@ -177,7 +177,7 @@ public static class FeroRawPrint {
     IntPtr handle;
     if (!OpenPrinter(printer, out handle, IntPtr.Zero)) throw new Exception("printer not found: " + printer);
     try {
-      DOCINFO info = new DOCINFO(); info.pDocName = "FERO STORE"; info.pDataType = "RAW";
+      DOCINFO info = new DOCINFO(); info.pDocName = "VERO"; info.pDataType = "RAW";
       if (StartDocPrinter(handle, 1, info) == 0) throw new Exception("the printer refused the job (" + Marshal.GetLastWin32Error() + ")");
       try {
         StartPagePrinter(handle);
@@ -214,7 +214,7 @@ function Invoke-Fero([string]$Path, $Body, [int]$TimeoutMs) {
   } finally { $response.Close() }
 }
 
-Write-Host 'FERO STORE print helper. Keep this window open (it can stay minimized).'
+Write-Host 'VERO print helper. Keep this window open (it can stay minimized).'
 Write-Host "Server: $Api"
 $connected = $false
 while ($true) {

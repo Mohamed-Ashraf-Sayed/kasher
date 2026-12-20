@@ -76,9 +76,8 @@ export function newId(): string {
 }
 
 /** The shop's name: Latin for the wordmark, Arabic under it. Settings hold both as "LATIN | عربي". */
-export const BRAND = 'FERO STORE';
-export const BRAND_AR = 'فيرو ستور';
-export const SHOP_NAME = `${BRAND} | ${BRAND_AR}`;
+export const BRAND = 'VERO';
+export const SHOP_NAME = BRAND;
 
 /** Split a shop name written as "LATIN | عربي" into its headline and the line under it. */
 export function shopNameParts(name?: string | null): [string, string] {

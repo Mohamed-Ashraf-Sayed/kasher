@@ -279,7 +279,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   <BrandMark className="size-8" />
                   <Wordmark className="text-sm text-ink" />
                 </span>
-                <p className="hidden text-[17px] font-bold text-ink lg:block" aria-hidden>{current?.label ?? 'FERO STORE'}</p>
+                <p className="hidden text-[17px] font-bold text-ink lg:block" aria-hidden>{current?.label ?? 'VERO'}</p>
                 <button
                   type="button"
                   onClick={() => setSearching(true)}
