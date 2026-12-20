@@ -237,6 +237,14 @@ describe('البيع والوردية', () => {
     assert.equal((await call(cashier, '/api/coupons/check', { code: 'TEN', subtotal: 800 })).status, 400, 'الكوبون خلص عدد مراته');
   });
 
+  it('تحديث تليفون وسياسة الإيصال القديم مع الاحتفاظ بباقي الإعدادات', async () => {
+    await setSetting('store', { name: 'VERO', phone: 'old', receiptNote: 'سياسة قديمة', address: 'عنوان المحل', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0, monthlyTarget: 100000 });
+    const store = (await call(admin, '/api/settings/store')).data;
+    assert.equal(store.phone, '01006000675');
+    assert.equal(store.receiptNote, 'الاستبدال والاسترجاع خلال 14 يومًا');
+    assert.equal(store.address, 'عنوان المحل');
+  });
+
   it('ضريبة القيمة المضافة بتتحسب من جوه السعر', async () => {
     await setSetting('store', { name: 'VERO', phone: '', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '123-456-789', vatPercent: 14, monthlyTarget: 100000 });
     const sale = await call(cashier, '/api/sales', { items: [{ variantId: model.M.id, quantity: 1 }], paymentMethod: 'CARD' });
@@ -1150,6 +1158,8 @@ describe('الأصناف والولاء والعمولات والتقارير', 
     assert.equal(byTransfer.status, 201);
     assert.deepEqual([byTransfer.data.credit, Number(byTransfer.data.sale.total), byTransfer.data.refundDue], [500, 0, 200]);
     const took = byTransfer.data.sale.tookBack;
+    assert.equal(took.sale.createdAt, first.createdAt);
+    assert.ok(Date.parse(took.createdAt) >= Date.parse(first.createdAt));
     assert.deepEqual([Number(took.amount), took.method, took.sale.seq, took.pieces], [200, 'INSTAPAY', first.seq, 1]);
     assert.deepEqual(took.items, [{ name: 'موديل EX-DEAR', color: 'أسود', size: 'M', quantity: 1, value: 500 }]);
 
@@ -1187,7 +1197,13 @@ describe('الأصناف والولاء والعمولات والتقارير', 
     const cashAfterSale = await drawer();
     assert.equal(cashAfterSale, cashBefore + Number(sold.data.total));
 
-    const back = await call(cashier, `/api/sales/${sold.data.id}/return`, { items: [{ itemId: lineM.id, quantity: 1 }], reason: 'المقاس غير مناسب' });
+    const duplicate = await call(cashier, `/api/sales/${sold.data.id}/return`, { items: Array(2).fill({ itemId: lineM.id, quantity: 1 }) });
+    assert.equal(duplicate.status, 400);
+    assert.equal(await drawer(), cashAfterSale);
+    const submit = () => call(cashier, `/api/sales/${sold.data.id}/return`, { items: [{ itemId: lineM.id, quantity: 1 }], reason: 'المقاس غير مناسب' });
+    const results = await Promise.all([submit(), submit()]);
+    assert.deepEqual(results.map(r => r.status).sort(), [200, 400]);
+    const back = results.find(r => r.status === 200)!;
     assert.equal(back.status, 200);
     assert.equal(await stock(model.M.id), before.M, 'القطعة المرتجعة رجعت للمخزون');
     assert.equal(await stock(model.L.id), before.L - 1, 'الصنف التاني فضل مبيوع');
@@ -1195,6 +1211,14 @@ describe('الأصناف والولاء والعمولات والتقارير', 
     assert.equal(cashAfterReturn, cashAfterSale - Number(lineM.unitPrice), 'قيمة المرتجع اتخصمت من الدرج');
 
     const record = await prisma.saleReturn.findFirstOrThrow({ where: { saleId: sold.data.id } });
+    assert.equal(back.data.returnId, record.id);
+    const link = `/api/sales/invoice/${sold.data.seq}`;
+    assert.equal((await call(null, link)).status, 401);
+    const invoice = await call(cashier, link);
+    assert.equal(invoice.data.id, sold.data.id);
+    assert.equal(invoice.data.returns[0].id, record.id);
+    assert.equal(invoice.data.returns[0].items[0].size, 'M');
+    assert.equal(invoice.data.returns[0].createdAt, record.createdAt.toISOString());
     assert.equal(record.reason, 'المقاس غير مناسب');
     assert.equal(record.pieces, 1);
     assert.equal(Number(record.amount), Number(lineM.unitPrice));

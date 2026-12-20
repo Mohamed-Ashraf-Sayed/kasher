@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { readInvoiceLink } from '@/lib/invoice-links';
+import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { api, fetcher } from '@/lib/api';
 import { egp, formatDateTime, num, paymentLabels, saleNumber, sum } from '@/lib/format';
@@ -30,8 +31,9 @@ export function returnBlocks(sale: Sale, terms: ReturnSettings | undefined, pick
 const REASONS = ['المقاس غير مناسب', 'عيب في القطعة', 'اللون مختلف عن المطلوب', 'العميل غيّر رأيه', 'سبب آخر'];
 
 /** One invoice: its pieces, and taking some of them back for money or for other pieces. */
-export function SaleModal({ sale, onClose, onChanged }: { sale: Sale; onClose: () => void; onChanged: () => void }) {
+export function SaleModal({ sale, onClose, onChanged, returnId }: { returnId?: string; sale: Sale; onClose: () => void; onChanged: () => void }) {
   const { busy, run } = useAction();
+  const [returned, setReturned] = useState(() => returnId ? sale.returns?.find((entry) => entry.id === returnId) : undefined);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const items = Object.entries(quantities).filter(([, quantity]) => quantity > 0).map(([itemId, quantity]) => ({ itemId, quantity }));
   // A discounted invoice refunds what was actually paid for each piece.
@@ -59,12 +61,32 @@ export function SaleModal({ sale, onClose, onChanged }: { sale: Sale; onClose: (
   const setPicked = (id: string, quantity: number) => setQuantities({ ...quantities, [id]: quantity });
 
   async function returnItems() {
-    if (await run(() => api(`/sales/${sale.id}/return`, { body: { items, reason, method: refundBy } }), `رجعت ${num(pieces)} قطعة للمخزون واتخصم ${egp(refund)} من ${refundBy === 'CASH' ? 'الدرج' : paymentLabels[refundBy]}`)) {
+    const updated = await run(() => api<Sale & { returnId: string }>(`/sales/${sale.id}/return`, { body: { items, reason, method: refundBy } }), `رجعت ${num(pieces)} قطعة للمخزون واتخصم ${egp(refund)} من ${refundBy === 'CASH' ? 'الدرج' : paymentLabels[refundBy]}`);
+    if (updated) {
+      setReturned(updated.returns?.find((entry) => entry.id === updated.returnId));
       setQuantities({});
       setReasonKind('');
       setReasonNote('');
       onChanged();
     }
+  }
+
+  if (returned) {
+    const receipt = { ...sale, returnEntry: returned };
+    const print = () => {
+      if (!printerSettings().enabled) return printRoll();
+      printReceipt(receipt, store, false).catch((error) => notify(error instanceof Error ? error.message : 'الطابعة لا ترد', 'error'));
+    };
+    return (
+      <Modal title="فاتورة مرتجع" onClose={onClose} footer={
+        <>
+          <Button onClick={print}><Printer className="size-4" />طباعة المرتجع</Button>
+          <Button variant="primary" onClick={onClose}>تم</Button>
+        </>
+      }>
+        <Receipt sale={receipt} store={store} />
+      </Modal>
+    );
   }
 
   if (exchanged) {
@@ -140,6 +162,7 @@ export function SaleModal({ sale, onClose, onChanged }: { sale: Sale; onClose: (
           <p className="font-semibold text-ink">
             فاتورة استبدال من فاتورة <span dir="ltr" className="num">{saleNumber(sale.tookBack.sale.seq)}</span>
           </p>
+          {sale.tookBack.sale.createdAt && <p>تاريخ الشراء الأصلي {formatDateTime(sale.tookBack.sale.createdAt)}</p>}
           <ul className="mt-1 text-muted">
             {(sale.tookBack.items ?? []).map((piece, index) => (
               <li key={index} className="flex justify-between gap-3">
@@ -254,8 +277,9 @@ export function SaleModal({ sale, onClose, onChanged }: { sale: Sale; onClose: (
           <p className="mb-1 font-semibold">مرتجعات سابقة على الفاتورة</p>
           <ul className="space-y-1 text-muted">
             {sale.returns.map((entry) => (
-              <li key={entry.id} className="flex justify-between gap-3">
-                <span className="min-w-0 truncate">
+              <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-line py-2">
+                <Button size="sm" onClick={() => setReturned(entry)}>عرض المرتجع وطباعته</Button>
+                <span>
                   {formatDateTime(entry.createdAt)}
                   {entry.pieces > 0 && <> — <span className="num">{num(entry.pieces)}</span> قطعة</>}
                   {entry.reason && <> — {entry.reason}</>}
@@ -283,4 +307,34 @@ export function SaleModal({ sale, onClose, onChanged }: { sale: Sale; onClose: (
       </dl>
     </Modal>
   );
+}
+
+
+/** Exact lookup, including invoices outside the latest 100 sales. Never fall back to another return. */
+export function ScannedInvoice({ target, close, changed }: {
+  target: NonNullable<ReturnType<typeof readInvoiceLink>>;
+  close: () => void;
+  changed: () => void;
+}) {
+  const { data, error, mutate, isLoading } = useSWR<Sale>(`/sales/invoice/${target.seq}`, fetcher, { shouldRetryOnError: false });
+  if (error || !data || isLoading || (target.returnId && !data.returns?.some((entry) => entry.id === target.returnId))) {
+    return (
+      <Modal title="قراءة الفاتورة" onClose={close}>
+        {error ? error.message : isLoading || !data ? 'جاري التحميل…' : 'المرتجع ده مش مسجل على الفاتورة دي'}
+      </Modal>
+    );
+  }
+  return <SaleModal key={target.returnId ?? data.id} sale={data} returnId={target.returnId ?? undefined}
+    onClose={close} onChanged={() => { mutate(); changed(); }} />;
+}
+
+// Keyboard scanners send a URL character by character. Wait for the complete return ID.
+export function useInvoiceScan(query: string) {
+  const [complete, setComplete] = useState('');
+  useEffect(() => {
+    if (!readInvoiceLink(query)) return;
+    const timer = setTimeout(() => setComplete(query), 300);
+    return () => clearTimeout(timer);
+  }, [query]);
+  return complete === query ? readInvoiceLink(query) : null;
 }

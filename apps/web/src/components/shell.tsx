@@ -1,5 +1,6 @@
 'use client';
 
+import { rememberInvoice } from '@/lib/invoice-links';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useContext, useEffect, useState } from 'react';
@@ -139,6 +140,7 @@ export function Shell({ children }: { children: ReactNode }) {
   useEffect(() => {
     const saved = session.user();
     if (!saved || !session.token()) {
+      rememberInvoice();
       router.replace('/login');
       return;
     }

@@ -36,7 +36,8 @@ settingsRouter.put('/settings/store', requireCan('settings'), async (req, res) =
       staleDays: z.number().int().min(7).max(720).default(15),
     })
     .parse(req.body);
-  await setSetting('store', body);
+  const settings = { ...body, receiptRevision: 1 };
+  await setSetting('store', settings);
   res.json(body);
 });
 

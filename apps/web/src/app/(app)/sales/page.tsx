@@ -1,13 +1,14 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { Receipt, Shirt, Undo2, Wallet } from 'lucide-react';
 import { fetcher } from '@/lib/api';
 import { egp, formatDateTime, num, paymentLabels, saleNumber, sum } from '@/lib/format';
 import type { PaymentMethod, Sale } from '@/lib/types';
 import { Badge, Empty, Loading, PageHeader, SearchField, Select, StatCard, StatGrid, TableCard, cx, table } from '@/components/ui';
-import { SaleModal } from '@/components/sale-return';
+import { readInvoiceLink } from '@/lib/invoice-links';
+import { SaleModal, ScannedInvoice, useInvoiceScan } from '@/components/sale-return';
 
 const statusOf = (sale: Sale) => {
   const pieces = sum(sale.items, (item) => item.quantity);
@@ -17,10 +18,14 @@ const statusOf = (sale: Sale) => {
 };
 
 export default function SalesPage() {
+  const [linked, setLinked] = useState<ReturnType<typeof readInvoiceLink>>(null);
+  useEffect(() => { setLinked(readInvoiceLink(window.location.href)); }, []);
   const [query, setQuery] = useState('');
+  const scan = useInvoiceScan(query);
+  const scanned = linked ?? scan;
   const [method, setMethod] = useState<'ALL' | PaymentMethod>('ALL');
   const [openId, setOpenId] = useState<string | null>(null);
-  const { data: sales, mutate } = useSWR<Sale[]>(`/sales?q=${encodeURIComponent(query.trim())}`, fetcher, { keepPreviousData: true });
+  const { data: sales, mutate } = useSWR<Sale[]>(`/sales?q=${encodeURIComponent(scanned ? '' : query.trim())}`, fetcher, { keepPreviousData: true });
   const open = sales?.find((sale) => sale.id === openId);
   const shown = (sales ?? []).filter((sale) => method === 'ALL' || sale.paymentMethod === method);
 
@@ -104,6 +109,11 @@ export default function SalesPage() {
           </div>
         )}
       </TableCard>
+      {scanned && <ScannedInvoice target={scanned} changed={() => mutate()} close={() => {
+        if (linked) window.history.replaceState(null, '', window.location.pathname);
+        setLinked(null);
+        setQuery('');
+      }} />}
       {open && <SaleModal sale={open} onClose={() => setOpenId(null)} onChanged={() => mutate()} />}
     </div>
   );

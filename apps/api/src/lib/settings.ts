@@ -110,7 +110,7 @@ export interface TryOnSettings {
 }
 
 const defaults = {
-  store: { name: 'FERO STORE | فيرو ستور', phone: '', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0, monthlyTarget: 100000, fastSellPieces: 5, lowModelPieces: 5, staleDays: 15 } as StoreSettings,
+  store: { name: 'FERO STORE | فيرو ستور', phone: '01006000675', receiptNote: 'الاستبدال والاسترجاع خلال 14 يومًا', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0, monthlyTarget: 100000, fastSellPieces: 5, lowModelPieces: 5, staleDays: 15 } as StoreSettings,
   permissions: { cashierMaxDiscountPercent: 10, cashierCanRefund: true, cashierCanCancelOrders: false } as PermissionSettings,
   returns: { exchangeDays: 14, refundAllowed: true, refundDays: 14, discountedReturnable: true } as ReturnSettings,
   messages: {
@@ -140,7 +140,12 @@ type SettingKey = keyof typeof defaults;
 
 export async function getSetting<K extends SettingKey>(key: K): Promise<(typeof defaults)[K]> {
   const row = await prisma.setting.findUnique({ where: { key } });
-  return { ...defaults[key], ...((row?.value as object) ?? {}) };
+  const saved = (row?.value ?? {}) as { receiptRevision?: number };
+  // Upgrade old printed contact/policy without changing any other setting or future edits.
+  const updated = key === 'store' && !saved.receiptRevision
+    ? { phone: defaults.store.phone, receiptNote: defaults.store.receiptNote }
+    : {};
+  return { ...defaults[key], ...saved, ...updated };
 }
 
 export async function setSetting<K extends SettingKey>(key: K, value: (typeof defaults)[K]) {

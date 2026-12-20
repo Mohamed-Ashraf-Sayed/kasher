@@ -131,7 +131,7 @@ async function main() {
   }
   const [admin, cashier] = users;
 
-  await setSetting('store', { name: 'FERO STORE | فيرو ستور', phone: '', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0, monthlyTarget: 100000 });
+  await setSetting('store', { name: 'FERO STORE | فيرو ستور', phone: '01006000675', address: '', returnDays: 14, lowStockThreshold: 2, taxNumber: '', vatPercent: 0, monthlyTarget: 100000 });
 
   const [urgent, jnt] = await Promise.all([
     prisma.carrier.create({ data: { name: 'Urgent', code: 'urgent', adapter: 'URGENT', defaultFee: 65 } }),

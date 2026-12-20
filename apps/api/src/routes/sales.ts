@@ -16,7 +16,7 @@ salesRouter.use(requireAuth);
 salesRouter.use('/sales', requireCan('sell'));
 
 // What a piece cost stays out of every invoice sent to the screen.
-const saleInclude = { items: { omit: { unitCost: true } }, payments: true, returns: { orderBy: { createdAt: 'asc' }, select: { id: true, amount: true, method: true, reason: true, pieces: true, items: true, createdAt: true, exchangeSale: { select: { id: true, seq: true } } } }, tookBack: { select: { id: true, amount: true, method: true, reason: true, pieces: true, items: true, sale: { select: { id: true, seq: true } } } }, cashier: { select: { name: true } }, seller: { select: { name: true } } } as const;
+const saleInclude = { items: { omit: { unitCost: true } }, payments: true, returns: { orderBy: { createdAt: 'asc' }, select: { id: true, amount: true, method: true, reason: true, pieces: true, items: true, createdAt: true, exchangeSale: { select: { id: true, seq: true } } } }, tookBack: { select: { id: true, createdAt: true, amount: true, method: true, reason: true, pieces: true, items: true, sale: { select: { id: true, seq: true, createdAt: true } } } }, cashier: { select: { name: true } }, seller: { select: { name: true } } } as const;
 const itemsSchema = z.array(
   z.object({
     variantId: z.string(),
@@ -193,6 +193,13 @@ salesRouter.post('/sales', async (req, res) => {
   res.status(201).json(sale);
 });
 
+salesRouter.get('/sales/invoice/:seq', async (req, res) => {
+  const seq = z.coerce.number().int().positive().max(2147483647).parse(req.params.seq);
+  const sale = await prisma.sale.findUnique({ where: { seq }, include: saleInclude });
+  if (!sale) throw notFound('الفاتورة');
+  res.json(sale);
+});
+
 salesRouter.get('/sales', async (req, res) => {
   const q = String(req.query.q ?? '').trim();
   const seq = Number(q.replace(/\D/g, ''));
@@ -250,7 +257,12 @@ async function takeBack(tx: Tx, saleId: string, entries: z.infer<typeof returnsS
     if (entry.quantity > item.quantity - item.returnedQty) throw new HttpError(400, `الكمية المرتجعة أكبر من المباع: ${item.name}`);
     value += Number(item.unitPrice) * entry.quantity * paidRatio;
     taken.push({ name: item.name, color: item.color, size: item.size, quantity: entry.quantity, value: money(Number(item.unitPrice) * entry.quantity * paidRatio) });
-    await tx.saleItem.update({ where: { id: item.id }, data: { returnedQty: { increment: entry.quantity } } });
+    // Recheck under the database row lock, including repeated lines in the same request.
+    const changed = await tx.saleItem.updateMany({
+      where: { id: item.id, returnedQty: { lte: item.quantity - entry.quantity } },
+      data: { returnedQty: { increment: entry.quantity } },
+    });
+    if (!changed.count) throw new HttpError(400, `الكمية اتردت قبل كده: ${item.name}`);
     await moveStock(tx, { variantId: item.variantId, delta: entry.quantity, reason: 'SALE_RETURN', refId: sale.id, userId: user.id, note: reason });
   }
   return { sale, value: money(value), taken, pieces: entries.reduce((sum, entry) => sum + entry.quantity, 0) };
@@ -265,9 +277,9 @@ salesRouter.post('/sales/:id/return', async (req, res) => {
     const shift = await requireShift(tx, req.user!.id);
     const { sale: existing, value, pieces, taken } = await takeBack(tx, String(req.params.id), items, req.user!, 'refund', reason);
     // Money goes back the way it came unless the cashier says otherwise.
-    await recordRefund(tx, { sale: existing, amount: value, method: method ?? existing.paymentMethod, shiftId: shift.id, user: req.user!, reason, pieces, items: taken });
+    const returnId = await recordRefund(tx, { sale: existing, amount: value, method: method ?? existing.paymentMethod, shiftId: shift.id, user: req.user!, reason, pieces, items: taken });
     await audit(tx, req.user, 'sale.return', `مرتجع بقيمة ${value} ج.م من فاتورة رقم ${existing.seq}${reason ? ` — السبب: ${reason}` : ''}`);
-    return tx.sale.findUnique({ where: { id: existing.id }, include: saleInclude });
+    return { ...await tx.sale.findUniqueOrThrow({ where: { id: existing.id }, include: saleInclude }), returnId };
   });
   res.json(sale);
 });

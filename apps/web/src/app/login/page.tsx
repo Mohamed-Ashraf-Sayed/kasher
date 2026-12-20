@@ -1,5 +1,6 @@
 'use client';
 
+import { readInvoiceLink } from '@/lib/invoice-links';
 import { useRouter } from 'next/navigation';
 import useSWR from 'swr';
 import { useState } from 'react';
@@ -32,6 +33,12 @@ export default function LoginPage() {
       const { token, user } = await api<{ token: string; user: User }>(path, { body });
       session.clear();
       session.save(token, user);
+      const pending = sessionStorage.getItem('vero.invoice');
+      sessionStorage.removeItem('vero.invoice');
+      if (pending && /^\/sales\?invoice=\d+(&return=[\w-]+)?$/.test(pending) && readInvoiceLink(window.location.origin + pending) && user.capabilities.includes('sell')) {
+        router.replace(pending);
+        return;
+      }
       // Land each role where its day starts.
       router.replace(user.capabilities.includes('reports') ? '/' : user.capabilities.includes('sell') ? '/pos' : '/products');
     } catch (failure) {

@@ -1,7 +1,7 @@
 import { OPEN_DRAWER, concat, receiptJob, toMono } from './escpos';
 import JsBarcode from 'jsbarcode';
 import { agentPrint } from './agent';
-import { num, saleNumber } from './format';
+import { num, paymentLabels, saleNumber } from './format';
 import type { StoreSettings } from './types';
 import { MADAR_SIGNATURE, lineMoney, qrMatrix, receiptHeading, receiptMoney, receiptStamp, receiptTotals, type ReceiptSale } from '@/components/receipt';
 
@@ -99,7 +99,7 @@ function drawReceipt(sale: ReceiptSale, store: StoreSettings | undefined, paper:
   const family = getComputedStyle(document.body).fontFamily;
   const canvas = document.createElement('canvas');
   canvas.width = width;
-  canvas.height = 1500 + sale.items.length * 110;
+  canvas.height = 2200 + sale.items.length * 110 + (sale.returnEntry?.items?.length ?? sale.tookBack?.items?.length ?? 0) * 70;
   const context = canvas.getContext('2d', { willReadFrequently: true })!;
   context.fillStyle = '#fff';
   context.fillRect(0, 0, canvas.width, canvas.height);
@@ -150,129 +150,171 @@ function drawReceipt(sale: ReceiptSale, store: StoreSettings | undefined, paper:
   }
   y += px(8);
 
-  // Who, when and how it was paid on the right; the invoice number as bars on the left.
-  const metaTop = y;
-  const metaRow = (label: string, value: string) => {
-    text(label, right, 'right', 21, 700);
-    text(value, right - px(96), 'right', 21, 400, inner - px(96) - px(170));
-    y += px(32);
-  };
-  // Kept left-to-right, so the date comes before the time as it does on screen.
-  const when = receiptStamp(sale.createdAt);
-  metaRow('التاريخ', `${when.half} \u202A${when.stamp}\u202C`);
-  metaRow('العميل', totals.customer);
-  if (sale.customerPhone) metaRow('الموبايل', sale.customerPhone);
-  metaRow('الكاشير', sale.cashier.name);
-  if (totals.showPayment) metaRow('الدفع', totals.payment);
-  if (sale.seq) {
-    const barcode = document.createElement('canvas');
-    JsBarcode(barcode, saleNumber(sale.seq), { format: 'CODE128', displayValue: false, margin: 0, width: 1, height: px(46) });
-    const barcodeWidth = px(150);
-    context.imageSmoothingEnabled = false;
-    const keep = y;
-    y = metaTop;
-    text(saleNumber(sale.seq), left + barcodeWidth / 2, 'center', 18, 600);
-    y = keep;
-    context.drawImage(barcode, left, metaTop + px(26), barcodeWidth, px(46));
-    y = Math.max(y, metaTop + px(80));
-  }
-
-  // Lines under a solid black header band with white labels.
-  y += px(10);
-  const qtyX = left + px(262);
-  const priceX = left + px(170);
-  const headHeight = px(38);
-  context.fillRect(left, y, inner, headHeight);
-  context.fillStyle = '#fff';
-  y += px(8);
-  text('الصنف', right - px(10), 'right', 20, 800);
-  text('الكمية', qtyX, 'center', 20, 800);
-  text('السعر', priceX, 'center', 20, 800);
-  text('الاجمالي', left + px(10), 'left', 20, 800);
-  context.fillStyle = '#000';
-  y += headHeight - px(8) + px(10);
-  for (const item of sale.items) {
-    const unit = Number(item.listPrice ?? item.unitPrice);
-    text(item.name, right - px(10), 'right', 21, 600, inner - px(320));
-    text(String(item.quantity), qtyX, 'center', 21);
-    text(lineMoney(unit), priceX, 'center', 21);
-    text(lineMoney(unit * item.quantity), left + px(10), 'left', 21, 600);
-    y += px(30);
-    text(`${item.color} / ${item.size}`, right - px(10), 'right', 17, 400, inner - px(320));
-    y += px(28);
-    line(1);
-    y += px(10);
-  }
-
-  // Exchange: the pieces that came back, their value, and where the difference went.
-  if (totals.exchange) {
-    y += px(6);
-    line(2);
-    y += px(10);
-    text(`استبدال من فاتورة ${totals.exchange.from}`, width / 2, 'center', 22, 800);
-    y += px(34);
-    for (const piece of totals.exchange.pieces) {
-      text(`مرتجع: ${piece.name}`, right - px(10), 'right', 19, 600, inner - px(130));
-      text(money(piece.value), left + px(10), 'left', 19, 600);
-      y += px(28);
-      text(`${piece.color} / ${piece.size} × ${piece.quantity}`, right - px(10), 'right', 17, 400, inner - px(130));
-      y += px(28);
-    }
-    text('قيمة المرتجع', right - px(10), 'right', 20, 700);
-    text(money(totals.exchange.credit), left + px(10), 'left', 20, 700);
-    y += px(32);
-    text(totals.exchange.settle, width / 2, 'center', 22, 800);
-    y += px(34);
-    line(2);
-    y += px(8);
-  }
-
-  // The three figures, centred and heavy.
-  y += px(10);
-  for (const [label, value] of [
-    ['إجمالي الفاتورة', totals.listTotal],
-    ['الخصم', totals.discount],
-    ...(totals.usedCredit > 0 ? ([['رصيد المرتجع', -totals.usedCredit]] as const) : []),
-    ['صافي المبلغ', totals.net],
-  ] as const) {
-    text(`${label} : ${value < 0 ? '− ' : ''}${label === 'الخصم' ? lineMoney(Math.abs(value)) : money(Math.abs(value))}`, width / 2, 'center', 30, 800);
-    y += px(44);
-  }
-  if (totals.change > 0) {
-    text(`المدفوع ${money(sale.paid)} — الباقي ${money(totals.change)}`, width / 2, 'center', 19);
-    y += px(30);
-  }
-  if ((sale.pointsEarned ?? 0) > 0) {
-    text(`نقاط اتضافت لحسابك: ${sale.pointsEarned}`, width / 2, 'center', 19);
-    y += px(30);
-  }
-
-  if (Number(sale.vat) > 0) {
-    y += px(4);
-    line(1, true);
-    y += px(10);
-    text(`الأسعار شاملة ضريبة القيمة المضافة ${store?.vatPercent ?? ''}% بقيمة ${money(sale.vat)}`, width / 2, 'center', 17);
-    y += px(26);
-    if (store?.taxNumber) {
-      text(`رقم التسجيل الضريبي ${store.taxNumber}`, width / 2, 'center', 17);
-      y += px(26);
-    }
-  }
-
-  if (store?.phone) {
-    y += px(12);
-    text(store.phone, width / 2, 'center', 27, 800);
-    y += px(44);
-  }
-  if (totals.socialUrl) {
-    text(totals.socialLabel, width / 2, 'center', 28, 800);
-    y += px(42);
-    const cells = qrMatrix(totals.socialUrl);
-    const cell = Math.max(3, Math.floor(px(270) / cells.length));
+  const qr = (url: string) => {
+    const cells = qrMatrix(url);
+    const cell = Math.max(2, Math.floor(px(292) / (cells.length + 8)));
     const side = cell * cells.length;
     const startX = Math.round((width - side) / 2);
-    cells.forEach((cellRow, rowIndex) => cellRow.forEach((dark, columnIndex) => dark && context.fillRect(startX + columnIndex * cell, y + rowIndex * cell, cell, cell)));
-    y += side + px(16);
+    y += cell * 4;
+    cells.forEach((row, i) => row.forEach((dark, j) => {
+      if (dark) context.fillRect(startX + j * cell, y + i * cell, cell, cell);
+    }));
+    y += side + cell * 4;
+  };
+  const { reference } = totals;
+  const entry = sale.returnEntry;
+  if (reference) {
+    text(entry ? 'فاتورة مرتجع' : 'فاتورة استبدال', width / 2, 'center', 32, 800);
+    y += px(44);
+    text(`الفاتورة الأصلية ${reference.number}`, width / 2, 'center', 23, 800);
+    y += px(30);
+    qr(reference.original);
+    context.lineWidth = 2;
+    context.strokeRect(left, y, inner, px(90));
+    y += px(10);
+    text(`تاريخ الشراء الأصلي  \u202A${reference.purchase}\u202C`, width / 2, 'center', 24, 800);
+    y += px(36);
+    text(`${reference.label}  \u202A${reference.date.stamp}\u202C ${reference.date.half}`, width / 2, 'center', 24, 800);
+    y += px(58);
+  }
+  if (entry) {
+    text(`الأصناف المرتجعة (${entry.pieces})`, width / 2, 'center', 25, 800);
+    y += px(36);
+    if (!entry.items?.length) {
+      text('تفاصيل الأصناف غير مسجلة لهذا المرتجع القديم', width / 2, 'center', 19);
+      y += px(30);
+    }
+    for (const item of entry.items ?? []) {
+      text(item.name, right, 'right', 23, 700, inner - px(140));
+      text(money(item.value), left, 'left', 21, 700, px(136));
+      y += px(30);
+      text(`${item.color} / ${item.size} × ${item.quantity}`, right, 'right', 20);
+      y += px(32);
+    }
+    if (reference?.detail) {
+      text(reference.detail, width / 2, 'center', 22, 700);
+      y += px(32);
+    }
+    row('المبلغ المردود', money(entry.amount), 26, 800);
+    if (Number(entry.amount) > 0) row('طريقة الرد', paymentLabels[entry.method]);
+  } else {
+    // Who, when and how it was paid on the right; the invoice number as bars on the left.
+    const metaTop = y;
+    const metaRow = (label: string, value: string) => {
+      text(label, right, 'right', 21, 700);
+      text(value, right - px(96), 'right', 21, 400, inner - px(96) - px(170));
+      y += px(32);
+    };
+    // Kept left-to-right, so the date comes before the time as it does on screen.
+    const when = receiptStamp(sale.createdAt);
+    metaRow('التاريخ', `${when.half} \u202A${when.stamp}\u202C`);
+    metaRow('العميل', totals.customer);
+    if (sale.customerPhone) metaRow('الموبايل', sale.customerPhone);
+    metaRow('الكاشير', sale.cashier.name);
+    if (totals.showPayment) metaRow('الدفع', totals.payment);
+    if (sale.seq) {
+      const barcode = document.createElement('canvas');
+      JsBarcode(barcode, saleNumber(sale.seq), { format: 'CODE128', displayValue: false, margin: 0, width: 1, height: px(46) });
+      const barcodeWidth = px(150);
+      context.imageSmoothingEnabled = false;
+      const keep = y;
+      y = metaTop;
+      text(saleNumber(sale.seq), left + barcodeWidth / 2, 'center', 18, 600);
+      y = keep;
+      context.drawImage(barcode, left, metaTop + px(26), barcodeWidth, px(46));
+      y = Math.max(y, metaTop + px(80));
+    }
+
+    // Lines under a solid black header band with white labels.
+    y += px(10);
+    const qtyX = left + px(262);
+    const priceX = left + px(170);
+    const headHeight = px(38);
+    context.fillRect(left, y, inner, headHeight);
+    context.fillStyle = '#fff';
+    y += px(8);
+    text('الصنف', right - px(10), 'right', 20, 800);
+    text('الكمية', qtyX, 'center', 20, 800);
+    text('السعر', priceX, 'center', 20, 800);
+    text('الاجمالي', left + px(10), 'left', 20, 800);
+    context.fillStyle = '#000';
+    y += headHeight - px(8) + px(10);
+    for (const item of sale.items) {
+      const unit = Number(item.listPrice ?? item.unitPrice);
+      text(item.name, right - px(10), 'right', 21, 600, inner - px(320));
+      text(String(item.quantity), qtyX, 'center', 21);
+      text(lineMoney(unit), priceX, 'center', 21);
+      text(lineMoney(unit * item.quantity), left + px(10), 'left', 21, 600);
+      y += px(30);
+      text(`${item.color} / ${item.size}`, right - px(10), 'right', 17, 400, inner - px(320));
+      y += px(28);
+      line(1);
+      y += px(10);
+    }
+
+    // Exchange: the pieces that came back, their value, and where the difference went.
+    if (totals.exchange) {
+      y += px(6);
+      line(2);
+      y += px(10);
+      text(`استبدال من فاتورة ${totals.exchange.from}`, width / 2, 'center', 22, 800);
+      y += px(34);
+      for (const piece of totals.exchange.pieces) {
+        text(`مرتجع: ${piece.name}`, right - px(10), 'right', 19, 600, inner - px(130));
+        text(money(piece.value), left + px(10), 'left', 19, 600);
+        y += px(28);
+        text(`${piece.color} / ${piece.size} × ${piece.quantity}`, right - px(10), 'right', 17, 400, inner - px(130));
+        y += px(28);
+      }
+      text('قيمة المرتجع', right - px(10), 'right', 20, 700);
+      text(money(totals.exchange.credit), left + px(10), 'left', 20, 700);
+      y += px(32);
+      text(totals.exchange.settle, width / 2, 'center', 22, 800);
+      y += px(34);
+      line(2);
+      y += px(8);
+    }
+
+    // The three figures, centred and heavy.
+    y += px(10);
+    for (const [label, value] of [
+      ['إجمالي الفاتورة', totals.listTotal],
+      ['الخصم', totals.discount],
+      ...(totals.usedCredit > 0 ? ([['رصيد المرتجع', -totals.usedCredit]] as const) : []),
+      ['صافي المبلغ', totals.net],
+    ] as const) {
+      text(`${label} : ${value < 0 ? '− ' : ''}${label === 'الخصم' ? lineMoney(Math.abs(value)) : money(Math.abs(value))}`, width / 2, 'center', 30, 800);
+      y += px(44);
+    }
+    if (totals.change > 0) {
+      text(`المدفوع ${money(sale.paid)} — الباقي ${money(totals.change)}`, width / 2, 'center', 19);
+      y += px(30);
+    }
+    if ((sale.pointsEarned ?? 0) > 0) {
+      text(`نقاط اتضافت لحسابك: ${sale.pointsEarned}`, width / 2, 'center', 19);
+      y += px(30);
+    }
+
+    if (Number(sale.vat) > 0) {
+      y += px(4);
+      line(1, true);
+      y += px(10);
+      text(`الأسعار شاملة ضريبة القيمة المضافة ${store?.vatPercent ?? ''}% بقيمة ${money(sale.vat)}`, width / 2, 'center', 17);
+      y += px(26);
+      if (store?.taxNumber) {
+        text(`رقم التسجيل الضريبي ${store.taxNumber}`, width / 2, 'center', 17);
+        y += px(26);
+      }
+    }
+
+  }
+  y += px(12);
+  text(totals.phone, width / 2, 'center', 27, 800);
+  y += px(44);
+  if (reference || totals.socialUrl) {
+    text(reference ? 'تفاصيل المرتجع' : totals.socialLabel, width / 2, 'center', 28, 800);
+    y += px(42);
+    qr(reference?.returned ?? totals.socialUrl);
   }
   if (!sale.seq) {
     text('الرقم هيتسجّل أول ما الجهاز يتصل بالسيرفر', width / 2, 'center', 18, 600);

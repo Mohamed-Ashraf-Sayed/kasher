@@ -104,7 +104,7 @@ export interface Sale {
   /** Returns taken on this invoice so far, oldest first. */
   returns?: { id: string; amount: string; method: PaymentMethod; reason: string | null; pieces: number; items?: ReturnedPiece[] | null; createdAt: string; exchangeSale?: { id: string; seq: number } | null }[];
   /** On an exchange invoice: what the customer handed back, and the difference refunded to them (zero when none). */
-  tookBack?: { id: string; amount: string; method: PaymentMethod; reason: string | null; pieces: number; items?: ReturnedPiece[] | null; sale: { id: string; seq: number } } | null;
+  tookBack?: { id: string; createdAt: string; amount: string; method: PaymentMethod; reason: string | null; pieces: number; items?: ReturnedPiece[] | null; sale: { id: string; seq: number; createdAt: string } } | null;
   items: SaleItem[];
 }
 

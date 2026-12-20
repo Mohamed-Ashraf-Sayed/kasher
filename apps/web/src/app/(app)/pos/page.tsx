@@ -18,7 +18,7 @@ import { BrandMark, Wordmark, Button, Empty, Field, Input, Loading, Modal, Selec
 import { VariantMatrix, matrixFromVariants } from '@/components/matrix';
 import { ProductVisual } from '@/components/product-tile';
 import { Receipt } from '@/components/receipt';
-import { SaleModal } from '@/components/sale-return';
+import { SaleModal, ScannedInvoice, useInvoiceScan } from '@/components/sale-return';
 import { OpenShiftForm, type ShiftSummary } from '@/components/shift';
 
 interface CartLine {
@@ -1036,10 +1036,12 @@ export default function PosPage() {
 function ReturnFinder({ onClose, onChanged }: { onClose: () => void; onChanged: () => void }) {
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
-  const term = query.trim();
+  const scanned = useInvoiceScan(query);
+  const term = scanned ? '' : query.trim();
   const { data: sales, mutate } = useSWR<Sale[]>(term.length >= 1 ? `/sales?q=${encodeURIComponent(term)}` : '/sales?q=', fetcher, { keepPreviousData: true });
   const open = sales?.find((sale) => sale.id === openId);
 
+  if (scanned) return <ScannedInvoice target={scanned} close={() => setQuery('')} changed={() => { mutate(); onChanged(); }} />;
   if (open) {
     return (
       <SaleModal

@@ -137,7 +137,7 @@ function StoreSection() {
           <Input placeholder="تابعونا على فيسبوك" value={form.socialLabel ?? ''} onChange={(event) => setForm({ ...form, socialLabel: event.target.value })} />
         </Field>
         <div className="sm:col-span-2">
-          <Field label="سطر سياسة الاسترجاع في آخر الرسيد" hint="مثلاً: لا يوجد استرجاع والاستبدال خلال 7 أيام. لو فاضي بيتكتب حسب فترة المرتجع.">
+          <Field label="سطر سياسة الاسترجاع في آخر الرسيد" hint="الاستبدال والاسترجاع خلال 14 يومًا">
             <Input value={form.receiptNote ?? ''} onChange={(event) => setForm({ ...form, receiptNote: event.target.value })} />
           </Field>
         </div>

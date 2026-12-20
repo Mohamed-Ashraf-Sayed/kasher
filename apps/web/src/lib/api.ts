@@ -1,3 +1,4 @@
+import { rememberInvoice } from '@/lib/invoice-links';
 // With no address configured, the API is the same machine the page was opened from, on port 4000,
 // so the system works from localhost and from another device on the shop's network alike.
 export const API_URL =
@@ -48,6 +49,7 @@ export async function api<T>(path: string, options: { method?: string; body?: un
   }
   if (response.status === 401 && !path.startsWith('/auth/login')) {
     session.clear();
+    rememberInvoice();
     window.location.assign('/login');
   }
   if (response.status === 204) return undefined as T;
