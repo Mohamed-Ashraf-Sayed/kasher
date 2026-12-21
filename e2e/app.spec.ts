@@ -163,29 +163,48 @@ test.describe('من غير نت', () => {
 
     await page.goto('/pos');
     await expect(page.getByText(product.name).first()).toBeVisible();
-    // The service worker has to finish saving the app before the connection goes.
-    await page.evaluate(() => navigator.serviceWorker.ready.then(() => new Promise((resolve) => setTimeout(resolve, 3000))));
+    await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+    await page.getByRole('button', { name: 'ملء الشاشة', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true);
+    await page.getByRole('button', { name: 'الخروج من ملء الشاشة' }).click();
+    await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
 
     await context.setOffline(true);
     const scanner = page.getByLabel('امسح الباركود أو ابحث عن موديل');
-    await scanner.fill(variant.sku);
-    await scanner.press('Enter');
-    await page.getByRole('complementary', { name: 'الفاتورة' }).getByRole('button', { name: /^تحصيل/ }).click();
-    await page.getByRole('button', { name: /تأكيد التحصيل/ }).click();
-    await expect(page.getByRole('dialog', { name: 'اتحفظت على الجهاز' })).toContainText('فاتورة مؤقتة');
-    await page.getByRole('dialog').getByRole('button', { name: 'فاتورة جديدة' }).click();
-    await expect(page.getByText(/1 فاتورة محفوظة على هذا الجهاز/)).toBeVisible();
-
-    // Close and reopen with no connection: the app and its catalogue are still there.
-    await page.reload();
-    await expect(page.getByLabel('امسح الباركود أو ابحث عن موديل')).toBeVisible();
-    await expect(page.getByText(product.name).first()).toBeVisible();
-    await expect(page.getByText(/لا يوجد اتصال/)).toBeVisible();
-    await expect(page.getByText(/1 فاتورة محفوظة على هذا الجهاز/)).toBeVisible();
+    for (const count of [1, 2]) {
+      await scanner.fill(variant.sku);
+      await scanner.press('Enter');
+      await expect(scanner).toHaveValue('');
+      await page.keyboard.press('F9');
+      const confirm = page.getByRole('button', { name: /تأكيد التحصيل/ });
+      if (count === 1) {
+        // Simulate a full device. The cart must survive and no receipt may be issued.
+        await page.evaluate(() => {
+          const write = Storage.prototype.setItem;
+          Storage.prototype.setItem = function (key, value) {
+            if (key !== 'vero.offlineSales') return write.call(this, key, value);
+            Storage.prototype.setItem = write;
+            throw new DOMException('Full', 'QuotaExceededError');
+          };
+        });
+        await confirm.click();
+        await expect(page.getByText(/تعذّر حفظ الفاتورة/)).toBeVisible();
+        await expect(confirm).toBeVisible();
+      }
+      await confirm.click();
+      await expect(page.getByRole('dialog', { name: 'اتحفظت على الجهاز' })).toContainText('فاتورة مؤقتة');
+      await page.getByRole('dialog').getByRole('button', { name: 'فاتورة جديدة' }).click();
+      await page.reload();
+      await expect(scanner).toBeVisible();
+      await expect(page.getByText(product.name).first()).toBeVisible();
+      await expect(page.getByText(/لا يوجد اتصال/)).toBeVisible();
+      await expect(page.getByText(`${count} فاتورة محفوظة على هذا الجهاز`)).toBeVisible();
+    }
 
     await context.setOffline(false);
     await expect(page.getByText(/فاتورة محفوظة على هذا الجهاز/)).toHaveCount(0, { timeout: 40_000 });
-    expect((await api<any[]>(request, auth, '/sales')).length).toBe(salesBefore + 1);
+    expect((await api<any[]>(request, auth, '/sales')).length).toBe(salesBefore + 2);
+    expect(await stockOf(request, auth, variant.sku)).toBe(variant.quantity - 2);
   });
 });
 

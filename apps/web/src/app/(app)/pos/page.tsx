@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { kindOf, sectionOf } from '@/lib/categories';
 import useSWR from 'swr';
 import Link from 'next/link';
-import { ArrowRight, Award, CloudOff, Delete, FilePlus2, LayoutDashboard, Layers, LogOut, Minus, Percent, Plus, RefreshCw, ScanBarcode, ShoppingBag, Split, Store, Trash2, Truck, Undo2, BadgeCheck, Ticket, UserRound } from 'lucide-react';
+import { ArrowRight, Award, CloudOff, Delete, FilePlus2, LayoutDashboard, Layers, LogOut, Maximize2, Minimize2, Minus, Percent, Plus, RefreshCw, ScanBarcode, ShoppingBag, Split, Store, Trash2, Truck, Undo2, BadgeCheck, Ticket, UserRound } from 'lucide-react';
 import { ApiError, api, appUrl, fetcher, session } from '@/lib/api';
 import { QUEUE_EVENT, flushQueue, offlineQueue, type QueuedSale } from '@/lib/offline';
 import { ReceiptPrintButton } from '@/components/receipt-print-button';
@@ -402,7 +402,10 @@ export default function PosPage() {
       reset();
     } catch (error) {
       if (error instanceof ApiError && error.status === 0) {
-        offlineQueue.add({ clientRef: body.clientRef, body, total, queuedAt: new Date().toISOString() });
+        if (!offlineQueue.add({ clientRef: body.clientRef, body, total, queuedAt: new Date().toISOString() })) {
+          notify('تعذّر حفظ الفاتورة على الجهاز. السلة لسه موجودة، راجع مساحة التخزين والاتصال قبل إعادة المحاولة.', 'error');
+          return;
+        }
         setQueue(offlineQueue.read());
         notify('السيرفر مش بيرد — الفاتورة اتحفظت على الجهاز وهتتبعت لوحدها');
         // The customer still gets a receipt: same lines, no number until the server has it.
@@ -500,7 +503,7 @@ export default function PosPage() {
   }, []);
 
   return (
-    <div className="flex h-dvh flex-col bg-canvas">
+    <div className="flex h-full min-h-0 flex-col bg-canvas">
       <PosBar
         cashier={user.name}
         shiftOpen={shift === undefined ? null : Boolean(shift)}
@@ -533,6 +536,7 @@ export default function PosPage() {
             />
             <kbd dir="ltr" aria-hidden className="pointer-events-none absolute end-3 top-1/2 hidden -translate-y-1/2 rounded border border-line bg-subtle px-1.5 py-0.5 text-xs text-muted sm:block">F2</kbd>
           </div>
+          <FullscreenButton />
           <button type="button" onClick={() => mutate()} aria-label="حدّث الموديلات" title="حدّث الموديلات" className="flex size-12 shrink-0 items-center justify-center rounded-tag border border-line-strong bg-surface text-body hover:text-ink active:scale-[0.97]">
             <RefreshCw className="size-[18px]" aria-hidden />
           </button>
@@ -1101,7 +1105,40 @@ function ReturnFinder({ onClose, onChanged }: { onClose: () => void; onChanged: 
   );
 }
 
-/** The section a model sits in: its classification's parent, or the classification itself when it has none. */
+function FullscreenButton() {
+  const notify = useToast();
+  const [active, setActive] = useState(false);
+  const label = active ? 'الخروج من ملء الشاشة' : 'ملء الشاشة';
+  const Icon = active ? Minimize2 : Maximize2;
+
+  useEffect(() => {
+    const update = () => setActive(Boolean(document.fullscreenElement));
+    update();
+    document.addEventListener('fullscreenchange', update);
+    return () => {
+      document.removeEventListener('fullscreenchange', update);
+      if (document.fullscreenElement === document.documentElement) void document.exitFullscreen().catch(() => {});
+    };
+  }, []);
+
+  async function toggle() {
+    try {
+      // Include dialogs, receipts and offline warnings rendered outside the POS page.
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      notify('المتصفح مش سامح بملء الشاشة. جرّب من متصفح بيدعم الخاصية.', 'error');
+    }
+  }
+
+  return (
+    <button type="button" title={label} aria-label={label} onClick={toggle}
+      className="flex h-12 shrink-0 items-center justify-center gap-2 rounded-tag border border-line-strong bg-surface px-3 text-sm font-semibold text-denim-strong hover:bg-hover">
+      <Icon className="size-[18px]" aria-hidden />
+      <span className="hidden lg:inline">{label}</span>
+    </button>
+  );
+}
 
 function PosBar({ cashier, shiftOpen, openCount, canPark, onNew, onOpenList, onReturn }: { cashier: string; shiftOpen: boolean | null; openCount: number; canPark: boolean; onNew: () => void; onOpenList: () => void; onReturn: () => void }) {
   const [clock, setClock] = useState('');

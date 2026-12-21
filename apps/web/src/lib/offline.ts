@@ -27,9 +27,10 @@ function write(queue: QueuedSale[]) {
   try {
     window.localStorage.setItem(KEY, JSON.stringify(queue));
   } catch {
-    // Without storage the sale cannot be kept; the cashier is told by the caller.
+    return false;
   }
   window.dispatchEvent(new Event(QUEUE_EVENT));
+  return true;
 }
 
 /** Sales rung up while the server was unreachable, kept on this device until they can be sent. */
@@ -57,7 +58,7 @@ async function send(): Promise<FlushResult> {
     if (entry.error) continue;
     try {
       await api<Sale>('/sales', { body: entry.body });
-      offlineQueue.remove(entry.clientRef);
+      if (!offlineQueue.remove(entry.clientRef)) break;
       sent++;
     } catch (error) {
       // No connection, or the sign-in ran out: nothing wrong with the invoice, it waits.

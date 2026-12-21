@@ -188,9 +188,9 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <UserContext.Provider value={user}>
-      <OfflineSupport>
+      <OfflineSupport cashier={bare}>
         <ToastProvider>
-          <div className="flex min-h-dvh flex-col lg:flex-row">
+          <div className={cx('flex flex-col lg:flex-row', bare ? 'min-h-0 flex-1' : 'min-h-dvh')}>
             {/* Desktop: the sections live on an ink rail down the side of the screen. */}
             <aside className={cx('hidden w-[15.5rem] shrink-0 flex-col bg-denim-deep text-white lg:sticky lg:top-0 lg:h-dvh print:hidden', !bare && 'lg:flex')}>
               <div className="px-5 pt-5">
@@ -272,7 +272,7 @@ export function Shell({ children }: { children: ReactNode }) {
               )}
             </aside>
 
-            <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
               {/* Top bar: page name, search, notifications and the signed-in account. */}
               <header className={cx('sticky top-0 z-20 h-14 shrink-0 items-center gap-3 border-b border-line bg-surface px-4 lg:px-6 print:hidden', bare ? 'hidden' : 'flex')}>
                 <span className="flex items-center gap-2 lg:hidden">
@@ -309,7 +309,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 </div>
               </header>
 
-              <main className={cx('min-w-0 flex-1', !bare && 'pb-16 lg:px-6 lg:pt-5 lg:pb-5')}>{children}</main>
+              <main className={cx('min-w-0 flex-1', bare ? 'min-h-0' : 'pb-16 lg:px-6 lg:pt-5 lg:pb-5')}>{children}</main>
             </div>
 
             {/* Phone: the four everyday sections, and everything else one tap away. */}

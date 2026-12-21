@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { SWRConfig, useSWRConfig } from 'swr';
 import { CloudCheck, CloudOff, CloudUpload } from 'lucide-react';
+import { appUrl, session } from '@/lib/api';
 import { QUEUE_EVENT, flushQueue, offlineQueue } from '@/lib/offline';
 
 export const DATA_CACHE_KEY = 'vero.cache';
@@ -13,17 +14,19 @@ export const DATA_CACHE_KEY = 'vero.cache';
  * the catalogue, the open shift and the lists when it is opened with no connection.
  * It is cleared at sign-in and sign-out, so one account never sees another's data.
  */
-function SaveLoadedData() {
+function SaveLoadedData({ saved }: { saved: Record<string, unknown> }) {
   const { cache } = useSWRConfig();
   useEffect(() => {
     const save = () => {
-      const settled: Record<string, unknown> = {};
+      // SWR fallback data may not be in the live cache after an offline reload.
+      const settled = { ...saved };
       for (const key of cache.keys()) {
         const state = cache.get(key);
-        // Only finished requests are worth keeping; errors and in-flight state are not.
-        if (state?.data !== undefined && !state.error) settled[key] = state.data;
+        if (state?.data !== undefined) settled[key] = state.data;
       }
       try {
+        if (!session.token()) return;
+        if (localStorage.getItem('vero.products')) delete settled['/products'];
         window.localStorage.setItem(DATA_CACHE_KEY, JSON.stringify(settled));
       } catch {
         // Storage full or unavailable: the app simply starts without saved data next time.
@@ -31,18 +34,20 @@ function SaveLoadedData() {
     };
     const onHide = () => document.visibilityState === 'hidden' && save();
     window.addEventListener('pagehide', save);
+    window.addEventListener('offline', save);
     document.addEventListener('visibilitychange', onHide);
     const timer = window.setInterval(save, 15_000);
     return () => {
       window.removeEventListener('pagehide', save);
+      window.removeEventListener('offline', save);
       document.removeEventListener('visibilitychange', onHide);
       window.clearInterval(timer);
     };
-  }, [cache]);
+  }, [cache, saved]);
   return null;
 }
 
-export function OfflineSupport({ children }: { children: ReactNode }) {
+export function OfflineSupport({ children, cashier }: { children: ReactNode; cashier: boolean }) {
   const [online, setOnline] = useState(true);
   // Saved data is handed to the screens only after the first paint: the server renders
   // without it, and the first client render has to match the server's exactly.
@@ -51,11 +56,16 @@ export function OfflineSupport({ children }: { children: ReactNode }) {
   useEffect(() => {
     // The service worker caches the built app; in development it would fight hot reload.
     if (process.env.NODE_ENV === 'production' && 'serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
+      navigator.serviceWorker.register(appUrl('/sw.js')).catch(() => {});
     }
     try {
       const stored = JSON.parse(window.localStorage.getItem(DATA_CACHE_KEY) ?? '{}');
-      if (stored && !Array.isArray(stored)) setSaved(stored);
+      if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+        // POS keeps its own stock snapshot, adjusted immediately after each offline sale.
+        const catalogue = localStorage.getItem('vero.products');
+        if (catalogue) stored['/products'] = JSON.parse(catalogue);
+        setSaved(stored);
+      }
     } catch {}
     const update = () => setOnline(navigator.onLine);
     update();
@@ -105,37 +115,39 @@ export function OfflineSupport({ children }: { children: ReactNode }) {
 
   return (
     <SWRConfig value={{ fallback: saved }}>
-      <SaveLoadedData />
-      {!online && (
-        <p role="status" className="flex items-center justify-center gap-2 bg-warn px-4 py-1.5 text-center text-sm font-medium text-white print:hidden">
-          <CloudOff className="size-4 shrink-0" aria-hidden />
-          لا يوجد اتصال. المعروض آخر بيانات تم تحميلها، والكاشير يعمل والفواتير تُحفظ على الجهاز.
-        </p>
-      )}
-      {(waiting > 0 || refused > 0) && (
-        <p role="status" className="flex flex-wrap items-center justify-center gap-x-2 bg-denim-deep px-4 py-1.5 text-center text-sm font-medium text-white print:hidden">
-          <CloudUpload className="size-4 shrink-0" aria-hidden />
-          {waiting > 0 && (
+      <div className={cashier ? 'flex h-dvh flex-col' : 'contents'}>
+        <SaveLoadedData saved={saved} />
+        {!online && (
+          <p role="status" className="flex items-center justify-center gap-2 bg-warn px-4 py-1.5 text-center text-sm font-medium text-white print:hidden">
+            <CloudOff className="size-4 shrink-0" aria-hidden />
+            لا يوجد اتصال. المعروض آخر بيانات تم تحميلها، والكاشير يعمل والفواتير تُحفظ على الجهاز.
+          </p>
+        )}
+        {(waiting > 0 || refused > 0) && (
+          <p role="status" className="flex flex-wrap items-center justify-center gap-x-2 bg-denim-deep px-4 py-1.5 text-center text-sm font-medium text-white print:hidden">
+            <CloudUpload className="size-4 shrink-0" aria-hidden />
+            {waiting > 0 && (
+              <span>
+                <span className="num">{waiting}</span> فاتورة محفوظة على هذا الجهاز، {online ? (blocked ? `متوقفة: ${blocked}` : 'جارٍ إرسالها إلى السيرفر') : 'وتُرسل تلقائيًا عند عودة الاتصال'}
+              </span>
+            )}
+            {refused > 0 && (
+              <span>
+                <span className="num">{refused}</span> فاتورة رفضها السيرفر، راجعها من شاشة الكاشير
+              </span>
+            )}
+          </p>
+        )}
+        {synced > 0 && waiting === 0 && (
+          <p role="status" className="flex items-center justify-center gap-2 bg-ok px-4 py-1.5 text-center text-sm font-medium text-white print:hidden">
+            <CloudCheck className="size-4 shrink-0" aria-hidden />
             <span>
-              <span className="num">{waiting}</span> فاتورة محفوظة على هذا الجهاز، {online ? (blocked ? `متوقفة: ${blocked}` : 'جارٍ إرسالها إلى السيرفر') : 'وتُرسل تلقائيًا عند عودة الاتصال'}
+              تمت مزامنة <span className="num">{synced}</span> فاتورة مع السيرفر
             </span>
-          )}
-          {refused > 0 && (
-            <span>
-              <span className="num">{refused}</span> فاتورة رفضها السيرفر، راجعها من شاشة الكاشير
-            </span>
-          )}
-        </p>
-      )}
-      {synced > 0 && waiting === 0 && (
-        <p role="status" className="flex items-center justify-center gap-2 bg-ok px-4 py-1.5 text-center text-sm font-medium text-white print:hidden">
-          <CloudCheck className="size-4 shrink-0" aria-hidden />
-          <span>
-            تمت مزامنة <span className="num">{synced}</span> فاتورة مع السيرفر
-          </span>
-        </p>
-      )}
-      {children}
+          </p>
+        )}
+        {children}
+      </div>
     </SWRConfig>
   );
 }
