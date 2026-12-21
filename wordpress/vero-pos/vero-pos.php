@@ -15,6 +15,7 @@ require_once __DIR__.'/returns.php';
 require_once __DIR__.'/refunds.php';
 require_once __DIR__.'/store-benefits.php';
 require_once __DIR__.'/exchanges.php';
+require_once __DIR__.'/color-images.php';
 add_action('before_woocommerce_init', static function(){
     if(class_exists(\Automattic\WooCommerce\Utilities\FeaturesUtil::class)){
         \Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility('custom_order_tables',__FILE__,true);
@@ -56,15 +57,21 @@ function pos($path,$data=null){
     return $json;
 }
 
+function variation_color($item){
+    foreach($item->get_attributes() as $key=>$val){
+        if(is_string($val) && $val!=='' && in_array(strtolower(urldecode($key)),['اللون','لون','pa_color','color','colour','pa_colour','pa_اللون'],true))return $val;
+    }
+    return 'موحد';
+}
 function variant($item,$colors){
     $values=[];
     foreach($item->get_attributes() as $key=>$val){
         if(is_string($val)) $values[urldecode($key)]=$val;
     }
-    $color=$values['اللون']??$values['pa_color']??$values['color']??'موحد';
+    $color=variation_color($item);
     $size=$values['المقاس']??$values['pa_size']??$values['size']??'مقاس واحد';
     $qty=$item->is_in_stock()&&$item->is_purchasable()?($item->managing_stock()?(int)$item->get_stock_quantity():99):0;
-    return ['sku'=>$item->get_sku(),'size'=>$size,'color'=>$color,'colorHex'=>$colors[$color]??null,
+    return ['imageId'=>$item->is_type('variation')?$item->get_image_id('edit'):0,'sku'=>$item->get_sku(),'size'=>$size,'color'=>$color,'colorHex'=>$colors[$color]??null,
         'price'=>(float)$item->get_price(),'inStock'=>max(0,$qty)];
 }
 function catalog(){
@@ -98,10 +105,13 @@ function catalog(){
             $image=wp_get_attachment_image_url($id,'full');
             if($image)$images[]=$image;
         }
+        $photos=color_photos($p,$vars);
+        foreach($vars as $i=>$variant)unset($vars[$i]['imageId']);
+        $images=array_values(array_unique(array_merge($images,array_values($photos))));
         $price=min(array_column($vars,'price'));
         $products[]=['modelCode'=>$p->get_sku(),'name'=>wp_specialchars_decode($p->get_name()),
             'description'=>wp_strip_all_tags($p->get_description()),'category'=>$category?:$section,'section'=>$section,
-            'season'=>$p->get_meta('_vero_season'),'images'=>$images,'price'=>$price,
+            'season'=>$p->get_meta('_vero_season'),'images'=>$images,'colorImages'=>(object)$photos,'price'=>$price,
             'regularPrice'=>(float)($p->is_type('variable')?$p->get_variation_regular_price('min'):$p->get_regular_price()),
             'webPrice'=>null,'variants'=>$vars];
     }
