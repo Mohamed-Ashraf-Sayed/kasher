@@ -71,7 +71,7 @@ function variant($item,$colors){
     $color=variation_color($item);
     $size=$values['المقاس']??$values['pa_size']??$values['size']??'مقاس واحد';
     $qty=$item->is_in_stock()&&$item->is_purchasable()?($item->managing_stock()?(int)$item->get_stock_quantity():99):0;
-    return ['imageId'=>$item->is_type('variation')?$item->get_image_id('edit'):0,'sku'=>$item->get_sku(),'size'=>$size,'color'=>$color,'colorHex'=>$colors[$color]??null,
+    return ['imageId'=>$item->is_type('variation')?(absint($item->get_meta('_vero_pos_photo')) ?: $item->get_image_id('edit')):0,'sku'=>$item->get_sku(),'size'=>$size,'color'=>$color,'colorHex'=>$colors[$color]??null,
         'price'=>(float)$item->get_price(),'inStock'=>max(0,$qty)];
 }
 function catalog(){

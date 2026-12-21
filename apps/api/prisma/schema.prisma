@@ -153,6 +153,7 @@ model Product {
   // A size/colour at or under this count needs reordering. Null uses the shop-wide setting.
   reorderLevel Int?
   images       String[]
+  colorImages  Json      @default("{}")
   active       Boolean   @default(true)
   wooId        Int?      @unique
   wooSyncedAt  DateTime?

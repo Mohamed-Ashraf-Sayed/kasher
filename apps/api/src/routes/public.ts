@@ -36,6 +36,7 @@ const toPublicProduct = (product: any) => ({
   price: Number(product.salePrice ?? product.price),
   regularPrice: Number(product.price),
   images: product.images,
+  colorImages: product.colorImages,
   variants: product.variants.map((variant: any) => ({
     sku: variant.sku,
     color: variant.color,

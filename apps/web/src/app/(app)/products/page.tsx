@@ -16,7 +16,7 @@ import { MatrixEditor, matrixCells, type MatrixState } from '@/components/matrix
 import { ProductVisual } from '@/components/product-tile';
 import { useUser, useCan } from '@/components/shell';
 import { LabelPrinter } from '@/components/labels';
-import { ImagePicker } from '@/components/image-picker';
+import { ColorPhotos, ImagePicker } from '@/components/image-picker';
 
 export default function ProductsPage() {
   const user = useUser();
@@ -243,6 +243,9 @@ function NewModelModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
   const [images, setImages] = useState<string[]>([]);
   const [matrix, setMatrix] = useState<MatrixState>({ colors: [], sizes: [], values: {} });
   const cells = matrixCells(matrix);
+  const [photos, setPhotos] = useState<Record<string, string>>({});
+  const colors = Array.from(new Set(cells.map(cell => cell.color)));
+  const colorImages = Object.fromEntries(Object.entries(photos).filter(([color, src]) => colors.includes(color) && images.includes(src)));
   const ready = form.modelCode.trim().length >= 2 && form.name.trim().length >= 2 && Number(form.price) > 0 && cells.length > 0;
 
   async function save() {
@@ -258,6 +261,7 @@ function NewModelModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
             brand: form.brand || null,
             season: form.season || null,
             reorderLevel: form.reorderLevel === '' ? null : Number(form.reorderLevel),
+            colorImages,
             images,
             cells,
           },
@@ -321,6 +325,7 @@ function NewModelModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
       </div>
       <hr className="my-5 border-line" />
       <MatrixEditor state={matrix} onChange={setMatrix} />
+      <ColorPhotos images={images} colors={colors} value={photos} onChange={setPhotos} />
     </Modal>
   );
 }
@@ -486,6 +491,9 @@ function ModelDetails({ product, onSaved }: { product: Product; onSaved: () => v
   });
   const { data: facets } = useSWR<{ brands: string[]; seasons: string[] }>('/products/facets', fetcher);
   const [images, setImages] = useState(product.images);
+  const [photos, setPhotos] = useState<Record<string, string>>(product.colorImages ?? {});
+  const colors = Array.from(new Set(product.variants.map(variant => variant.color)));
+  const colorImages = Object.fromEntries(Object.entries(photos).filter(([color, src]) => colors.includes(color) && images.includes(src)));
   const valid = form.name.trim().length >= 2 && Number(form.price) > 0 && (form.salePrice === '' || (Number(form.salePrice) > 0 && Number(form.salePrice) < Number(form.price)));
 
   async function save() {
@@ -504,6 +512,7 @@ function ModelDetails({ product, onSaved }: { product: Product; onSaved: () => v
             brand: form.brand || null,
             season: form.season || null,
             reorderLevel: form.reorderLevel === '' ? null : Number(form.reorderLevel),
+            colorImages,
             images,
           },
         }),
@@ -556,6 +565,7 @@ function ModelDetails({ product, onSaved }: { product: Product; onSaved: () => v
         />
       </Field>
       <ImagePicker images={images} onChange={setImages} />
+      <ColorPhotos images={images} colors={colors} value={photos} onChange={setPhotos} />
       <Button variant="primary" busy={busy} disabled={!valid} onClick={save}>
         حفظ بيانات الموديل
       </Button>

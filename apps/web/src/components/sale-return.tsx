@@ -7,10 +7,10 @@ import { api, fetcher } from '@/lib/api';
 import { egp, formatDateTime, num, paymentLabels, saleNumber, sum } from '@/lib/format';
 import type { PaymentMethod, ReturnSettings, Sale, StoreSettings } from '@/lib/types';
 import { useCan } from '@/components/shell';
-import { Minus, Plus, Printer } from 'lucide-react';
-import { Button, Input, Modal, Select, cx, useAction, useToast } from '@/components/ui';
+import { Minus, Plus } from 'lucide-react';
+import { Button, Input, Modal, Select, cx, useAction } from '@/components/ui';
 import { Receipt } from '@/components/receipt';
-import { printReceipt, printerSettings, printRoll } from '@/lib/printer';
+import { ReceiptPrintButton } from './receipt-print-button';
 import { ExchangeModal } from '@/components/exchange';
 
 /** Why this invoice cannot be refunded or exchanged under the shop's terms; empty when it can. */
@@ -41,7 +41,6 @@ export function SaleModal({ sale, onClose, onChanged, returnId }: { returnId?: s
   const [exchanging, setExchanging] = useState(false);
   /** The exchange invoice just made, shown so it can be printed and handed over. */
   const [exchanged, setExchanged] = useState<Sale | null>(null);
-  const notify = useToast();
   const { data: store } = useSWR<StoreSettings>('/settings/store', fetcher);
   // Money goes back in cash or by transfer, whichever the customer takes; on account only when the invoice was on account.
   const refundMethods: PaymentMethod[] = ['CASH', 'INSTAPAY', 'WALLET', 'CARD', ...(sale.paymentMethod === 'CREDIT' ? (['CREDIT'] as PaymentMethod[]) : [])];
@@ -73,14 +72,10 @@ export function SaleModal({ sale, onClose, onChanged, returnId }: { returnId?: s
 
   if (returned) {
     const receipt = { ...sale, returnEntry: returned };
-    const print = () => {
-      if (!printerSettings().enabled) return printRoll();
-      printReceipt(receipt, store, false).catch((error) => notify(error instanceof Error ? error.message : 'الطابعة لا ترد', 'error'));
-    };
     return (
       <Modal title="فاتورة مرتجع" onClose={onClose} footer={
         <>
-          <Button onClick={print}><Printer className="size-4" />طباعة المرتجع</Button>
+          <ReceiptPrintButton sale={receipt} store={store} label="طباعة المرتجع" />
           <Button variant="primary" onClick={onClose}>تم</Button>
         </>
       }>
@@ -90,23 +85,15 @@ export function SaleModal({ sale, onClose, onChanged, returnId }: { returnId?: s
   }
 
   if (exchanged) {
-    const print = () => {
-      const printer = printerSettings();
-      if (!printer.enabled) return printRoll();
-      const cash = exchanged.paymentMethod === 'CASH' && Number(exchanged.total) > 0;
-      const cashBack = exchanged.tookBack?.method === 'CASH' && Number(exchanged.tookBack.amount) > 0;
-      printReceipt(exchanged, store, printer.openDrawer && (cash || cashBack)).catch((failure) => notify(failure instanceof Error ? failure.message : 'الطابعة لا ترد', 'error'));
-    };
+    const cash = exchanged.paymentMethod === 'CASH' && Number(exchanged.total) > 0;
+    const cashBack = exchanged.tookBack?.method === 'CASH' && Number(exchanged.tookBack.amount) > 0;
     return (
       <Modal
         title={`فاتورة استبدال ${saleNumber(exchanged.seq)}`}
         onClose={onClose}
         footer={
           <>
-            <Button onClick={print}>
-              <Printer className="size-4" aria-hidden />
-              طباعة
-            </Button>
+            <ReceiptPrintButton sale={exchanged} store={store} label="طباعة" openDrawer={cash || cashBack} />
             <Button variant="primary" onClick={onClose}>
               تم
             </Button>

@@ -134,16 +134,32 @@ export async function pushProduct(productId: string, options: { withImages?: boo
   }
   // After an image push the website's own copies become the reference, so the next push sends ids only.
   const imagesSent = !product.wooId || options.withImages;
+  const remoteImages = remote.images ?? [];
+  const mapped = Object.entries(product.colorImages as Record<string, string>);
+  // Woo changes upload URLs. Resolve by submitted position only when we sent that exact gallery.
+  // On subsequent pushes match URLs, so a reordered gallery cannot silently swap colours.
+  const photos = new Map(mapped.flatMap(([color, src]) => {
+    const index = product.images.indexOf(src);
+    const image = imagesSent ? remoteImages[index] : remoteImages.find(row => row.src === src);
+    return image?.id && image.src ? [[color, image] as const] : [];
+  }));
   await prisma.product.update({
     where: { id: product.id },
-    data: { wooId, ...(imagesSent && remote.images?.length ? { images: remote.images.map((image) => image.src) } : {}) },
+    data: { wooId, ...(imagesSent && remoteImages.length ? {
+      images: remoteImages.map(image => image.src),
+      colorImages: Object.fromEntries(Array.from(photos, ([color, image]) => [color, image.src])),
+    } : {}) },
+  });
+  // Store the POS choice separately so removing it preserves native WooCommerce images.
+  const photoMeta = (color: string) => ({
+    meta_data: [{ key: '_vero_pos_photo', value: String(photos.get(color)?.id ?? 0) }],
   });
 
   for (let start = 0; start < product.variants.length; start += 50) {
     const chunk = product.variants.slice(start, start + 50);
     const result = await wooFetch<{ create?: any[];update?: any[] }>(settings, 'POST', `/products/${wooId}/variations/batch`, {
-      create: chunk.filter((v) => !v.wooId).map((v) => variationPayload(v, product.price, product.salePrice, product.webPrice)),
-      update: chunk.filter((v) => v.wooId).map((v) => ({ id: v.wooId, ...variationPayload(v, product.price, product.salePrice, product.webPrice) })),
+      create: chunk.filter((v) => !v.wooId).map((v) => ({ ...variationPayload(v, product.price, product.salePrice, product.webPrice), ...photoMeta(v.color) })),
+      update: chunk.filter((v) => v.wooId).map((v) => ({ id: v.wooId, ...photoMeta(v.color), ...variationPayload(v, product.price, product.salePrice, product.webPrice) })),
     });
     for (const updated of result.update ?? []) {
       if (updated.error) throw new Error('WooCommerce: '+updated.error.message);

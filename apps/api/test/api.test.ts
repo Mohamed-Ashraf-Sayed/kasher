@@ -1906,3 +1906,64 @@ describe('حساب الموقع والخصومات الموحدة', () => {
   });
 
 });
+
+describe('صور ألوان الموديلات', () => {
+  it('يقبل صور الموديل فقط ويحافظ على الربط عند تغيير الغلاف ويحذف الربط عند حذف الصورة', async () => {
+    const images = ['https://example.test/a.jpg', 'https://example.test/b.jpg'];
+    const body = { name: 'قميص', modelCode: 'PHOTOS-01', price: 500, images, cells: [{color:'أحمر',size:'M',quantity:0}] };
+    for (const colorImages of [{ أزرق: images[0] }, { أحمر: 'https://example.test/other.jpg' }]) {
+      assert.equal((await call(admin, '/api/products', { ...body, colorImages })).status, 400);
+    }
+    const created = await call(admin, '/api/products', { ...body, colorImages: { أحمر: images[1] } });
+    assert.equal(created.status, 201);
+    const url = '/api/products/' + created.data.id;
+    const changed = await call(admin, url, { images: [...images].reverse() }, 'PATCH');
+    assert.deepEqual(changed.data.colorImages, { أحمر: images[1] });
+    assert.deepEqual((await call(admin,url,{images:[images[0]]},'PATCH')).data.colorImages,{});
+    assert.deepEqual((await call(admin,url,{colorImages:{أحمر:images[0]}},'PATCH')).data.colorImages,{أحمر:images[0]});
+  });
+
+  it('يضيف نموذجي العرض مرة واحدة ويربط كل المقاسات بصور ووكومرس حتى بعد تغيير الروابط', async () => {
+    const { addSamples } = await import('../prisma/color-samples.js');
+    const { pushProduct } = await import('../src/services/woo.js');
+    for (const modelCode of ['VR-1007','VR-1009']) {
+      await prisma.product.upsert({where:{modelCode},create:{modelCode,name:modelCode,price:350,images:[]},update:{}});
+    }
+    const codes = await addSamples('https://example.test');
+    assert.equal(codes.length,2);
+    assert.deepEqual(await addSamples('https://example.test'),[]);
+    const original = global.fetch;
+    await setSetting('woo',{enabled:false,url:'https://example.test',consumerKey:'test',consumerSecret:'test',webhookSecret:''});
+    try {
+      let id = 9000000;
+      for (const modelCode of codes) {
+        const product = await prisma.product.findUniqueOrThrow({where:{modelCode}});
+        let images = product.images.map((_,i)=>({src:'https://example.test/wp/'+i+'.jpg',id:101+i}));
+        let batches = 0;
+        global.fetch = async (input,init) => {
+          const payload = JSON.parse(String(init?.body));
+          if (String(input).endsWith('variations/batch')) {
+            const rows = [...payload.create,...payload.update];
+            assert.equal(rows.length,6);
+            for(const row of rows){
+              assert.equal(row.stock_quantity,0);
+              assert.equal(row.meta_data[0].value,row.attributes[0].option==='أزرق'?'101':'102');
+            }
+            batches++;
+            return Response.json({create:payload.create.map((v:any)=>({sku:v.sku,id:++id})),update:[]});
+          }
+          return Response.json({id:9000000+codes.indexOf(modelCode),images});
+        };
+        await pushProduct(product.id);
+        const synced = await prisma.product.findUniqueOrThrow({where:{modelCode}});
+        assert.deepEqual(synced.colorImages,{أزرق:images[0].src,أحمر:images[1].src});
+        images.reverse();
+        await pushProduct(product.id);
+        assert.equal(batches,2);
+      }
+    } finally {
+      global.fetch = original;
+      await setSetting('woo',{enabled:false,url:'',consumerKey:'',consumerSecret:'',webhookSecret:''});
+    }
+  });
+});

@@ -80,3 +80,39 @@ export function ImagePicker({ images, onChange }: Props) {
     </div>
   );
 }
+
+/** Keep the association attached to the photo when the cover is reordered. */
+export function ColorPhotos({ images, colors, value, onChange }: {
+  images: string[];
+  colors: string[];
+  value: Record<string, string>;
+  onChange: (next: Record<string, string>) => void;
+}) {
+  if (!colors.length || !images.length) return null;
+  return (
+    <fieldset className="mt-4 space-y-3 rounded-tag border border-line p-3">
+      <legend className="px-1 text-sm font-semibold">صور الألوان على الموقع</legend>
+      <p className="text-xs text-muted">اختار صورة لكل لون من صور الموديل. الاختيار ينطبق على كل المقاسات. صورة اللون المحددة يدويًا في ووكومرس لها الأولوية.</p>
+      {colors.map(color => (
+        <div key={color} role="group" aria-label={`صورة اللون ${color}`} className="flex flex-wrap items-center gap-2">
+          <span className="min-w-16 text-sm font-semibold">{color}</span>
+          {images.map((src, index) => (
+            <button key={src} type="button" aria-pressed={value[color] === src}
+              aria-label={`صورة ${index + 1} للون ${color}`}
+              onClick={() => onChange({ ...value, [color]: src })}
+              className="size-14 overflow-hidden rounded-tag border border-line aria-pressed:ring-2 aria-pressed:ring-denim aria-pressed:ring-offset-1">
+              <img src={src} alt="" className="size-full object-cover" />
+            </button>
+          ))}
+          {images.includes(value[color]) && (
+            <button type="button" className="text-xs text-muted underline" onClick={() => {
+              const next = { ...value };
+              delete next[color];
+              onChange(next);
+            }}>إلغاء الربط</button>
+          )}
+        </div>
+      ))}
+    </fieldset>
+  );
+}

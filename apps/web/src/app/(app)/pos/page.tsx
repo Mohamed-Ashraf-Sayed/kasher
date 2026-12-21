@@ -1,13 +1,14 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { kindOf, sectionOf } from '@/lib/categories';
 import useSWR from 'swr';
 import Link from 'next/link';
-import { ArrowRight, Award, CloudOff, Delete, FilePlus2, LayoutDashboard, Layers, LogOut, Minus, Percent, Plus, Printer, RefreshCw, ScanBarcode, ShoppingBag, Split, Store, Trash2, Truck, Undo2, BadgeCheck, Ticket, UserRound } from 'lucide-react';
+import { ArrowRight, Award, CloudOff, Delete, FilePlus2, LayoutDashboard, Layers, LogOut, Minus, Percent, Plus, RefreshCw, ScanBarcode, ShoppingBag, Split, Store, Trash2, Truck, Undo2, BadgeCheck, Ticket, UserRound } from 'lucide-react';
 import { ApiError, api, appUrl, fetcher, session } from '@/lib/api';
 import { QUEUE_EVENT, flushQueue, offlineQueue, type QueuedSale } from '@/lib/offline';
-import { printReceipt, printerSettings, printRoll } from '@/lib/printer';
+import { ReceiptPrintButton } from '@/components/receipt-print-button';
+import { printReceipt, printerSettings } from '@/lib/printer';
 import { cleanScan, isScanEnd, scannerSettings } from '@/lib/devices';
 import { useScannerCapture } from '@/lib/use-scanner';
 import { useUser } from '@/components/shell';
@@ -220,7 +221,7 @@ export default function PosPage() {
   }
 
   // A scan made while the cursor is somewhere else on the screen still reaches the invoice.
-  useScannerCapture((code) => scan(code), !paying && !returning);
+  useScannerCapture((code) => scan(code), !paying && !returning && !picking && !receipt && !showParked);
 
   const changeQuantity = (variantId: string, delta: number) =>
     setCart((lines) =>
@@ -303,23 +304,6 @@ export default function PosPage() {
       current = false;
     };
   }, [buyerPhone]);
-
-  // The keys a cashier's hand already knows: F2 back to the search box, F9 to take payment.
-  const payKey = useRef(() => {});
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'F2') {
-        event.preventDefault();
-        scanner.current?.focus();
-      }
-      if (event.key === 'F9') {
-        event.preventDefault();
-        payKey.current();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
 
   const saveParked = (list: Parked[]) => {
     setParked(list);
@@ -494,7 +478,26 @@ export default function PosPage() {
     setPaid('');
     setPaying(true);
   }
-  payKey.current = () => !paying && !returning && !picking && proceed();
+  const onShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (!['F2', 'F4', 'F9'].includes(event.key) || document.querySelector('[role="dialog"]')) return;
+    event.preventDefault();
+    if (event.repeat || busy || charging) return;
+    if (event.key === 'F2') {
+      setCartOpen(false);
+      scanner.current?.focus();
+      scanner.current?.select();
+    } else if (event.key === 'F4' && parked.length) {
+      setShowParked(true);
+    } else if (event.key === 'F9' && mode === 'store' && shift) {
+      // Never submit a delivery order or confirm a payment from a shortcut.
+      proceed();
+    }
+  });
+  useEffect(() => {
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, []);
 
   return (
     <div className="flex h-dvh flex-col bg-canvas">
@@ -515,6 +518,7 @@ export default function PosPage() {
             <ScanBarcode className="pointer-events-none absolute start-4 top-1/2 size-5 -translate-y-1/2 text-muted" aria-hidden />
             <input
               ref={scanner}
+              aria-keyshortcuts="F2"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
@@ -525,8 +529,9 @@ export default function PosPage() {
               }}
               aria-label="امسح الباركود أو ابحث عن موديل"
               placeholder="امسح الباركود، أو اكتب اسم الموديل أو كوده"
-              className="h-12 w-full rounded-tag border border-line-strong bg-surface ps-12 pe-4 text-base placeholder:text-faint focus:border-denim focus:outline-none focus:ring-[3px] focus:ring-denim/15"
+              className="h-12 w-full rounded-tag border border-line-strong bg-surface ps-12 pe-4 sm:pe-16 text-base placeholder:text-faint focus:border-denim focus:outline-none focus:ring-[3px] focus:ring-denim/15"
             />
+            <kbd dir="ltr" aria-hidden className="pointer-events-none absolute end-3 top-1/2 hidden -translate-y-1/2 rounded border border-line bg-subtle px-1.5 py-0.5 text-xs text-muted sm:block">F2</kbd>
           </div>
           <button type="button" onClick={() => mutate()} aria-label="حدّث الموديلات" title="حدّث الموديلات" className="flex size-12 shrink-0 items-center justify-center rounded-tag border border-line-strong bg-surface text-body hover:text-ink active:scale-[0.97]">
             <RefreshCw className="size-[18px]" aria-hidden />
@@ -952,10 +957,12 @@ export default function PosPage() {
             type="button"
             disabled={!canCheckout || busy || charging}
             onClick={proceed}
-            title={mode === 'store' ? 'F9' : undefined}
+            aria-keyshortcuts={mode === 'store' ? 'F9' : undefined}
+            title={mode === 'store' ? 'فتح التحصيل (F9)' : undefined}
             className="mt-3 flex h-16 w-full items-center justify-between gap-3 rounded-tag bg-denim px-5 text-white transition-colors select-none hover:bg-denim-strong active:scale-[0.99] disabled:bg-hover disabled:text-faint"
           >
             <span className="text-[18px] font-bold">{mode === 'store' ? 'تحصيل' : 'تسجيل طلب الشحن'}</span>
+            {mode === 'store' && <kbd dir="ltr" aria-hidden className="me-auto hidden rounded border border-current/30 px-1.5 text-xs sm:inline">F9</kbd>}
             <span className="num text-[24px] leading-none font-bold">{egp(total)}</span>
           </button>
         </div>
@@ -1126,9 +1133,10 @@ function PosBar({ cashier, shiftOpen, openCount, canPark, onNew, onOpenList, onR
           <FilePlus2 className="size-4" aria-hidden />
           <span className="hidden sm:inline">فاتورة جديدة</span>
         </button>
-        <button type="button" disabled={openCount === 0} onClick={onOpenList} className={ghost} aria-label="الفواتير المفتوحة">
+        <button type="button" disabled={openCount === 0} onClick={onOpenList} aria-keyshortcuts="F4" title="الفواتير المفتوحة (F4)" className={ghost} aria-label="الفواتير المفتوحة">
           <Layers className="size-4" aria-hidden />
           <span className="hidden lg:inline">الفواتير المفتوحة</span>
+          <kbd dir="ltr" aria-hidden className="hidden rounded border border-white/30 px-1 text-xs xl:inline">F4</kbd>
           {openCount > 0 && <span className="num rounded-[5px] bg-camel-bright px-1.5 text-[12px] leading-5 font-bold text-ink">{openCount}</span>}
         </button>
         <button type="button" disabled={!shiftOpen} onClick={onReturn} className={ghost} aria-label="مرتجع">
@@ -1203,16 +1211,7 @@ export function ReceiptModal({ sale, onClose }: { sale: Sale; onClose: () => voi
       onClose={onClose}
       footer={
         <>
-          <Button
-            onClick={() => {
-              // The thermal printer when this device has one, otherwise the browser's print dialog.
-              if (printerSettings().enabled) printReceipt(sale, store, false).catch(() => printRoll());
-              else printRoll();
-            }}
-          >
-            <Printer className="size-4" aria-hidden />
-            اطبع الفاتورة
-          </Button>
+          <ReceiptPrintButton sale={sale} store={store} label="اطبع الفاتورة" browserFallback />
           <Button variant="primary" onClick={onClose}>
             فاتورة جديدة
           </Button>

@@ -49,6 +49,7 @@ export interface Product {
   /** Reorder when a piece drops to this many; null uses the shop-wide level. */
   reorderLevel: number | null;
   images: string[];
+  colorImages?: Record<string, string>;
   wooId: number | null;
   wooSyncedAt: string | null;
   variants: Variant[];

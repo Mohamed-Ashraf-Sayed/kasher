@@ -38,12 +38,20 @@ const productFields = {
   costPrice: z.number().min(0).nullish(),
   /** Website price when it differs from the shop; empty follows the shop. */
   webPrice: z.number().positive().nullish(),
+  colorImages: z.record(z.string().trim().min(1), z.string().url()).optional(),
   images: z.array(z.string().url()).max(12).optional(),
   brand: z.string().trim().max(40).nullish(),
   season: z.string().trim().max(40).nullish(),
   /** Reorder when a piece of this model drops to this many; empty uses the shop-wide level. */
   reorderLevel: z.number().int().min(0).max(999).nullish(),
 };
+
+function checkedPhotos(photos: Record<string, string>, colors: string[], images: string[]) {
+  for (const [color, url] of Object.entries(photos)) {
+    if (!colors.includes(color) || !images.includes(url)) throw new HttpError(400, 'اختار صورة من صور الموديل لكل لون موجود');
+  }
+  return photos;
+}
 
 const variantOrder: Prisma.VariantOrderByWithRelationInput[] = [{ color: 'asc' }, { createdAt: 'asc' }];
 
@@ -238,6 +246,7 @@ productsRouter.post('/products', requireCan('catalog'), async (req, res) => {
         season: body.season || null,
         reorderLevel: body.reorderLevel ?? null,
         images: body.images ?? [],
+        colorImages: checkedPhotos(body.colorImages ?? {}, colors, body.images ?? []),
       },
     });
     for (const cell of body.cells) {
@@ -258,6 +267,15 @@ productsRouter.patch('/products/:id', requireCan('catalog'), async (req, res) =>
   const product = await prisma.$transaction(async (tx) => {
     const before = await tx.product.findUnique({ where: { id: String(req.params.id) } });
     if (!before) throw notFound('الموديل');
+    const images = body.images ?? before.images;
+    const previous = before.colorImages as Record<string, string>;
+    let colorImages: Record<string, string> | undefined;
+    if (body.colorImages) {
+      const variants = await tx.variant.findMany({ where: { productId: before.id }, select: { color: true } });
+      colorImages = checkedPhotos(body.colorImages, variants.map(v => v.color), images);
+    } else if (body.images) {
+      colorImages = Object.fromEntries(Object.entries(previous).filter(([, url]) => images.includes(url)));
+    }
     const updated = await tx.product.update({
       where: { id: String(req.params.id) },
       data: {
@@ -271,16 +289,18 @@ productsRouter.patch('/products/:id', requireCan('catalog'), async (req, res) =>
         ...(body.season !== undefined ? { season: body.season || null } : {}),
         ...(body.reorderLevel !== undefined ? { reorderLevel: body.reorderLevel } : {}),
         images: body.images,
+        colorImages,
         active: body.active,
         ...(body.category !== undefined || body.section !== undefined || body.categoryId !== undefined ? { categoryId: await categoryId(tx, body) } : {}),
       },
     });
-    await enqueueSync(tx, 'PUSH_PRODUCT', updated.id);
+    // Send the gallery and its colour assignments together, never old photos first.
+    const imagesChanged = body.images && JSON.stringify(body.images) !== JSON.stringify(before.images);
+    await enqueueSync(tx, imagesChanged ? 'PUSH_IMAGES' : 'PUSH_PRODUCT', updated.id);
     const was = Number(before.salePrice ?? before.price);
     const now = Number(updated.salePrice ?? updated.price);
     if (was !== now) await audit(tx, req.user, 'product.price', `سعر ${updated.name} (${updated.modelCode}) اتغيّر من ${was} إلى ${now} ج.م`);
-    const imagesChanged = body.images && JSON.stringify(body.images) !== JSON.stringify(before.images);
-    if (imagesChanged) await enqueueSync(tx, 'PUSH_IMAGES', updated.id);
+
     return updated;
   });
   res.json(forRole(product, req.user!));
